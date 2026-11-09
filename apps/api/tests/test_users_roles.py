@@ -117,3 +117,9 @@ async def test_permissions_catalog(admin) -> None:  # type: ignore[no-untyped-de
     perms = (await admin.get("/api/v1/permissions")).json()
     keys = {p["key"] for p in perms}
     assert {"payments.submit", "salary.close_period", "categories.manage.finance"} <= keys
+
+
+async def test_permissions_given_automatically_are_not_offered_for_roles(admin) -> None:  # type: ignore[no-untyped-def]
+    keys = {p["key"] for p in (await admin.get("/api/v1/permissions")).json()}
+    assert "payments.read_own" not in keys
+    assert {"payments.create", "payments.submit", "payments.cancel"} <= keys

@@ -778,10 +778,10 @@ async def preview_unsaved(
     await service.apply_fields(session, pe, body.model_dump(exclude={"allocations"}))
     rows = body.allocations
     if own_rules.records_own_only(user):  # what saving it would make of it
-        me = await own_rules.employee_of(session, user)
-        pe.counter_account_id = pe.salary_period_id = None
-        pe.employee_id = me.id if pe.direction == "pay" else None
-        rows = [SplitRow(employee_id=me.id, percent=Decimal(100))] if pe.direction == "receive" else []
+        rows = [
+            SplitRow(employee_id=r.employee_id, percent=r.percent, project_id=r.project_id)
+            for r in await own_rules.apply(session, user, pe)
+        ]
     elif rows is None and pe.project_id and pe.direction == "receive":  # same pre-fill a new draft gets
         rows = [
             SplitRow(employee_id=s.employee_id, percent=s.percent, project_id=s.project_id)

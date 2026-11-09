@@ -48,6 +48,7 @@ async def list_permissions(_: CurrentUser = Depends(require("roles.manage"))) ->
     return [
         PermissionOut(key=p.key, label=p.label, group=p.group, scopes=[s.value for s in p.scopes])
         for p in PERMISSIONS.values()
+        if p.assignable
     ]
 
 

@@ -12,6 +12,7 @@ from sqlalchemy import text
 from app.core.db import SessionLocal
 from tests import factories
 from tests.conftest import ClientFactory
+from tests.test_hired_managers_flow import Person, _hire, _manager, _own_project
 
 PE = "/api/v1/payment-entries"
 
@@ -104,7 +105,6 @@ async def test_an_expense_is_tagged_to_the_employee_who_records_it(team: Team) -
     [
         ("employee_salary", "pay", "purpose_category_id"),
         ("owner_drawings", "pay", "purpose_category_id"),
-        ("hire_payment", "pay", "purpose_category_id"),
         ("owner_capital", "receive", "purpose_category_id"),
         ("other_income", "receive", "purpose_category_id"),
     ],
@@ -274,3 +274,57 @@ async def test_finance_still_records_anyone_s_payments(team: Team, client_as: Cl
         team.colleague_id: "70.0000",
         team.me_id: "30.0000",
     }
+
+
+async def hire_body(project_id: str, **overrides: Any) -> dict[str, Any]:
+    return await expense_body(
+        purpose_category_id=await factories.category_id("payment_purpose", "hire_payment"),
+        project_id=project_id,
+        category_id=None,
+        amount="300.00",
+        **overrides,
+    )
+
+
+async def test_they_pay_the_hire_on_a_project_they_manage(team: Team, client_as: ClientFactory, admin) -> None:  # type: ignore[no-untyped-def]
+    hire = await _hire(admin, client_as)
+    mine = await _own_project(Person(team.me_id, team.me), hire=hire)
+    # Whoever is named as the payee, it goes to the project's hire, and it is charged to them.
+    created = await create(team.me, await hire_body(mine["id"], party_id=team.customer))
+    assert created.status_code == 201, created.text
+    pe = created.json()
+    assert pe["party_name"] == "Jordan Hire" and pe["employee_id"] == team.me_id
+    done = await submit(team.me, pe["id"])
+    assert done.status_code == 200, done.text
+    assert done.json()["employee_id"] == team.me_id
+
+
+async def test_they_cannot_pay_the_hire_on_a_project_someone_else_manages(
+    team: Team,
+    client_as: ClientFactory,
+    admin,  # type: ignore[no-untyped-def]
+) -> None:
+    hire = await _hire(admin, client_as)
+    boss = await _manager(client_as, "Project Boss")
+    theirs = await _own_project(boss, name="Boss's Site", hire=hire)
+    # They're on the team, but the hire's pay comes off the manager's revenue, not theirs.
+    added = await admin.put(
+        f"/api/v1/projects/{theirs['id']}/members",
+        json={
+            "members": [
+                {"employee_id": boss.id, "default_allocation_pct": "50"},
+                {"employee_id": team.me_id, "default_allocation_pct": "50"},
+            ]
+        },
+    )
+    assert added.status_code == 200, added.text
+    res = await create(team.me, await hire_body(theirs["id"]))
+    assert res.status_code == 422, res.text
+    assert "project_id" in {e["field"] for e in res.json()["errors"]}
+
+
+async def test_a_project_without_a_hire_has_nobody_to_pay(team: Team) -> None:
+    mine = await _own_project(Person(team.me_id, team.me))
+    res = await create(team.me, await hire_body(mine["id"]))
+    assert res.status_code == 422, res.text
+    assert "project_id" in {e["field"] for e in res.json()["errors"]}
