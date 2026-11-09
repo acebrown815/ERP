@@ -274,7 +274,7 @@ export default function SalaryBoardPage() {
                       <TD className={`tabular text-right ${sign(r.balance) > 0 ? "font-medium" : "text-muted-foreground"}`}>{formatAmount(r.balance)}</TD>
                       <TD className="whitespace-nowrap">
                         {editable && <Button variant="ghost" size="sm" onClick={() => setAdjusting(r)}><Plus /> Adjust</Button>}
-                        {can("payments.create") && (payDue || sign(r.balance) > 0) && (
+                        {can("payments.create", "all") && (payDue || sign(r.balance) > 0) && (
                           <Button variant="outline" size="sm" asChild>
                             <Link href={`/accounting/payment-entries/new?salary_employee=${r.employee_id}&amount=${payDue ? due : r.balance}${payDue ? `&period=${r.period_id}` : ""}`}>
                               <Wallet /> Pay

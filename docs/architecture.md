@@ -1242,6 +1242,7 @@ Each role grant has a scope: `own` (the user's own employee record), `project` (
 | `accounts.manage`, `journals.post`, `periods.close` | all | all | — | — |
 | `periods.reopen`, `salary.reopen_period`, `salary.configure_cycle` | all | — | — | — |
 | `payments.create/submit/cancel` | all | all | — | — |
+| `payments.create/submit/cancel` with scope own (their own customer receipts and expenses; payments/own.py) | — | — | — | off by default |
 | `parties.manage` / `parties.read` | all | all / all | — / project (customers) | — |
 | `employees.read` | all | all | project | own |
 | `employees.read_compensation` | all | all | — | own (read-only) |

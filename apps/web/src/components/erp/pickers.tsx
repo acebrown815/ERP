@@ -53,6 +53,24 @@ export function PaymentAccountPicker({ placeholder = "Choose account…", ...res
   return <Combobox {...rest} options={options} placeholder={placeholder} />;
 }
 
+/** Customers (receive) or suppliers (pay) by name, for employees recording their own payments. */
+export function PartyChoicePicker({
+  direction,
+  selectedLabel,
+  placeholder = "Choose…",
+  ...rest
+}: Common & { direction: "receive" | "pay"; selectedLabel?: string | null; placeholder?: string }) {
+  const [q, setQ] = useState("");
+  const search = useQuery({
+    queryKey: ["party-choices", direction, q],
+    queryFn: () => api.get<{ id: string; name: string; kind: string }[]>("/payment-entries/party-choices", { direction, q }),
+  });
+  const options = (search.data ?? []).map((p) => ({ value: p.id, label: p.name }));
+  return (
+    <Combobox {...rest} options={options} onSearch={setQ} selectedLabel={selectedLabel ?? undefined} placeholder={placeholder} />
+  );
+}
+
 export function PartyPicker({
   kinds,
   placeholder = "Choose…",

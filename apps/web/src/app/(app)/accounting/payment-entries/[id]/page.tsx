@@ -10,18 +10,21 @@ import { PaymentEntryEditor } from "@/components/payments/entry-editor";
 import { PaymentEntryView, StatusBadge } from "@/components/payments/entry-view";
 import { Skeleton } from "@/components/ui/misc";
 import { api } from "@/lib/api";
-import { useCan } from "@/lib/session";
+import { useCan, useMe } from "@/lib/session";
 import type { PaymentEntry } from "@/lib/types";
 
 export default function PaymentEntryPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
   const can = useCan();
+  const me = useMe();
   const entry = useQuery({ queryKey: ["payment-entry", id], queryFn: () => api.get<PaymentEntry>(`/payment-entries/${id}`) });
 
   if (entry.isError) return <ErrorState error={entry.error} onRetry={() => entry.refetch()} />;
   if (!entry.data) return <Skeleton className="h-96 w-full" />;
   const e = entry.data;
-  const editable = e.status === "draft" && can("payments.create");
+  // Finance edits any draft; an employee recording their own payments edits the drafts they made.
+  const editable =
+    e.status === "draft" && (can("payments.create", "all") || (can("payments.create") && e.created_by === me.id));
 
   return (
     <>

@@ -28,7 +28,7 @@ export default function PartyPage({ params }: { params: Promise<{ id: string }> 
   const base = useCompany().data?.base_currency ?? "USD";
   const currencies = useCurrencies();
   const party = useParty(id);
-  const canSeePayments = can("payments.create") || can("reports.financial");
+  const canSeePayments = can("payments.create", "all") || can("reports.financial");
   const summary = useQuery({
     queryKey: ["party-summary", id],
     queryFn: () => api.get<{ received: string; paid: string; count: string }>("/payment-entries/party-summary", { party_id: id }),
@@ -74,7 +74,7 @@ export default function PartyPage({ params }: { params: Promise<{ id: string }> 
         description={<span className="flex items-center gap-2"><Badge variant="muted">{KIND_LABEL[kind].one}</Badge><span className="font-mono text-xs">{p.number}</span>{!p.is_active && <Badge variant="warning">Inactive</Badge>}<Link href={back} className="text-primary hover:underline">All {KIND_LABEL[kind].many.toLowerCase()}</Link></span>}
         actions={
           <>
-            {(can("payments.create") || can("reports.financial")) && (
+            {(can("payments.create", "all") || can("reports.financial")) && (
               <Button variant="outline" asChild><Link href={`/accounting/payment-entries?party_id=${p.id}`}><Receipt /> Payments</Link></Button>
             )}
             {can("parties.manage") && (

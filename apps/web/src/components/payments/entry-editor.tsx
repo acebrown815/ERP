@@ -9,7 +9,7 @@ import { toast } from "sonner";
 import { CategorySelect, useCategories, type CategoryValue } from "@/components/erp/category-select";
 import { ConfirmDialog } from "@/components/erp/confirm-dialog";
 import { FormField } from "@/components/erp/form-field";
-import { AccountPicker, PartyPicker, PaymentAccountPicker, ProjectPicker, EmployeePicker } from "@/components/erp/pickers";
+import { AccountPicker, PartyChoicePicker, PartyPicker, PaymentAccountPicker, ProjectPicker, EmployeePicker } from "@/components/erp/pickers";
 import { AllocationEditor, newSplitRow, type SplitDraft, type SplitMode } from "@/components/payments/allocation-editor";
 import { fieldLabel, PostingPreview } from "@/components/payments/posting-preview";
 import { Button } from "@/components/ui/button";
@@ -181,6 +181,9 @@ export function PaymentEntryEditor({ entry, salary }: { entry?: PaymentEntry; sa
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [serverErrors, setServerErrors] = useState<Record<string, string>>({});
   const set = <K extends keyof FormState>(key: K, value: FormState[K]) => setForm((f) => ({ ...f, [key]: value }));
+  // An employee recording their own payment: a receipt credited to them, or an expense tagged to them. The API
+  // applies the same rules whatever is sent (apps/api/app/modules/payments/own.py); this only keeps the form simple.
+  const ownOnly = can("payments.create") && !can("payments.create", "all");
 
   const employees = useEmployees();
   const [prefilled, setPrefilled] = useState(false);
@@ -251,10 +254,12 @@ export function PaymentEntryEditor({ entry, salary }: { entry?: PaymentEntry; sa
     setSplits(rows.map((r) => newSplitRow(r.employee_id, trimZeros(String(r.percent ?? "")))));
   };
   useEffect(() => {
-    if (!splitTouched && requiresSplit && form.project_id) void loadProjectDefault(form.project_id);
-  }, [form.project_id, requiresSplit, splitTouched]);
+    if (!ownOnly && !splitTouched && requiresSplit && form.project_id) void loadProjectDefault(form.project_id);
+  }, [form.project_id, requiresSplit, splitTouched, ownOnly]);
 
-  const splitRows: SplitRow[] | null = requiresSplit || expenseSplit
+  const splitRows: SplitRow[] | null = ownOnly
+    ? null // the API credits or tags the payment to them
+    : requiresSplit || expenseSplit
     ? splits
         .filter((s) => s.employee_id && isDecimal(s.value) && Number(s.value) > 0)
         .map((s) => ({
@@ -335,6 +340,8 @@ export function PaymentEntryEditor({ entry, salary }: { entry?: PaymentEntry; sa
     setForm((f) => ({ ...blank(d), posting_date: f.posting_date, amount: f.amount, description: f.description }));
 
   const canSubmit = can("payments.submit");
+  // Employees don't choose the ledger account, so a missing one is solved by choosing a category.
+  const categoryError = errors.category_id ?? errors.category_other_text ?? (ownOnly ? errors.counter_account_id : undefined);
   const ready = preview.data?.ok && !preview.isFetching;
 
   return (
@@ -352,8 +359,8 @@ export function PaymentEntryEditor({ entry, salary }: { entry?: PaymentEntry; sa
             <CardTitle>Payment</CardTitle>
           </CardHeader>
           <CardContent className="flex flex-col gap-5">
-            <div role="radiogroup" aria-label="Direction" className="grid grid-cols-3 gap-2">
-              {DIRECTIONS.map((d) => (
+            <div role="radiogroup" aria-label="Direction" className={cn("grid gap-2", ownOnly ? "grid-cols-2" : "grid-cols-3")}>
+              {DIRECTIONS.filter((d) => !ownOnly || d.value !== "internal_transfer").map((d) => (
                 <button
                   key={d.value}
                   type="button"
@@ -382,7 +389,13 @@ export function PaymentEntryEditor({ entry, salary }: { entry?: PaymentEntry; sa
                 required
                 value={form.purpose}
                 onChange={(v) => set("purpose", v)}
-                filter={(c) => !c.config?.direction || c.config.direction === form.direction}
+                filter={(c) =>
+                  ownOnly
+                    ? form.direction === "receive"
+                      ? !!c.config?.requires_attribution
+                      : c.config?.posting_rule === "P1"
+                    : !c.config?.direction || c.config.direction === form.direction
+                }
                 error={errors.purpose_category_id ?? errors.purpose_other_text}
               />
             </div>
@@ -409,7 +422,16 @@ export function PaymentEntryEditor({ entry, salary }: { entry?: PaymentEntry; sa
                 error={errors.party_id}
                 hint={purpose?.system_key === "employee_salary" ? "Salary payments go to an employee." : undefined}
               >
-                {purpose?.system_key === "employee_salary" ? (
+                {ownOnly ? (
+                  <PartyChoicePicker
+                    id="party"
+                    direction={form.direction === "receive" ? "receive" : "pay"}
+                    value={form.party_id}
+                    onChange={(v) => set("party_id", v)}
+                    selectedLabel={entry?.party_id === form.party_id ? entry?.party_name : undefined}
+                    invalid={!!errors.party_id}
+                  />
+                ) : purpose?.system_key === "employee_salary" ? (
                   <EmployeePartyPicker value={form.party_id} onChange={(v) => setForm((f) => ({ ...f, party_id: v, salary_period_id: null }))} />
                 ) : (
                   <PartyPicker
@@ -566,10 +588,12 @@ export function PaymentEntryEditor({ entry, salary }: { entry?: PaymentEntry; sa
               <CategorySelect
                 group={form.direction === "receive" ? "income_category" : "expense_category"}
                 label={form.direction === "receive" ? "Income category" : "Expense category"}
+                required={ownOnly && form.direction === "pay"}
                 value={form.category}
                 onChange={(v) => set("category", v)}
-                error={errors.category_id ?? errors.category_other_text}
+                error={categoryError}
               />
+              {!ownOnly && (
               <FormField
                 id="counter_account"
                 label={form.direction === "receive" ? "Income account" : "Expense account"}
@@ -586,8 +610,9 @@ export function PaymentEntryEditor({ entry, salary }: { entry?: PaymentEntry; sa
                   invalid={!!errors.counter_account_id}
                 />
               </FormField>
-              <FormField id="project" label="Project" error={errors.project_id}
-                hint={form.direction === "pay" && selectedProject?.hire_name && hirePurpose ? (
+              )}
+              <FormField id="project" label="Project" required={ownOnly && form.direction === "receive"} error={errors.project_id}
+                hint={!ownOnly && form.direction === "pay" && selectedProject?.hire_name && hirePurpose ? (
                   <>
                     This project&apos;s hire is {selectedProject.hire_name}.{" "}
                     <button type="button" className="text-primary hover:underline" onClick={() => set("purpose", { category_id: hirePurpose.id, other_text: "" })}>Pay them instead?</button>
@@ -595,7 +620,14 @@ export function PaymentEntryEditor({ entry, salary }: { entry?: PaymentEntry; sa
                 ) : undefined}>
                 <ProjectPicker id="project" value={form.project_id} onChange={(v) => set("project_id", v)} />
               </FormField>
-              {form.direction === "pay" && purpose?.system_key !== "employee_salary" && !splitPicked && (
+              {ownOnly && (
+                <p className="text-sm text-muted-foreground sm:col-span-2" role="note">
+                  {form.direction === "receive"
+                    ? "Counted as your revenue in full, whatever the project's usual split. Choose one of your projects."
+                    : "Recorded as your expense: it comes off your revenue for the salary period."}
+                </p>
+              )}
+              {!ownOnly && form.direction === "pay" && purpose?.system_key !== "employee_salary" && !splitPicked && (
                 <FormField id="employee" label="Employee (optional tag)" hint="Lowers this employee's salary. To share the cost between several people for reports, leave empty and use the expense split below.">
                   <EmployeePicker id="employee" excludeHires value={form.employee_id} onChange={(v) => set("employee_id", v)} />
                 </FormField>
@@ -604,7 +636,7 @@ export function PaymentEntryEditor({ entry, salary }: { entry?: PaymentEntry; sa
           </Card>
         )}
 
-        {(requiresSplit || expenseSplit) && (
+        {!ownOnly && (requiresSplit || expenseSplit) && (
           <AllocationEditor
             kind={expenseSplit ? "expense" : "revenue"}
             mode={mode}

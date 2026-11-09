@@ -27,7 +27,7 @@ function groupByHire(rows: HiredManagerRow[]): { hireId: string; rows: HiredMana
 export default function HiredManagersPage() {
   const me = useMe();
   const everyone = me.permissions["hired_managers.read"] === "all";
-  const seesPayments = "payments.create" in me.permissions || "reports.financial" in me.permissions;
+  const seesPayments = me.permissions["payments.create"] === "all" || "reports.financial" in me.permissions;
   const [range, setRange] = useState<Range>(monthRange());
   const q = useQuery({
     queryKey: ["report-hired-managers", range],

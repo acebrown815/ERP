@@ -66,7 +66,7 @@ function PaymentEntriesList() {
   });
   // Without payments.create or reports.financial (an employee): only the payments about themselves,
   // read-only, so the filters that need company lookups are hidden.
-  const ownOnly = !can("payments.create") && !can("reports.financial");
+  const ownOnly = !can("payments.create", "all") && !can("reports.financial");
   // A hired manager only ever sees completed payments to them, so those filters and columns don't apply.
   const isHire = useMe().restricted_access;
   const employees = useEmployees(!ownOnly);

@@ -1,3 +1,4 @@
+import { hasGrant, type Scope } from "@/lib/grants";
 import {
   ArrowLeftRight,
   BadgePercent,
@@ -169,7 +170,7 @@ export const NAV: NavSection[] = [
       { label: "Roles & Permissions", href: "/settings/roles", icon: ShieldCheck, anyOf: ["roles.manage"] },
       { label: "Custom Categories", href: "/settings/categories", icon: Tags, hideForHire: true },
       { label: "Currencies & Rates", href: "/settings/currencies", icon: Coins, hideForHire: true },
-      { label: "Payment Accounts", href: "/settings/payment-accounts", icon: Landmark, anyOf: ["payment_accounts.manage", "payments.create"] },
+      { label: "Payment Accounts", href: "/settings/payment-accounts", icon: Landmark, anyOf: ["payment_accounts.manage", "payments.create:all"] },
       { label: "Accounting Periods", href: "/settings/periods", icon: CalendarRange, anyOf: ["periods.close", "reports.financial"] },
       { label: "Salary Cycle", href: "/settings/salary-cycle", icon: CalendarClock, anyOf: ["salary.read", "salary.configure_cycle"] },
       { label: "Data Import", href: "/settings/imports", icon: Upload, anyOf: ["imports.manage"] },
@@ -184,7 +185,14 @@ export const NAV: NavSection[] = [
 export function canSee(item: NavItem, permissions: Record<string, string>, isHire = false): boolean {
   if (isHire && item.hideForHire) return false;
   if (item.allScope && permissions[item.allScope] !== "all") return false;
-  return !item.anyOf?.length || item.anyOf.some((p) => p in permissions);
+  // "payments.create:all" means granted for every record, not only one's own.
+  return (
+    !item.anyOf?.length ||
+    item.anyOf.some((entry) => {
+      const [p, scope] = entry.split(":");
+      return hasGrant(permissions, p!, (scope as Scope | undefined) ?? "own");
+    })
+  );
 }
 
 const HIRE_SCREENS = ["/dashboard", "/projects", "/accounting/payment-entries", "/calendar/me"];

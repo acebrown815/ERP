@@ -10,14 +10,15 @@ from app.modules.attachments import api as attachments
 from app.modules.auth.api import CurrentUser
 from app.modules.payments import checks as payment_checks
 from app.modules.payments.models import PaymentEntry
+from app.modules.rbac.api import Scope
 
 
 async def _can_read(_: AsyncSession, user: CurrentUser, __: str) -> bool:
-    return user.can("payments.create") or user.can("reports.financial")
+    return user.can("payments.create", Scope.ALL) or user.can("reports.financial")
 
 
 async def _can_write(_: AsyncSession, user: CurrentUser, __: str) -> bool:
-    return user.can("payments.create")
+    return user.can("payments.create", Scope.ALL)
 
 
 async def _numbers(session: AsyncSession, ids: list[uuid.UUID]) -> dict[uuid.UUID, str]:
