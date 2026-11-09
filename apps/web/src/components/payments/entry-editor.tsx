@@ -19,7 +19,7 @@ import { api, ApiError, newIdempotencyKey } from "@/lib/api";
 import { decimals, formatAmount, isDecimal, sign, subtract } from "@/lib/money";
 import { currencyPrecision, useCompany, useCurrencies, useEmployees, usePaymentAccounts, useProjects } from "@/lib/queries";
 import { useCan } from "@/lib/session";
-import type { EmployeeSalary, PaymentEntry, PaymentPreview, SplitRow } from "@/lib/types";
+import type { Employee, EmployeeSalary, PaymentEntry, PaymentPreview, SplitRow } from "@/lib/types";
 import { cn, formatDate } from "@/lib/utils";
 
 type Direction = "receive" | "pay" | "internal_transfer";
@@ -218,6 +218,13 @@ export function PaymentEntryEditor({ entry, salary }: { entry?: PaymentEntry; sa
   const projects = useProjects();
   const selectedProject = projects.data?.find((p) => p.id === form.project_id);
   const hirePurpose = purposes.data?.find((c) => c.system_key === "hire_payment");
+  // Employees pay the hire only on projects they manage; the API names the hire as payee.
+  const myRecord = useQuery({
+    queryKey: ["employee", "me"],
+    queryFn: () => api.get<Employee>("/employees/me"),
+    enabled: ownOnly,
+    retry: false,
+  });
   // A hire's payment follows from its project: paid to the project's hire, charged to its manager.
   useEffect(() => {
     if (!isHirePayment || !projects.data || !employees.data) return;
@@ -393,7 +400,7 @@ export function PaymentEntryEditor({ entry, salary }: { entry?: PaymentEntry; sa
                   ownOnly
                     ? form.direction === "receive"
                       ? !!c.config?.requires_attribution
-                      : c.config?.posting_rule === "P1"
+                      : c.config?.posting_rule === "P1" || c.config?.posting_rule === "P4"
                     : !c.config?.direction || c.config.direction === form.direction
                 }
                 error={errors.purpose_category_id ?? errors.purpose_other_text}
@@ -404,7 +411,7 @@ export function PaymentEntryEditor({ entry, salary }: { entry?: PaymentEntry; sa
               <div className="grid gap-4 sm:grid-cols-2">
                 <FormField id="project" label="Project" required className="sm:col-span-2" error={errors.project_id}
                   hint={projects.data && !projects.data.some((p) => p.hire_employee_id) ? "No project has a hire yet. Select one on the project first." : undefined}>
-                  <ProjectPicker id="project" onlyWithHire value={form.project_id} onChange={(v) => set("project_id", v)} invalid={!!errors.project_id} />
+                  <ProjectPicker id="project" onlyWithHire managedBy={ownOnly ? myRecord.data?.id : undefined} value={form.project_id} onChange={(v) => set("project_id", v)} invalid={!!errors.project_id} />
                 </FormField>
                 <FormField id="party" label="Paid to" error={errors.party_id} hint="The project's hire.">
                   <Input id="party" readOnly value={selectedProject?.hire_name ?? ""} placeholder="Choose a project first" />
@@ -412,6 +419,11 @@ export function PaymentEntryEditor({ entry, salary }: { entry?: PaymentEntry; sa
                 <FormField id="charged_to" label="Charged to" hint="Comes off this person's revenue before their salary is calculated.">
                   <Input id="charged_to" readOnly value={selectedProject?.manager_name ?? ""} placeholder="Choose a project first" />
                 </FormField>
+                {ownOnly && (
+                  <p className="text-sm text-muted-foreground sm:col-span-2" role="note">
+                    Paid to the hire on a project you manage, and charged to you: it comes off your revenue for the salary period.
+                  </p>
+                )}
               </div>
             )}
 

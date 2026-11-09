@@ -122,11 +122,13 @@ export function HirePicker({ placeholder = "No hire", currentName, ...rest }: Co
 export function ProjectPicker({
   placeholder = "Choose project…",
   onlyWithHire = false,
+  managedBy,
   ...rest
-}: Common & { placeholder?: string; onlyWithHire?: boolean }) {
+}: Common & { placeholder?: string; onlyWithHire?: boolean; managedBy?: string }) {
   const { data = [] } = useProjects();
   const options = data
     .filter((p) => !onlyWithHire || p.hire_employee_id || p.id === rest.value)
+    .filter((p) => !managedBy || p.manager_employee_id === managedBy || p.id === rest.value)
     .map((p) => ({
       value: p.id,
       label: p.name,

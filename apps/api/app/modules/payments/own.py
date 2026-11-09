@@ -1,6 +1,7 @@
 """Payments with the Own records scope: what an employee records for themselves. With `payments.create` they record
-the money they received from customers on their projects, credited wholly to them, and the expenses they paid, tagged
-to them; `payments.submit` and `payments.cancel` let them submit, cancel and amend the ones they recorded.
+the money they received from customers on their projects, credited wholly to them; the expenses they paid, tagged to
+them; and what they pay the hire on a project they manage, charged to them. `payments.submit` and `payments.cancel`
+let them submit, cancel and amend the ones they recorded.
 
 They submit these themselves, so what an entry may be is decided here, on the saved payment, not by the form:
 whatever is sent, the split, the employee tag and the ledger account are set by these rules, and the rest is checked.
@@ -23,6 +24,8 @@ from app.modules.projects import api as projects
 from app.modules.rbac.api import Scope
 
 EXPENSE_RULE = "P1"  # supplier / operating expense
+HIRE_RULE = "P4"  # a project's hired manager, charged to the project's manager
+PAY_RULES = (EXPENSE_RULE, HIRE_RULE)
 PARTY_KINDS = {"receive": ("customer", "other"), "pay": ("supplier", "other")}
 
 
@@ -49,16 +52,23 @@ async def recorded_by_them(session: AsyncSession, user: CurrentUser, pe: Payment
         raise NotFound("Payment entry not found")
 
 
-async def enforce(session: AsyncSession, user: CurrentUser, pe: PaymentEntry) -> None:
-    """Set what the rules decide, then check the rest. Call after every create or edit, in the same transaction."""
+async def apply(session: AsyncSession, user: CurrentUser, pe: PaymentEntry) -> list[attribution.SplitIn]:
+    """Set on the payment what the rules decide, and return the revenue split it gets. Writes nothing itself, so
+    a preview can use it too."""
     own = await employee_of(session, user)
     pe.counter_account_id = None  # the category, project type or purpose decides
     pe.salary_period_id = None
     pe.employee_id = own.id if pe.direction == "pay" else None
+    if pe.direction == "pay" and await _rule(session, pe) == HIRE_RULE:
+        pe.party_id = await _hire_party(session, pe.project_id)  # the project's hire, never the form's choice
     if pe.direction == "receive":
-        rows = [attribution.SplitIn(employee_id=own.id, percent=Decimal(100), project_id=pe.project_id)]
-    else:
-        rows = []
+        return [attribution.SplitIn(employee_id=own.id, percent=Decimal(100), project_id=pe.project_id)]
+    return []
+
+
+async def enforce(session: AsyncSession, user: CurrentUser, pe: PaymentEntry) -> None:
+    """Set what the rules decide, then check the rest. Call after every create or edit, in the same transaction."""
+    rows = await apply(session, user, pe)
     await attribution.replace_draft(session, payment_id=pe.id, rows=rows, default_project_id=pe.project_id)
     await check(session, user, pe)
 
@@ -77,18 +87,27 @@ async def check(session: AsyncSession, user: CurrentUser, pe: PaymentEntry) -> N
         errors.append(field_error("purpose_category_id", "Choose a purpose", "required"))
     elif pe.direction == "receive" and not purpose.config.get("requires_attribution"):
         errors.append(field_error("purpose_category_id", "Choose a customer payment for one of your projects"))
-    elif pe.direction == "pay" and purpose.config.get("posting_rule") != EXPENSE_RULE:
-        errors.append(field_error("purpose_category_id", "Choose a supplier or operating expense"))
+    elif pe.direction == "pay" and purpose.config.get("posting_rule") not in PAY_RULES:
+        errors.append(field_error("purpose_category_id", "Choose a supplier or operating expense, or your hire"))
+    pays_hire = pe.direction == "pay" and purpose is not None and purpose.config.get("posting_rule") == HIRE_RULE
 
     mine = await projects.visible_project_ids(session, user)
     project = await projects.get(session, pe.project_id) if pe.project_id else None
     if project is not None and project.id not in mine:
         errors.append(field_error("project_id", "Choose one of your own projects"))
-    if pe.direction == "receive" and project is None:
+    if (pe.direction == "receive" or pays_hire) and project is None:
         errors.append(field_error("project_id", "Choose the project this payment is for", "required"))
+    if pays_hire and project is not None:
+        # Paid from the manager's revenue, so only the manager pays their project's hire.
+        if project.manager_employee_id != own.id:
+            errors.append(field_error("project_id", "Choose a project you manage"))
+        elif project.hire_employee_id is None:
+            errors.append(field_error("project_id", "This project has no hire"))
+        elif pe.party_id != await _hire_party(session, project.id):
+            errors.append(field_error("party_id", "Must be this project's hire"))
 
     party = await _party(session, pe.party_id)
-    if pe.party_id and (party is None or party.kind not in PARTY_KINDS[pe.direction]):
+    if not pays_hire and pe.party_id and (party is None or party.kind not in PARTY_KINDS[pe.direction]):
         errors.append(
             field_error("party_id", "Choose a customer" if pe.direction == "receive" else "Choose a supplier")
         )
@@ -113,6 +132,30 @@ async def check(session: AsyncSession, user: CurrentUser, pe: PaymentEntry) -> N
 
     if errors:
         raise ValidationFailed("This payment can't be recorded by you", errors=errors)
+
+
+async def _rule(session: AsyncSession, pe: PaymentEntry) -> str | None:
+    if not pe.purpose_category_id:
+        return None
+    try:
+        rule: str | None = (await categories.get(session, pe.purpose_category_id)).config.get("posting_rule")
+    except NotFound:
+        return None
+    return rule
+
+
+async def _hire_party(session: AsyncSession, project_id: uuid.UUID | None) -> uuid.UUID | None:
+    """The party of the project's current hire, whom a hire payment goes to."""
+    if not project_id:
+        return None
+    try:
+        project = await projects.get(session, project_id)
+    except NotFound:
+        return None
+    if project.hire_employee_id is None:
+        return None
+    party_id: uuid.UUID = (await employees.get(session, project.hire_employee_id)).party_id
+    return party_id
 
 
 async def _party(session: AsyncSession, party_id: uuid.UUID | None) -> Any:

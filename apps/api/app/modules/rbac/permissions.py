@@ -24,6 +24,8 @@ class Permission:
     label: str
     group: str
     scopes: tuple[Scope, ...] = (Scope.ALL,)
+    # False: given automatically, never through a role, so Settings → Roles doesn't list it.
+    assignable: bool = True
 
 
 ALL_ONLY = (Scope.ALL,)
@@ -55,7 +57,8 @@ _DEFINITIONS: list[Permission] = [
     Permission("payments.create", "Create payment entries", "Payments", OWN_OR_ALL),
     Permission("payments.submit", "Submit payment entries", "Payments", OWN_OR_ALL),
     Permission("payments.cancel", "Cancel and amend payment entries", "Payments", OWN_OR_ALL),
-    Permission("payments.read_own", "View own payments (hired managers)", "Payments"),
+    # Restricted access (hired managers, contractors, freelancers) always has it, from their employee record.
+    Permission("payments.read_own", "View payments made to them", "Payments", assignable=False),
     Permission("payment_accounts.manage", "Manage payment accounts", "Payments"),
     Permission("parties.read", "View parties", "Parties", PROJECT_OR_ALL),
     Permission("parties.manage", "Manage parties", "Parties"),
