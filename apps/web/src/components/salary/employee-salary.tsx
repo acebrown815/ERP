@@ -238,6 +238,6 @@ export function EmployeeSalaryView({ employeeId, path, showRevenue = true }: { e
 function PaymentLink({ id, number }: { id: string; number: string | null }) {
   const can = useCan();
   // Employees see their payments but can't open payment entries.
-  if (!can("payments.create") && !can("reports.financial")) return <>{number}</>;
+  if (!can("payments.create", "all") && !can("reports.financial")) return <>{number}</>;
   return <Link href={`/accounting/payment-entries/${id}`} className="hover:underline">{number}</Link>;
 }

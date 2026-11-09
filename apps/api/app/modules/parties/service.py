@@ -38,6 +38,14 @@ async def get(session: AsyncSession, party_id: uuid.UUID, *, kinds: tuple[str, .
     return party
 
 
+async def choices(session: AsyncSession, *, kinds: tuple[str, ...], q: str | None, limit: int) -> list[Party]:
+    """Active parties of these kinds, by name: for pickers shown to people who can't read the party lists."""
+    stmt = select(Party).where(Party.kind.in_(kinds), Party.is_active.is_(True)).order_by(func.lower(Party.name))
+    if q:
+        stmt = stmt.where(Party.name.ilike(f"%{q.strip()}%"))
+    return list((await session.execute(stmt.limit(limit))).scalars())
+
+
 async def names(session: AsyncSession, ids: list[uuid.UUID]) -> dict[uuid.UUID, str]:
     return dict((await session.execute(select(Party.id, Party.name).where(Party.id.in_(ids)))).all())
 

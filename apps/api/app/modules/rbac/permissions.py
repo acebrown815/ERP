@@ -27,6 +27,7 @@ class Permission:
 
 
 ALL_ONLY = (Scope.ALL,)
+OWN_OR_ALL = (Scope.OWN, Scope.ALL)
 SCOPED = (Scope.OWN, Scope.PROJECT, Scope.ALL)
 PROJECT_OR_ALL = (Scope.PROJECT, Scope.ALL)
 
@@ -50,9 +51,10 @@ _DEFINITIONS: list[Permission] = [
     Permission("journals.post", "Post manual journal entries", "Accounting"),
     Permission("periods.close", "Close accounting periods", "Accounting"),
     Permission("periods.reopen", "Reopen accounting periods", "Accounting"),
-    Permission("payments.create", "Create payment entries", "Payments"),
-    Permission("payments.submit", "Submit payment entries", "Payments"),
-    Permission("payments.cancel", "Cancel payment entries", "Payments"),
+    # Own records: the customer payments and expenses an employee records for themselves (payments/own.py).
+    Permission("payments.create", "Create payment entries", "Payments", OWN_OR_ALL),
+    Permission("payments.submit", "Submit payment entries", "Payments", OWN_OR_ALL),
+    Permission("payments.cancel", "Cancel and amend payment entries", "Payments", OWN_OR_ALL),
     Permission("payments.read_own", "View own payments (hired managers)", "Payments"),
     Permission("payment_accounts.manage", "Manage payment accounts", "Payments"),
     Permission("parties.read", "View parties", "Parties", PROJECT_OR_ALL),

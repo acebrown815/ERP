@@ -91,7 +91,7 @@ export default function EmployeePage() {
         description={[e.number, e.job_title, dept].filter(Boolean).join(" · ")}
         actions={
           <>
-            {(can("payments.create") || can("reports.financial")) && (
+            {(can("payments.create", "all") || can("reports.financial")) && (
               <Button variant="outline" asChild><Link href={`/accounting/payment-entries?employee_id=${e.id}`}><Receipt /> Payments</Link></Button>
             )}
             <Button variant="outline" asChild><Link href="/employees"><ArrowLeft /> Directory</Link></Button>

@@ -54,3 +54,14 @@ describe("menu for a hired manager", () => {
     expect(visible({}, false)).not.toContain("/employees/hired-managers");
   });
 });
+
+describe("payment permissions for own records", () => {
+  const employee = { "payments.create": "own", "payments.submit": "own", "salary.read": "own" };
+
+  it("shows Payment Entries but not the finance-only payment accounts settings", () => {
+    const hrefs = visible(employee, false);
+    expect(hrefs).toContain("/accounting/payment-entries");
+    expect(hrefs).not.toContain("/settings/payment-accounts");
+    expect(visible({ "payments.create": "all" }, false)).toContain("/settings/payment-accounts");
+  });
+});

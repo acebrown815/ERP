@@ -16,7 +16,7 @@ import { Badge, Card, CardContent, CardHeader, CardTitle } from "@/components/ui
 import { api, ApiError, newIdempotencyKey } from "@/lib/api";
 import { formatAmount } from "@/lib/money";
 import { currencyPrecision, useCompany, useCurrencies, usePaymentAccounts } from "@/lib/queries";
-import { useCan } from "@/lib/session";
+import { useCan, useMe } from "@/lib/session";
 import type { JournalEntry, PaymentEntry } from "@/lib/types";
 import { formatDate, formatDateTime } from "@/lib/utils";
 
@@ -73,10 +73,11 @@ export function PaymentEntryView({ entry }: { entry: PaymentEntry }) {
   const qc = useQueryClient();
   const router = useRouter();
   const can = useCan();
+  const me = useMe();
   const company = useCompany();
   const currencies = useCurrencies();
   const seesLedger = can("journals.post") || can("reports.financial");
-  const accounts = usePaymentAccounts(true, can("payments.create") || can("reports.financial"));
+  const accounts = usePaymentAccounts(true, can("payments.create", "all") || can("reports.financial"));
   const methods = useCategories("payment_method", true);
   const purposes = useCategories("payment_purpose", true);
   const [cancelOpen, setCancelOpen] = useState(false);
@@ -118,6 +119,11 @@ export function PaymentEntryView({ entry }: { entry: PaymentEntry }) {
   });
 
   const direction = entry.direction === "receive" ? "Received" : entry.direction === "pay" ? "Paid" : "Transferred";
+  // Every payment with the All records scope; with Own records, only the ones they recorded themselves.
+  const recordedByMe = entry.created_by === me.id;
+  const canCancel = can("payments.cancel", "all") || (can("payments.cancel") && recordedByMe);
+  const canAmend = can("payments.create") && (can("payments.cancel", "all") || (can("payments.cancel") && recordedByMe));
+  const canReconcile = can("payments.submit", "all");
 
   return (
     <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_24rem]">
@@ -235,20 +241,20 @@ export function PaymentEntryView({ entry }: { entry: PaymentEntry }) {
 
       <div className="flex flex-col gap-4 xl:sticky xl:top-20 xl:self-start">
         {/* Someone reading their own payment has no actions, so no empty card. */}
-        {(can("payments.cancel") || can("payments.submit") || can("payments.create")) && (
+        {(canCancel || canReconcile || canAmend) && (
         <Card>
           <CardContent className="flex flex-col gap-2 py-4">
-            {entry.status === "submitted" && can("payments.cancel") && (
+            {entry.status === "submitted" && canCancel && (
               <Button variant="outline" className="justify-start" onClick={() => setCancelOpen(true)}>
                 <Ban /> Cancel payment
               </Button>
             )}
-            {entry.status === "submitted" && can("payments.submit") && (
+            {entry.status === "submitted" && canReconcile && (
               <Button variant="outline" className="justify-start" loading={reconcile.isPending} onClick={() => reconcile.mutate()}>
                 <Landmark /> {entry.reconciled_at ? "Unmark bank check" : "Mark as checked against bank"}
               </Button>
             )}
-            {entry.status === "cancelled" && can("payments.create") && (
+            {entry.status === "cancelled" && canAmend && (
               <Button className="justify-start" loading={amend.isPending} onClick={() => amend.mutate()}>
                 <CopyPlus /> Amend (enter corrected copy)
               </Button>

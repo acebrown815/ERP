@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import lookup
 from app.core.db import get_session
-from app.core.errors import NotFound, ValidationFailed
+from app.core.errors import Forbidden, NotFound, ValidationFailed
 from app.core.exports import Format, export_response
 from app.core.idempotency import run_idempotent
 from app.core.pagination import Page, PageParams, page_params, paginate
@@ -17,9 +17,12 @@ from app.modules.accounting import api as accounting
 from app.modules.attribution import api as attribution
 from app.modules.auth.api import CurrentUser, require, require_any
 from app.modules.employees import api as employees
+from app.modules.parties import api as parties_api
+from app.modules.payments import own as own_rules
 from app.modules.payments import service
 from app.modules.payments.models import PaymentAccount, PaymentEntry
 from app.modules.projects import api as projects
+from app.modules.rbac.api import Scope
 from app.modules.settings import api as settings
 
 router = APIRouter(tags=["payments"])
@@ -27,7 +30,12 @@ router = APIRouter(tags=["payments"])
 Direction = Literal["receive", "pay", "internal_transfer"]
 Quantity = Annotated[Decimal, Field(max_digits=38, decimal_places=18)]
 Rate = Annotated[Decimal, Field(gt=0, max_digits=30, decimal_places=12)]
-ReadPayments = Depends(require_any("payments.create", "reports.financial"))
+# Every payment: finance. Own records (payments/own.py) never reach these.
+ReadPayments = Depends(require_any("payments.create", "reports.financial", scope=Scope.ALL))
+# Own records or all of them; the routes narrow Own records to what the user recorded.
+RecordPayments = Depends(require("payments.create"))
+SubmitPayments = Depends(require("payments.submit"))
+CancelPayments = Depends(require("payments.cancel"))
 # Employees (own salary or revenue) may read the payments that involve them; see _own_employee.
 ReadOwnPayments = Depends(
     require_any("payments.create", "reports.financial", "salary.read", "revenue.read", "payments.read_own")
@@ -356,7 +364,7 @@ async def _own_employee(session: AsyncSession, user: CurrentUser) -> Any:
     own = await employees.for_user(session, user.id)
     if own is not None and user.restricted:  # whatever role they were given
         return own
-    if user.can("payments.create") or user.can("reports.financial"):
+    if user.can("payments.create", Scope.ALL) or user.can("reports.financial"):
         return None
     if own is None:
         raise NotFound("Your user is not linked to an employee record")
@@ -726,13 +734,31 @@ async def my_hires(
 @router.get("/payment-entries/proposal", response_model=list[SplitRow])
 async def proposal(
     project_id: uuid.UUID,
-    _: CurrentUser = Depends(require("payments.create")),
+    _: CurrentUser = Depends(require("payments.create", Scope.ALL)),
     session: AsyncSession = Depends(get_session),
 ) -> list[SplitRow]:
     return [
         SplitRow(employee_id=s.employee_id, percent=s.percent, project_id=s.project_id)
         for s in await attribution.proposal(session, project_id)
     ]
+
+
+class PartyChoiceOut(BaseModel):
+    id: uuid.UUID
+    name: str
+    kind: str
+
+
+@router.get("/payment-entries/party-choices", response_model=list[PartyChoiceOut])
+async def party_choices(
+    direction: Literal["receive", "pay"],
+    q: Annotated[str | None, Query(max_length=100)] = None,
+    _: CurrentUser = RecordPayments,
+    session: AsyncSession = Depends(get_session),
+) -> list[PartyChoiceOut]:
+    """Who a payment can be from or to: names only, for people who can't read the customer and supplier lists."""
+    rows = await parties_api.choices(session, kinds=own_rules.PARTY_KINDS[direction], q=q, limit=50)
+    return [PartyChoiceOut(id=p.id, name=p.name, kind=p.kind) for p in rows]
 
 
 @router.get("/payment-entries/party-summary")
@@ -745,13 +771,18 @@ async def party_summary(
 @router.post("/payment-entries/preview", response_model=PaymentPreviewOut)
 async def preview_unsaved(
     body: EntryCreateIn,
-    _: CurrentUser = Depends(require("payments.create")),
+    user: CurrentUser = RecordPayments,
     session: AsyncSession = Depends(get_session),
 ) -> PaymentPreviewOut:
     pe = PaymentEntry(id=uuid.uuid4(), status="draft")
     await service.apply_fields(session, pe, body.model_dump(exclude={"allocations"}))
     rows = body.allocations
-    if rows is None and pe.project_id and pe.direction == "receive":  # same pre-fill a new draft gets
+    if own_rules.records_own_only(user):  # what saving it would make of it
+        me = await own_rules.employee_of(session, user)
+        pe.counter_account_id = pe.salary_period_id = None
+        pe.employee_id = me.id if pe.direction == "pay" else None
+        rows = [SplitRow(employee_id=me.id, percent=Decimal(100))] if pe.direction == "receive" else []
+    elif rows is None and pe.project_id and pe.direction == "receive":  # same pre-fill a new draft gets
         rows = [
             SplitRow(employee_id=s.employee_id, percent=s.percent, project_id=s.project_id)
             for s in await attribution.proposal(session, pe.project_id)
@@ -787,14 +818,18 @@ async def preview_saved(
 async def create_entry(
     body: EntryCreateIn,
     request: Request,
-    user: CurrentUser = Depends(require("payments.create")),
+    user: CurrentUser = RecordPayments,
     session: AsyncSession = Depends(get_session),
 ) -> Any:
+    own_only = own_rules.records_own_only(user)
+
     async def action() -> EntryOut:
         splits = [r.to_service() for r in body.allocations] if body.allocations is not None else None
         pe = await service.create_draft(
-            session, actor_id=user.id, data=body.model_dump(exclude={"allocations"}), splits=splits
+            session, actor_id=user.id, data=body.model_dump(exclude={"allocations"}), splits=[] if own_only else splits
         )
+        if own_only:
+            await own_rules.enforce(session, user, pe)
         return await _entry_out(session, pe, refresh=True)
 
     return await run_idempotent(request, session, user.id, body.model_dump(mode="json"), action, status_code=201)
@@ -804,14 +839,24 @@ async def create_entry(
 async def update_entry(
     pe_id: uuid.UUID,
     body: EntryUpdateIn,
-    user: CurrentUser = Depends(require("payments.create")),
+    user: CurrentUser = RecordPayments,
     session: AsyncSession = Depends(get_session),
 ) -> EntryOut:
+    own_only = own_rules.records_own_only(user)
+    if own_only:
+        await own_rules.recorded_by_them(session, user, await service.get(session, pe_id))
     changes = body.model_dump(exclude_unset=True, exclude={"version", "allocations"})
     splits = [r.to_service() for r in body.allocations] if body.allocations is not None else None
     pe = await service.update_draft(
-        session, actor_id=user.id, pe_id=pe_id, version=body.version, changes=changes, splits=splits
+        session,
+        actor_id=user.id,
+        pe_id=pe_id,
+        version=body.version,
+        changes=changes,
+        splits=None if own_only else splits,
     )
+    if own_only:
+        await own_rules.enforce(session, user, pe)
     await session.commit()
     return await _entry_out(session, pe, refresh=True)
 
@@ -819,9 +864,11 @@ async def update_entry(
 @router.delete("/payment-entries/{pe_id}", status_code=204)
 async def delete_entry(
     pe_id: uuid.UUID,
-    user: CurrentUser = Depends(require("payments.create")),
+    user: CurrentUser = RecordPayments,
     session: AsyncSession = Depends(get_session),
 ) -> Response:
+    if own_rules.records_own_only(user):
+        await own_rules.recorded_by_them(session, user, await service.get(session, pe_id))
     await service.delete_draft(session, actor_id=user.id, pe_id=pe_id)
     await session.commit()
     return Response(status_code=204)
@@ -831,10 +878,15 @@ async def delete_entry(
 async def submit_entry(
     pe_id: uuid.UUID,
     request: Request,
-    user: CurrentUser = Depends(require("payments.submit")),
+    user: CurrentUser = SubmitPayments,
     session: AsyncSession = Depends(get_session),
 ) -> Any:
     async def action() -> EntryOut:
+        if own_rules.own_scope(user, "payments.submit"):  # an employee submitting what they recorded
+            pe = await service.get(session, pe_id, lock=True)
+            await own_rules.recorded_by_them(session, user, pe)
+            if own_rules.records_own_only(user):
+                await own_rules.check(session, user, pe)
         return await _entry_out(session, await service.submit(session, actor_id=user.id, pe_id=pe_id), refresh=True)
 
     return await run_idempotent(request, session, user.id, {"submit": str(pe_id)}, action, required=True)
@@ -845,10 +897,12 @@ async def cancel_entry(
     pe_id: uuid.UUID,
     body: CancelIn,
     request: Request,
-    user: CurrentUser = Depends(require("payments.cancel")),
+    user: CurrentUser = CancelPayments,
     session: AsyncSession = Depends(get_session),
 ) -> Any:
     async def action() -> EntryOut:
+        if own_rules.own_scope(user, "payments.cancel"):
+            await own_rules.recorded_by_them(session, user, await service.get(session, pe_id))
         pe = await service.cancel(session, actor_id=user.id, pe_id=pe_id, reason=body.reason)
         return await _entry_out(session, pe, refresh=True)
 
@@ -858,10 +912,16 @@ async def cancel_entry(
 @router.post("/payment-entries/{pe_id}/amend", response_model=EntryOut, status_code=201)
 async def amend_entry(
     pe_id: uuid.UUID,
-    user: CurrentUser = Depends(require("payments.create")),
+    user: CurrentUser = CancelPayments,
     session: AsyncSession = Depends(get_session),
 ) -> EntryOut:
+    if not user.can("payments.create"):
+        raise Forbidden("Requires permission payments.create")
+    if own_rules.own_scope(user, "payments.cancel") or own_rules.records_own_only(user):
+        await own_rules.recorded_by_them(session, user, await service.get(session, pe_id))
     pe = await service.amend(session, actor_id=user.id, pe_id=pe_id)
+    if own_rules.records_own_only(user):  # the corrected copy follows the same rules
+        await own_rules.enforce(session, user, pe)
     await session.commit()
     return await _entry_out(session, pe)
 
@@ -870,7 +930,7 @@ async def amend_entry(
 async def reconcile_entry(
     pe_id: uuid.UUID,
     body: ReconcileIn,
-    user: CurrentUser = Depends(require("payments.submit")),
+    user: CurrentUser = Depends(require("payments.submit", Scope.ALL)),
     session: AsyncSession = Depends(get_session),
 ) -> EntryOut:
     pe = await service.set_reconciled(session, actor_id=user.id, pe_id=pe_id, reconciled=body.reconciled)

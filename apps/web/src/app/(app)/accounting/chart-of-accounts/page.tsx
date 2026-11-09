@@ -116,7 +116,7 @@ export default function ChartOfAccountsPage() {
   const qc = useQueryClient();
   const can = useCan();
   const manage = can("accounts.manage");
-  const canSeePayments = can("payments.create") || can("reports.financial");
+  const canSeePayments = can("payments.create", "all") || can("reports.financial");
   const accounts = useAccounts();
   const company = useCompany();
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());

@@ -131,12 +131,12 @@ def require(permission: str, scope: rbac.Scope = rbac.Scope.OWN) -> Callable[...
     return dependency
 
 
-def require_any(*permissions: str) -> Callable[..., Awaitable[CurrentUser]]:
+def require_any(*permissions: str, scope: rbac.Scope = rbac.Scope.OWN) -> Callable[..., Awaitable[CurrentUser]]:
     for p in permissions:
         rbac.get_permission(p)
 
     async def dependency(user: CurrentUser = Depends(current_user)) -> CurrentUser:
-        if not any(user.can(p) for p in permissions):
+        if not any(user.can(p, scope) for p in permissions):
             raise Forbidden(f"Requires one of: {', '.join(permissions)}")
         return user
 
