@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Inter } from "next/font/google";
 
+import { COMPANY } from "@/lib/company";
 import { SITE_NAME } from "@/lib/site";
 
 import { Providers } from "./providers";
@@ -9,8 +10,9 @@ import "./globals.css";
 const inter = Inter({ subsets: ["latin"], variable: "--font-inter", display: "swap" });
 
 export const metadata: Metadata = {
+  metadataBase: new URL(COMPANY.url),
   title: { default: SITE_NAME, template: `%s · ${SITE_NAME}` },
-  description: "Accounting, payments, revenue attribution, salary and projects.",
+  description: COMPANY.description,
   icons: {
     icon: [
       { url: "/icons/icon16.png", sizes: "16x16", type: "image/png" },
