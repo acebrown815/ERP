@@ -10,6 +10,7 @@ from app.modules.rbac.service import (
     roles_by_user,
     seed_default_roles,
     set_user_roles,
+    user_ids_with,
     user_role_ids,
 )
 
@@ -26,5 +27,6 @@ __all__ = [
     "roles_by_user",
     "seed_default_roles",
     "set_user_roles",
+    "user_ids_with",
     "user_role_ids",
 ]

@@ -2209,9 +2209,90 @@ export interface paths {
         };
         /**
          * Watchlist
-         * @description What left its usual pattern up to today, what performs poorly, and what happened suddenly.
+         * @description What left its usual pattern up to today, what performs poorly, and what happened suddenly; each finding with
+         *     what someone did about it. Viewing it records today's findings (reporting/findings.py).
          */
         get: operations["watchlist_api_v1_reports_watchlist_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reports/watchlist/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Watchlist History
+         * @description Everything the Watchlist has found, including what has gone away; for one subject when given.
+         */
+        get: operations["watchlist_history_api_v1_reports_watchlist_history_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reports/watchlist/findings/{finding_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Act On Finding
+         * @description Seen (with a note), snoozed for some days, or open again.
+         */
+        post: operations["act_on_finding_api_v1_reports_watchlist_findings__finding_id__post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reports/employees/{employee_id}/analysis": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Employee Analysis
+         * @description One employee in depth: their months, what their revenue depends on, and what the Watchlist said about them.
+         */
+        get: operations["employee_analysis_api_v1_reports_employees__employee_id__analysis_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reports/brokers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Brokers
+         * @description Customers who introduced others: their network, what it paid month by month, and how much is still paying.
+         */
+        get: operations["brokers_api_v1_reports_brokers_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2894,6 +2975,18 @@ export interface components {
             /** Description */
             description?: string | null;
         };
+        /** ActIn */
+        ActIn: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "seen" | "snooze" | "reopen";
+            /** Days */
+            days?: number | null;
+            /** Note */
+            note?: string | null;
+        };
         /** AdjustmentIn */
         AdjustmentIn: {
             /**
@@ -3372,6 +3465,51 @@ export interface components {
         Body_upload_backup_api_v1_backups_upload_post: {
             /** File */
             file: string;
+        };
+        /** BrokerOut */
+        BrokerOut: {
+            /**
+             * Party Id
+             * Format: uuid
+             */
+            party_id: string;
+            /** Name */
+            name: string;
+            /** Is Active */
+            is_active: boolean;
+            /** Direct */
+            direct: number;
+            /** Introduced */
+            introduced: number;
+            /** Paying */
+            paying: number;
+            /** Own Total */
+            own_total: string;
+            /** Network Total */
+            network_total: string;
+            /** Network Last 90 */
+            network_last_90: string;
+            /** Network Previous 90 */
+            network_previous_90: string;
+            /** Change Pct */
+            change_pct: string | null;
+            /** Share Pct */
+            share_pct: string | null;
+            /** By Period */
+            by_period: string[];
+            /** Customers */
+            customers: components["schemas"]["IntroducedOut"][];
+        };
+        /** BrokersOut */
+        BrokersOut: {
+            /** Base Currency */
+            base_currency: string;
+            /** Periods */
+            periods: components["schemas"]["PeriodCol"][];
+            /** Brokers */
+            brokers: components["schemas"]["BrokerOut"][];
+            /** Received Last 90 */
+            received_last_90: string;
         };
         /** CancelIn */
         CancelIn: {
@@ -4054,6 +4192,38 @@ export interface components {
             /** Due Date */
             due_date: string | null;
         };
+        /** EmployeeAnalysisOut */
+        EmployeeAnalysisOut: {
+            /**
+             * Employee Id
+             * Format: uuid
+             */
+            employee_id: string;
+            /** Name */
+            name: string;
+            /** Status */
+            status: string;
+            /** Base Currency */
+            base_currency: string;
+            /** Months */
+            months: components["schemas"]["EmployeeMonth"][];
+            /** Revenue 12 */
+            revenue_12: string;
+            /** Salary 12 */
+            salary_12: string;
+            /** Contribution 12 */
+            contribution_12: string;
+            /** Last 90 */
+            last_90: string;
+            /** Previous 90 */
+            previous_90: string;
+            /** Change Pct */
+            change_pct: string | null;
+            /** Projects */
+            projects: components["schemas"]["EmployeeProject"][];
+            /** Findings */
+            findings: components["schemas"]["HistoryOut"][];
+        };
         /** EmployeeCreateIn */
         EmployeeCreateIn: {
             /** Full Name */
@@ -4175,6 +4345,35 @@ export interface components {
             /** Amount */
             amount: string;
         };
+        /** EmployeeMonth */
+        EmployeeMonth: {
+            /** Label */
+            label: string;
+            /**
+             * Start Date
+             * Format: date
+             */
+            start_date: string;
+            /**
+             * End Date
+             * Format: date
+             */
+            end_date: string;
+            /** In Progress */
+            in_progress: boolean;
+            /** Revenue */
+            revenue: string;
+            /** Expenses */
+            expenses: string;
+            /** Net */
+            net: string;
+            /** Salary */
+            salary: string;
+            /** Contribution */
+            contribution: string;
+            /** Salary Pct */
+            salary_pct: string | null;
+        };
         /** EmployeeOut */
         EmployeeOut: {
             /**
@@ -4230,6 +4429,27 @@ export interface components {
             created_at: string;
             /** Version */
             version: number;
+        };
+        /** EmployeeProject */
+        EmployeeProject: {
+            /** Project Id */
+            project_id: string | null;
+            /** Project */
+            project: string;
+            /** Customer Id */
+            customer_id: string | null;
+            /** Customer */
+            customer: string | null;
+            /** Customer Status */
+            customer_status: string | null;
+            /** Last 90 */
+            last_90: string;
+            /** Previous 90 */
+            previous_90: string;
+            /** Change Pct */
+            change_pct: string | null;
+            /** Share Pct */
+            share_pct: string | null;
         };
         /** EmployeeRevenueOut */
         EmployeeRevenueOut: {
@@ -4840,6 +5060,28 @@ export interface components {
             now?: string | null;
             /** Href */
             href: string;
+            /** Finding Id */
+            finding_id?: string | null;
+            /**
+             * State
+             * @default open
+             */
+            state: string;
+            /** First Seen */
+            first_seen?: string | null;
+            /** Snoozed Until */
+            snoozed_until?: string | null;
+            /** Note */
+            note?: string | null;
+            /** Acted By */
+            acted_by?: string | null;
+            /** Acted At */
+            acted_at?: string | null;
+            /**
+             * Earlier
+             * @default 0
+             */
+            earlier: number;
         };
         /** FormulaCreateIn */
         FormulaCreateIn: {
@@ -5166,6 +5408,48 @@ export interface components {
             /** Rows */
             rows: components["schemas"]["HiredManagerRow"][];
         };
+        /** HistoryOut */
+        HistoryOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Kind */
+            kind: string;
+            /** Code */
+            code: string;
+            /** Severity */
+            severity: string;
+            /** Subject Id */
+            subject_id: string | null;
+            /** Subject */
+            subject: string;
+            /** Title */
+            title: string;
+            /** Detail */
+            detail: string;
+            /** Href */
+            href: string;
+            /**
+             * First Seen
+             * Format: date
+             */
+            first_seen: string;
+            /**
+             * Last Seen
+             * Format: date
+             */
+            last_seen: string;
+            /** Resolved On */
+            resolved_on: string | null;
+            /** Status */
+            status: string;
+            /** Snoozed Until */
+            snoozed_until: string | null;
+            /** Note */
+            note: string | null;
+        };
         /** HoldingOut */
         HoldingOut: {
             /**
@@ -5209,6 +5493,32 @@ export interface components {
             market_total: string;
             /** Missing Rates */
             missing_rates: string[];
+        };
+        /** IntroducedOut */
+        IntroducedOut: {
+            /**
+             * Party Id
+             * Format: uuid
+             */
+            party_id: string;
+            /** Name */
+            name: string;
+            /** Depth */
+            depth: number;
+            /** Introduced By */
+            introduced_by: string;
+            /** Is Active */
+            is_active: boolean;
+            /** Total */
+            total: string;
+            /** Last 90 */
+            last_90: string;
+            /** First Payment */
+            first_payment: string | null;
+            /** Last Payment */
+            last_payment: string | null;
+            /** Paying */
+            paying: boolean;
         };
         /** JobBidOut */
         JobBidOut: {
@@ -13157,6 +13467,123 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WatchlistOut"];
+                };
+            };
+        };
+    };
+    watchlist_history_api_v1_reports_watchlist_history_get: {
+        parameters: {
+            query?: {
+                subject_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    act_on_finding_api_v1_reports_watchlist_findings__finding_id__post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                finding_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ActIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    employee_analysis_api_v1_reports_employees__employee_id__analysis_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                employee_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmployeeAnalysisOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    brokers_api_v1_reports_brokers_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BrokersOut"];
                 };
             };
         };

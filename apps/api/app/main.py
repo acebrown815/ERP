@@ -42,6 +42,7 @@ from app.modules.projects.router import milestones_router
 from app.modules.projects.router import router as projects_router
 from app.modules.rbac.router import router as rbac_router
 from app.modules.reporting.analytics import router as analytics_router
+from app.modules.reporting.people import router as people_router
 from app.modules.reporting.router import router as reporting_router
 from app.modules.reporting.watchlist import router as watchlist_router
 from app.modules.salary import setup as salary_setup
@@ -101,6 +102,7 @@ ROUTERS = (
     reporting_router,
     analytics_router,
     watchlist_router,
+    people_router,
     calendar_router,
     system_router,
     backups_router,

@@ -15,12 +15,12 @@ import itertools
 import statistics
 import uuid
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import lookup
@@ -32,6 +32,7 @@ from app.modules.categories import api as categories
 from app.modules.employees import api as employees
 from app.modules.payments import api as payments
 from app.modules.projects import api as projects
+from app.modules.reporting import findings
 from app.modules.reporting.periods import ZERO, PeriodCol, recent_periods
 from app.modules.salary import api as salary
 from app.modules.settings import api as settings
@@ -70,6 +71,41 @@ class Flag(BaseModel):
     usual: Decimal | None = None
     now: Decimal | None = None
     href: str
+    # Remembered (reporting/findings.py): what someone did about it, and since when.
+    finding_id: uuid.UUID | None = None
+    state: str = "open"  # open, seen, snoozed
+    first_seen: date | None = None
+    snoozed_until: date | None = None
+    note: str | None = None
+    acted_by: str | None = None
+    acted_at: datetime | None = None
+    earlier: int = 0  # times it was flagged and went away before
+
+
+class HistoryOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    kind: str
+    code: str
+    severity: str
+    subject_id: uuid.UUID | None
+    subject: str
+    title: str
+    detail: str
+    href: str
+    first_seen: date
+    last_seen: date
+    resolved_on: date | None
+    status: str
+    snoozed_until: date | None
+    note: str | None
+
+
+class ActIn(BaseModel):
+    action: findings.Action
+    days: int | None = Field(default=None, ge=1, le=365)
+    note: str | None = Field(default=None, max_length=2000)
 
 
 class PatternOut(BaseModel):
@@ -399,12 +435,76 @@ class Ctx:
         return f"{self.usual[0].start.isoformat()} – {self.usual[-1].end.isoformat()}"
 
 
+Report = Depends(require("reports.financial"))
+
+
 @router.get("/reports/watchlist", response_model=WatchlistOut)
-async def watchlist(
-    _: CurrentUser = Depends(require("reports.financial")),
+async def watchlist(_: CurrentUser = Report, session: AsyncSession = Depends(get_session)) -> WatchlistOut:
+    """What left its usual pattern up to today, what performs poorly, and what happened suddenly; each finding with
+    what someone did about it. Viewing it records today's findings (reporting/findings.py)."""
+    out = await refresh(session)
+    await session.commit()
+    return out
+
+
+@router.get("/reports/watchlist/history", response_model=list[HistoryOut])
+async def watchlist_history(
+    subject_id: uuid.UUID | None = None, _: CurrentUser = Report, session: AsyncSession = Depends(get_session)
+) -> list[HistoryOut]:
+    """Everything the Watchlist has found, including what has gone away; for one subject when given."""
+    return [HistoryOut.model_validate(r) for r in await findings.history(session, subject_id=subject_id)]
+
+
+@router.post("/reports/watchlist/findings/{finding_id}", response_model=HistoryOut)
+async def act_on_finding(
+    finding_id: uuid.UUID,
+    body: ActIn,
+    user: CurrentUser = Report,
     session: AsyncSession = Depends(get_session),
-) -> WatchlistOut:
-    """What left its usual pattern up to today, what performs poorly, and what happened suddenly."""
+) -> HistoryOut:
+    """Seen (with a note), snoozed for some days, or open again."""
+    row = await findings.act(
+        session,
+        finding_id=finding_id,
+        action=body.action,
+        days=body.days,
+        note=body.note,
+        actor_id=user.id,
+        today=await settings.today(session),
+    )
+    await session.commit()
+    return HistoryOut.model_validate(row)
+
+
+async def refresh(session: AsyncSession) -> WatchlistOut:
+    """Work out today's findings and match them with the remembered ones. The caller commits."""
+    out = await compute(session)
+    current = await findings.sync(session, out.flags, out.as_of)
+    people = await lookup.resolve(session, "user", [c.row.acted_by for c in current.values() if c.row.acted_by])
+    flags = []
+    for f in out.flags:
+        c = current.get(findings.finding_key(f.kind, f.code, f.subject_id, f.subject))
+        if c is None:  # a less serious duplicate of another finding for the same subject
+            continue
+        flags.append(
+            f.model_copy(
+                update={
+                    "finding_id": c.row.id,
+                    "state": c.row.status,
+                    "first_seen": c.row.first_seen,
+                    "snoozed_until": c.row.snoozed_until,
+                    "note": c.row.note,
+                    "acted_by": people.get(c.row.acted_by) if c.row.acted_by else None,
+                    "acted_at": c.row.acted_at,
+                    "earlier": c.earlier,
+                }
+            )
+        )
+    return out.model_copy(update={"flags": flags})
+
+
+async def compute(session: AsyncSession) -> WatchlistOut:
+    """Today's findings and patterns, nothing remembered."""
     base = (await settings.base_currency(session)).code
     today = await settings.today(session)
     now, usual = windows(today)
@@ -413,7 +513,6 @@ async def watchlist(
     project_flags, project_patterns = await _projects(session, ctx)
     flags = [*await _employees(session, ctx), *customer_flags, *project_flags, *await _incidents(session, ctx)]
     flags.sort(key=lambda f: (SEVERITY_ORDER[f.severity], f.kind, f.subject))
-    await session.commit()
     return WatchlistOut(
         base_currency=base,
         as_of=today,
@@ -487,7 +586,7 @@ async def _employees(session: AsyncSession, ctx: Ctx) -> list[Flag]:
         if emp in hires or (await employees.get(session, emp)).status == "terminated":
             continue
         name = names.get(emp, "?")
-        href = f"/employees/{emp}"
+        href = f"/employees/{emp}/analysis"
 
         def flag(
             severity: Severity,
@@ -608,7 +707,7 @@ async def _employees(session: AsyncSession, ctx: Ctx) -> list[Flag]:
                         f" ({_money(median, ctx.base)}).",
                         usual=median,
                         now=net,
-                        href=f"/employees/{emp}",
+                        href=f"/employees/{emp}/analysis",
                     )
                 )
     return out
@@ -782,3 +881,32 @@ async def _incidents(session: AsyncSession, ctx: Ctx) -> list[Flag]:
                 )
             )
     return out
+
+
+async def nightly_watchlist(session: AsyncSession) -> int:
+    """Worker, nightly: record today's findings, and tell everyone who sees reports about new serious ones (the bell
+    icon; once per finding). Returns how many were new. The caller commits."""
+    from app.modules.calendar import api as calendar
+    from app.modules.rbac import api as rbac
+
+    out = await refresh(session)
+    fresh = await findings.to_notify(session)
+    if not fresh:
+        return 0
+    lines = "; ".join(f"{r.subject}: {r.title}" for r in fresh[:10])
+    more = f" and {len(fresh) - 10} more" if len(fresh) > 10 else ""
+    title = f"{len(fresh)} new serious finding{'' if len(fresh) == 1 else 's'} on the Watchlist"
+    for user_id in await rbac.user_ids_with(session, "reports.financial"):
+        await calendar.notify(
+            session,
+            user_id=user_id,
+            kind="watchlist",
+            title=title,
+            body=f"{lines}{more}."[:2000],
+            link="/reports/watchlist",
+            dedupe_key=f"watchlist:{out.as_of.isoformat()}:{user_id}",
+        )
+    stamp = datetime.now(UTC)
+    for r in fresh:
+        r.notified_at = stamp
+    return len(fresh)

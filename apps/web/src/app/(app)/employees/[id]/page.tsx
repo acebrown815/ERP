@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Receipt, Repeat, Target } from "lucide-react";
+import { ArrowLeft, ChartLine, Receipt, Repeat, Target } from "lucide-react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useState } from "react";
@@ -91,6 +91,9 @@ export default function EmployeePage() {
         description={[e.number, e.job_title, dept].filter(Boolean).join(" · ")}
         actions={
           <>
+            {can("reports.financial") && (
+              <Button variant="outline" asChild><Link href={`/employees/${e.id}/analysis`}><ChartLine /> Analysis</Link></Button>
+            )}
             {(can("payments.create", "all") || can("reports.financial")) && (
               <Button variant="outline" asChild><Link href={`/accounting/payment-entries?employee_id=${e.id}`}><Receipt /> Payments</Link></Button>
             )}

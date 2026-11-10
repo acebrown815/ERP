@@ -44,9 +44,20 @@ test("the watchlist names a regular customer who went quiet", async ({ page, pla
   await page.waitForTimeout(800); // let the tiles settle for the screenshot
   await page.screenshot({ path: "test-results/watchlist.png", fullPage: true });
 
-  // Filtering by kind leaves only customers.
+  // Filtering by kind leaves only customers (the seen one is under Seen).
   await page.getByRole("button", { name: /^Customers/ }).click();
   await expect(page.getByRole("listitem").filter({ hasText: "Quiet Client" })).toBeVisible();
+  // Set it aside with a note: it leaves "Needs attention" and keeps the note.
+  await card.getByRole("button", { name: "Mark seen" }).click();
+  await page.getByLabel("Note").fill("Called them: paying next week");
+  await page.getByRole("dialog").getByRole("button", { name: "Mark seen" }).click();
+  await expect(page.getByRole("listitem").filter({ hasText: "Quiet Client" })).toHaveCount(0);
+  await page.getByRole("radio", { name: /^Seen/ }).click();
+  await expect(card).toContainText("Called them: paying next week");
+  await page.getByRole("tab", { name: "History" }).click();
+  await expect(page.getByRole("row").filter({ hasText: "Quiet Client" })).toContainText("Seen");
+  await page.getByRole("tab", { name: /^Findings/ }).click();
+
   // Every customer's pattern, in its own tab.
   await page.getByRole("tab", { name: /^Customers/ }).click();
   const row = page.getByRole("row").filter({ hasText: "Quiet Client" });

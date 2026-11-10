@@ -222,6 +222,18 @@ async def admin_user_ids(session: AsyncSession) -> set[uuid.UUID]:
     )
 
 
+async def user_ids_with(session: AsyncSession, permission: str) -> set[uuid.UUID]:
+    """Users holding `permission` through a role (any scope), administrators included. Deactivated users are
+    among them, but can't sign in to see anything sent to them."""
+    via_grant = (
+        select(UserRole.user_id)
+        .join(RolePermission, RolePermission.role_id == UserRole.role_id)
+        .where(RolePermission.permission == permission)
+    )
+    via_admin = select(UserRole.user_id).join(Role, Role.id == UserRole.role_id).where(Role.grants_all.is_(True))
+    return set((await session.execute(via_grant.union(via_admin))).scalars())
+
+
 async def assign_roles_system(session: AsyncSession, *, user_id: uuid.UUID, role_ids: list[uuid.UUID]) -> None:
     """Bootstrap/CLI path with no acting user, so no self-assignment check applies."""
     session.add_all(UserRole(user_id=user_id, role_id=r) for r in dict.fromkeys(role_ids))
