@@ -1188,6 +1188,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/payment-entries/party-choices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Party Choices
+         * @description Who a payment can be from or to: names only, for people who can't read the customer and supplier lists.
+         */
+        get: operations["party_choices_api_v1_payment_entries_party_choices_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/payment-entries/party-summary": {
         parameters: {
             query?: never;
@@ -2172,6 +2192,26 @@ export interface paths {
          * @description Revenue, costs and profit per period for one project, with running totals against budget and contract.
          */
         get: operations["project_trend_api_v1_projects__project_id__financials_trend_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reports/watchlist": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Watchlist
+         * @description What left its usual pattern up to today, what performs poorly, and what happened suddenly.
+         */
+        get: operations["watchlist_api_v1_reports_watchlist_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4772,6 +4812,35 @@ export interface components {
                 [key: string]: string;
             };
         };
+        /** Flag */
+        Flag: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "employee" | "customer" | "project" | "incident";
+            /**
+             * Severity
+             * @enum {string}
+             */
+            severity: "high" | "medium" | "low";
+            /** Code */
+            code: string;
+            /** Subject Id */
+            subject_id: string | null;
+            /** Subject */
+            subject: string;
+            /** Title */
+            title: string;
+            /** Detail */
+            detail: string;
+            /** Usual */
+            usual?: string | null;
+            /** Now */
+            now?: string | null;
+            /** Href */
+            href: string;
+        };
         /** FormulaCreateIn */
         FormulaCreateIn: {
             /** Name */
@@ -5860,6 +5929,18 @@ export interface components {
             /** Page Size */
             page_size: number;
         };
+        /** PartyChoiceOut */
+        PartyChoiceOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /** Kind */
+            kind: string;
+        };
         /** PartyCreateIn */
         PartyCreateIn: {
             /** Name */
@@ -5896,6 +5977,8 @@ export interface components {
             subtype_other_text?: string | null;
             /** Organization Id */
             organization_id?: string | null;
+            /** Introduced By Party Id */
+            introduced_by_party_id?: string | null;
             /**
              * Kind
              * @enum {string}
@@ -5919,6 +6002,8 @@ export interface components {
             subtype_other_text: string | null;
             /** Organization Id */
             organization_id: string | null;
+            /** Introduced By Party Id */
+            introduced_by_party_id: string | null;
             /** Name */
             name: string;
             /** Contact Name */
@@ -6019,8 +6104,57 @@ export interface components {
             subtype_other_text?: string | null;
             /** Organization Id */
             organization_id?: string | null;
+            /** Introduced By Party Id */
+            introduced_by_party_id?: string | null;
             /** Is Active */
             is_active?: boolean | null;
+        };
+        /**
+         * PatternOut
+         * @description One customer's or project's payment pattern, up to today.
+         */
+        PatternOut: {
+            /**
+             * Subject Id
+             * Format: uuid
+             */
+            subject_id: string;
+            /** Name */
+            name: string;
+            /** Payments */
+            payments: number;
+            /**
+             * First Payment
+             * Format: date
+             */
+            first_payment: string;
+            /**
+             * Last Payment
+             * Format: date
+             */
+            last_payment: string;
+            /** Usual Gap Days */
+            usual_gap_days: number | null;
+            /** Recent Gap Days */
+            recent_gap_days: number | null;
+            /** Usual Amount */
+            usual_amount: string | null;
+            /** Recent Amount */
+            recent_amount: string | null;
+            /** Last 90 */
+            last_90: string;
+            /** Previous 90 */
+            previous_90: string;
+            /** Change Pct */
+            change_pct: string | null;
+            /** Next Expected */
+            next_expected: string | null;
+            /** Days Late */
+            days_late: number;
+            /** Status */
+            status: string;
+            /** Href */
+            href: string;
         };
         /** PaymentAccountCreateIn */
         PaymentAccountCreateIn: {
@@ -7859,6 +7993,44 @@ export interface components {
             effective_from: string;
             /** Notes */
             notes?: string | null;
+        };
+        /** WatchlistOut */
+        WatchlistOut: {
+            /** Base Currency */
+            base_currency: string;
+            /**
+             * As Of
+             * Format: date
+             */
+            as_of: string;
+            /**
+             * Now From
+             * Format: date
+             */
+            now_from: string;
+            /**
+             * Now To
+             * Format: date
+             */
+            now_to: string;
+            /**
+             * Usual From
+             * Format: date
+             */
+            usual_from: string;
+            /**
+             * Usual To
+             * Format: date
+             */
+            usual_to: string;
+            /** Window Days */
+            window_days: number;
+            /** Flags */
+            flags: components["schemas"]["Flag"][];
+            /** Customers */
+            customers: components["schemas"]["PatternOut"][];
+            /** Projects */
+            projects: components["schemas"]["PatternOut"][];
         };
         /** WorkloadRow */
         WorkloadRow: {
@@ -9753,6 +9925,7 @@ export interface operations {
                 kind?: ("customer" | "supplier" | "other") | null;
                 q?: string | null;
                 is_active?: boolean | null;
+                introduced_by?: string | null;
                 page?: number;
                 page_size?: number;
             };
@@ -10788,6 +10961,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SplitRow-Output"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    party_choices_api_v1_payment_entries_party_choices_get: {
+        parameters: {
+            query: {
+                direction: "receive" | "pay";
+                q?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PartyChoiceOut"][];
                 };
             };
             /** @description Validation Error */
@@ -12747,6 +12952,8 @@ export interface operations {
             query?: {
                 /** @description 0 = all time */
                 periods?: number;
+                from?: string | null;
+                to?: string | null;
                 /** @description Comma-separated employee ids */
                 employee_ids?: string | null;
                 unassigned?: boolean;
@@ -12802,6 +13009,8 @@ export interface operations {
         parameters: {
             query?: {
                 periods?: number;
+                from?: string | null;
+                to?: string | null;
                 format?: "json" | "csv" | "xlsx" | "pdf";
             };
             header?: never;
@@ -12834,6 +13043,8 @@ export interface operations {
         parameters: {
             query?: {
                 periods?: number;
+                from?: string | null;
+                to?: string | null;
                 format?: "json" | "csv" | "xlsx" | "pdf";
             };
             header?: never;
@@ -12867,6 +13078,8 @@ export interface operations {
             query?: {
                 kind?: "income" | "expense";
                 periods?: number;
+                from?: string | null;
+                to?: string | null;
                 format?: "json" | "csv" | "xlsx" | "pdf";
             };
             header?: never;
@@ -12924,6 +13137,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    watchlist_api_v1_reports_watchlist_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WatchlistOut"];
                 };
             };
         };

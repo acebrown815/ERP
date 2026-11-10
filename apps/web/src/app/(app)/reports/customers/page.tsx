@@ -2,13 +2,12 @@
 
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import Link from "next/link";
-import { useState } from "react";
-
+import { DateRange, useReportRange } from "@/components/accounting/report-controls";
 import { Delta, num, PeriodChart, SERIES, StatTile } from "@/components/charts/charts";
 import { ExportMenu } from "@/components/erp/export-menu";
 import { PageHeader } from "@/components/erp/page-header";
 import { EmptyState, ErrorState, TableSkeleton } from "@/components/erp/states";
-import { DrillAmount, MonthsSelect, shortLabel } from "@/components/reports/shared";
+import { Basis, DrillAmount, shortLabel } from "@/components/reports/shared";
 import { Badge, Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/misc";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { api } from "@/lib/api";
@@ -42,11 +41,12 @@ function chartOf(r: CustomerAnalysis) {
 }
 
 export default function CustomersPage() {
-  const [periods, setPeriods] = useState(12);
+  const { range, setRange, ready } = useReportRange("last_12");
   const q = useQuery({
-    queryKey: ["report-customers", periods],
-    queryFn: () => api.get<CustomerAnalysis>("/reports/customers", { periods }),
+    queryKey: ["report-customers", range],
+    queryFn: () => api.get<CustomerAnalysis>("/reports/customers", { ...range }),
     placeholderData: keepPreviousData,
+    enabled: ready,
   });
   const r = q.data;
   const base = r?.base_currency ?? "";
@@ -61,11 +61,11 @@ export default function CustomersPage() {
     <>
       <PageHeader
         title="Customer analysis"
-        description="Who pays you, how much, how regularly, and how dependent you are on your biggest customers. Months are salary periods."
+        description={<>Who pays you, how much, how regularly, and how dependent you are on your biggest customers.<Basis kind="periods" /></>}
         actions={
           <>
-            <MonthsSelect value={periods} onChange={setPeriods} />
-            <ExportMenu path="/reports/customers" params={{ periods: String(periods) }} />
+            <DateRange {...range} onChange={setRange} wholePeriods />
+            <ExportMenu path="/reports/customers" params={range} />
           </>
         }
       />
@@ -74,7 +74,7 @@ export default function CustomersPage() {
       ) : (
         <>
           <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            <StatTile label={`Received, last ${r.periods.length} months`} value={formatAmount(r.total)} unit={base} hint={`From ${r.rows.filter((x) => num(x.total) > 0).length} customers`} />
+            <StatTile label={`Received, ${r.periods.length} month${r.periods.length === 1 ? "" : "s"}`} value={formatAmount(r.total)} unit={base} hint={`From ${r.rows.filter((x) => num(x.total) > 0).length} customers`} />
             <StatTile
               label={lastLabel ? `Paying customers · ${lastLabel}` : "Paying customers"}
               value={last ? String(last.paying_customers) : "—"}

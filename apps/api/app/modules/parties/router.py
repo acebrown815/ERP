@@ -28,6 +28,7 @@ class PartyOut(BaseModel):
     subtype_category_id: uuid.UUID | None
     subtype_other_text: str | None
     organization_id: uuid.UUID | None
+    introduced_by_party_id: uuid.UUID | None
     name: str
     contact_name: str | None
     email: str | None
@@ -55,6 +56,7 @@ class PartyFields(BaseModel):
     subtype_category_id: uuid.UUID | None = None
     subtype_other_text: str | None = Field(default=None, max_length=120)
     organization_id: uuid.UUID | None = None
+    introduced_by_party_id: uuid.UUID | None = None
 
 
 class PartyCreateIn(PartyFields):
@@ -75,6 +77,7 @@ class PartyUpdateIn(BaseModel):
     subtype_category_id: uuid.UUID | None = None
     subtype_other_text: str | None = Field(default=None, max_length=120)
     organization_id: uuid.UUID | None = None
+    introduced_by_party_id: uuid.UUID | None = None
     is_active: bool | None = None
 
 
@@ -104,10 +107,13 @@ async def list_parties(
     kind: Kind | None = None,
     q: Annotated[str | None, Query(max_length=100)] = None,
     is_active: bool | None = None,
+    introduced_by: uuid.UUID | None = None,
     user: CurrentUser = Depends(require("parties.read", Scope.PROJECT)),
     session: AsyncSession = Depends(get_session),
 ) -> Page[PartyOut]:
-    stmt = service.list_stmt(kind=kind, q=q, is_active=is_active, only_ids=await _visible_ids(session, user))
+    stmt = service.list_stmt(
+        kind=kind, q=q, is_active=is_active, only_ids=await _visible_ids(session, user), introduced_by=introduced_by
+    )
     rows, total = await paginate(session, stmt, params)
     return Page(
         items=[PartyOut.model_validate(r) for r in rows], total=total, page=params.page, page_size=params.page_size

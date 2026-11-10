@@ -1,7 +1,7 @@
 /** Time ranges for reports. A "month" is a salary period (Settings → Salary Cycle), e.g. Oct 25 – Nov 24. */
 
 export type Range = { from: string; to: string };
-export type PresetKey = "this_month" | "last_month" | "last_3" | "last_6" | "this_year" | "all_time";
+export type PresetKey = "this_month" | "last_month" | "last_3" | "last_6" | "last_12" | "this_year" | "all_time";
 export type RangePreset = { key: PresetKey; label: string; range: Range };
 
 type Period = { start_date: string; end_date: string; is_current: boolean; is_future: boolean };
@@ -38,6 +38,7 @@ export function rangePresets(periods: Period[], today = new Date()): RangePreset
     ...(previous ? [{ key: "last_month" as const, label: "Last month", range: { from: previous.start_date, to: previous.end_date } }] : []),
     ...lastN("last_3", 3),
     ...lastN("last_6", 6),
+    ...lastN("last_12", 12),
     { key: "this_year", label: "This year", range: yearRange(today) },
     { key: "all_time", label: "All time", range: { from: ALL_TIME_FROM, to: end } },
   ];

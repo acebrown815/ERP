@@ -5,11 +5,12 @@ import { ArrowDownRight, ArrowUpRight } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 
+import { DateRange, useReportRange } from "@/components/accounting/report-controls";
 import { num, PeriodChart, SERIES } from "@/components/charts/charts";
 import { ExportMenu } from "@/components/erp/export-menu";
 import { PageHeader } from "@/components/erp/page-header";
 import { EmptyState, ErrorState, TableSkeleton } from "@/components/erp/states";
-import { ChangeText, DrillAmount, MonthsSelect, shortLabel } from "@/components/reports/shared";
+import { Basis, ChangeText, DrillAmount, shortLabel } from "@/components/reports/shared";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/misc";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { api } from "@/lib/api";
@@ -117,11 +118,12 @@ function Matrix({ t, rows, kind, by }: { t: Trends; rows: TrendRow[]; kind: Kind
 
 export default function TrendsPage() {
   const [kind, setKind] = useState<Kind>("expense");
-  const [periods, setPeriods] = useState(6);
+  const { range, setRange, ready } = useReportRange("last_6");
   const q = useQuery({
-    queryKey: ["report-trends", kind, periods],
-    queryFn: () => api.get<Trends>("/reports/trends", { kind, periods }),
+    queryKey: ["report-trends", kind, range],
+    queryFn: () => api.get<Trends>("/reports/trends", { kind, ...range }),
     placeholderData: keepPreviousData,
+    enabled: ready,
   });
   const t = q.data;
   const base = t?.base_currency ?? "";
@@ -129,11 +131,11 @@ export default function TrendsPage() {
     <>
       <PageHeader
         title={kind === "expense" ? "Expense trends" : "Income trends"}
-        description="Month by month per account and category, and per supplier or customer, with what changed most. Months are salary periods."
+        description={<>Month by month per account and category, and per supplier or customer, with what changed most.<Basis kind="periods" /></>}
         actions={
           <>
-            <MonthsSelect value={periods} onChange={setPeriods} options={[3, 6, 12]} />
-            <ExportMenu path="/reports/trends" params={{ kind, periods: String(periods) }} />
+            <DateRange {...range} onChange={setRange} wholePeriods />
+            <ExportMenu path="/reports/trends" params={{ kind, ...range }} />
           </>
         }
       />

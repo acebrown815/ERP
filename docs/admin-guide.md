@@ -26,6 +26,8 @@ How to set up and run the ERP day to day. For servers, backups and monitoring se
 - **Calendar**: meetings, company events, leave requests. Leave goes to approvers (Team Calendar → Leave requests); approved leave shows company-wide and sets capacity to 0 in Workload.
 - **Bidding**: Team Overview and Daily Report show who bid how much over a date range and with what match scores; Job List shows every scraped job, who bid on it and which were missed ("Not bid"). Employees see their own numbers on My Bidding. The Dashboard also shows the last 30 days: anyone with a bidding profile name sees their own numbers, even with a Project Manager role, and a manager with no profile name sees everyone's. It only chooses what the Dashboard shows: a Project Manager can still see everyone on Team Overview, Daily Report and All Bids.
 
+- **Customers introduced by a broker**: on a customer, set *Introduced by* to the customer (or other party) who brought them to you. Customers then shows each broker with everyone they introduced beneath them, at any depth, with what each paid and what their whole network paid (*By introducer*; *List* for the plain list). Each customer's page shows who introduced them and whom they introduced. *Organization* stays for the company someone belongs to.
+
 ## 3. Every month (salary month)
 
 1. Check the **Salary board** (Employees → Salary): revenue, expenses, net, formula, calculated, paid, balance per employee.
@@ -33,7 +35,15 @@ How to set up and run the ERP day to day. For servers, backups and monitoring se
 3. **Pay salaries**: the Pay button opens a pre-filled salary payment. Salary cost is split across projects automatically.
 4. After the month ends, **close the salary period**. Its figures freeze, and receipts or employee expenses dated in it can no longer be submitted or cancelled. Only an Administrator can reopen it (with a reason; audited).
 5. **Close the accounting month** (Settings → Accounting Periods) once the books are checked.
-6. Review **Reports**:
+6. Review **Reports**. Start with:
+   - **Overview**: last month's income and profit against the month before, cash and runway, and a short list of what changed and what needs attention, each linking to the report with the detail.
+   - **Watchlist**: what left its usual pattern, up to today. "Now" is the last 30 days and "usual" the average 30 days over the six months before, and each employee, customer and project is compared with its own usual level, so small or new ones aren't flagged for being small. Three tabs: *Findings*, and *Customers* and *Projects*, which describe every customer who paid in the last 90 days and every active project: how often they pay (usual gap, and the last 3), how much (usual payment, and the last 3), the last 90 days against the 90 before, and when the next payment is expected.
+     - *Employees*: revenue that stopped, fell below half of usual or rose to two and a half times it (worth checking it was credited to the right person); no revenue for 90 days; expenses tagged to them far above their usual, or over half of what they bring in; salary earned with no net revenue or above half of it (the last 3 finished salary periods, as salary is calculated per period); and net revenue under a quarter of the team's middle figure.
+     - *Customers* (only those who paid in the last 90 days; anyone silent longer is gone, not an alert): no payment for over twice their usual gap (and at least 30 days); paying less often (the last 3 gaps over twice the usual) or much more often; the last 3 payments under half, or over two and a half times, their usual payment; a last payment under 40% of their usual one; and under half as much in the last 90 days as in the 90 before.
+     - *Projects*: active with no income for 3 months; the same rhythm and amount checks as customers, on the project's own payments; losing money; over budget; past the deadline.
+     - *Incidents* (last 30 days): a payment from or to someone at three times their usual one, and a cost category at twice its usual level.
+
+   The other reports:
    - **Monthly Summary**: income, costs, profit and margin per month with a chart, change against the previous month, year to date, and cash in, out and held.
    - **Cash Flow & Runway**: income received, expenses and salary paid, and owner capital and drawings per month (transfers between your own accounts left out), cash held at each month end (in total and per currency), fees by account, and how many months the cash lasts at the recent pace. Needs opening balances to be right.
    - **Customer Analysis**: revenue per customer per month, how much depends on the biggest customers, and customers who have gone quiet (no payment for 60+ days).
@@ -45,7 +55,7 @@ How to set up and run the ERP day to day. For servers, backups and monitoring se
 
    Months are salary periods. Amounts in tables open Payment Entries filtered to the payments behind them. Every report exports to CSV, Excel or PDF.
 
-   Reports with a time range offer This month, Last month, Last 3 months, Last 6 months, This year and All time, or any two dates from the calendar. Salary is calculated per whole salary period, so Employee Performance, Employee Salary Report and Revenue Contributions show every period your dates touch, in full.
+   Every report with a time range uses the same picker: This month, Last month, Last 3, 6 or 12 months, This year and All time, or any two dates from the calendar. Each report says how it counts time: reports by month show every salary period the dates touch, in full; the others use exactly the dates chosen. The presets are salary periods, so both kinds cover the same days. Salary is calculated per whole salary period, so Employee Performance, Employee Salary Report and Revenue Contributions show every period your dates touch, in full.
 
    An active project with no income in the last 3 months shows as **Lapsed**. It's worked out automatically and clears with the next receipt: the project's status stays Active until you change it. A new project has 3 months from its start date to receive its first payment. People with restricted access don't see this.
 

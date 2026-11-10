@@ -39,6 +39,11 @@ export default function PartyPage({ params }: { params: Promise<{ id: string }> 
     queryFn: () => api.get<Page<PaymentEntry>>("/payment-entries", { party_id: id, page_size: 50 }),
     enabled: canSeePayments,
   });
+  const introducer = useParty(party.data?.introduced_by_party_id);
+  const introduced = useQuery({
+    queryKey: ["parties", "introduced-by", id],
+    queryFn: () => api.get<Page<Party>>("/parties", { introduced_by: id, page_size: 200 }),
+  });
   const [editing, setEditing] = useState(false);
   const toggle = useMutation({
     mutationFn: (p: Party) => api.patch<Party>(`/parties/${p.id}`, { version: p.version, is_active: !p.is_active }),
@@ -97,6 +102,12 @@ export default function PartyPage({ params }: { params: Promise<{ id: string }> 
                   <div key={k} className="grid grid-cols-[6rem_1fr] gap-2"><dt className="text-muted-foreground">{k}</dt><dd className="break-words">{v}</dd></div>
                 ))}
             </dl>
+            {p.introduced_by_party_id && (
+              <p className="mt-3 border-t pt-3 text-sm">
+                <span className="text-muted-foreground">Introduced by </span>
+                <Link href={`/parties/${p.introduced_by_party_id}`} className="font-medium text-primary hover:underline">{introducer.data?.name ?? "…"}</Link>
+              </p>
+            )}
           </CardContent>
         </Card>
         {canSeePayments && (
@@ -113,6 +124,23 @@ export default function PartyPage({ params }: { params: Promise<{ id: string }> 
           </Card>
         )}
       </div>
+      {!!introduced.data?.items.length && (
+        <Card className="mt-6">
+          <CardHeader><CardTitle>Introduced by {p.name} ({introduced.data.total})</CardTitle></CardHeader>
+          <CardContent>
+            <ul className="flex flex-wrap gap-2 text-sm">
+              {introduced.data.items.map((x) => (
+                <li key={x.id}>
+                  <Link href={`/parties/${x.id}`} className="inline-flex items-center gap-1 rounded-md border px-2 py-1 hover:bg-muted">
+                    {x.name} <span className="font-mono text-xs text-muted-foreground">{x.number}</span>
+                    {!x.is_active && <Badge variant="muted">Inactive</Badge>}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </CardContent>
+        </Card>
+      )}
       {canSeePayments && (
         <Card className="mt-6">
           <CardHeader><CardTitle>Payments</CardTitle></CardHeader>

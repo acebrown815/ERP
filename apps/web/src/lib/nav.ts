@@ -24,6 +24,8 @@ import {
   IdCard,
   Landmark,
   LayoutDashboard,
+  Lightbulb,
+  Radar,
   LineChart,
   ListChecks,
   ListTree,
@@ -150,6 +152,8 @@ export const NAV: NavSection[] = [
     icon: BarChart3,
     items: [
       // Finance sees the company; anyone with salary.read sees their own months (or their teams').
+      { label: "Overview", href: "/reports/overview", icon: Lightbulb, anyOf: ["reports.financial"] },
+      { label: "Watchlist", href: "/reports/watchlist", icon: Radar, anyOf: ["reports.financial"] },
       { label: "Monthly Summary", href: "/reports/monthly", icon: CalendarClock, anyOf: ["reports.financial", "salary.read"] },
       { label: "Cash Flow & Runway", href: "/reports/cash-flow", icon: Banknote, anyOf: ["reports.financial"] },
       { label: "Customer Analysis", href: "/reports/customers", icon: Handshake, anyOf: ["reports.financial"] },

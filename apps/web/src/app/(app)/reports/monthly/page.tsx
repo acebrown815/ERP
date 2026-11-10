@@ -3,12 +3,13 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
+import { DateRange, useReportRange } from "@/components/accounting/report-controls";
 import { Delta, num, PeriodChart, SERIES, Sparkline, StatTile } from "@/components/charts/charts";
 import { ExportMenu } from "@/components/erp/export-menu";
 import { PageHeader } from "@/components/erp/page-header";
 import { EmptyState, ErrorState, TableSkeleton } from "@/components/erp/states";
 import { type OwnerSelection, OwnerSelect } from "@/components/reports/owner-select";
-import { DrillAmount, MonthsSelect, shortLabel } from "@/components/reports/shared";
+import { Basis, DrillAmount, shortLabel } from "@/components/reports/shared";
 import { periodRange } from "@/components/salary/shared";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/misc";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
@@ -30,7 +31,7 @@ function Margin({ value }: { value: string | null | undefined }) {
 
 export default function MonthlySummaryPage() {
   const can = useCan();
-  const [periods, setPeriods] = useState(12);
+  const { range, setRange, ready } = useReportRange("last_12");
   // Without reports.financial (an employee): only their own months, no company view and no picker.
   const financial = can("reports.financial");
   const me = useQuery({ queryKey: ["employee", "me"], queryFn: () => api.get<Employee>("/employees/me"), enabled: !financial, retry: false });
@@ -45,7 +46,7 @@ export default function MonthlySummaryPage() {
     queryKey: ["report-monthly", "all", selection],
     queryFn: () => api.get<MonthlySummary>("/reports/monthly-summary", { periods: 0, ...params }),
     placeholderData: keepPreviousData,
-    enabled: financial || !!me.data,
+    enabled: ready && (financial || !!me.data),
   });
   const r = q.data;
   // A selection of employees and/or "Not assigned" rather than the whole company.
@@ -59,7 +60,10 @@ export default function MonthlySummaryPage() {
     ? { income: "Revenue", profit: "Contribution", salary: "Salary earned", costsHint: "Expenses + salary earned" }
     : { income: "Income", profit: "Profit", salary: "Salary paid", costsHint: "Expenses + salary paid" };
   const all = r?.rows ?? [];
-  const rows = periods ? all.slice(-periods) : all; // 0 = all time
+  // Every salary period the chosen dates touch, in full.
+  const touched = (m: Month) => m.end_date >= range.from && m.start_date <= range.to;
+  const first = all.findIndex(touched);
+  const rows = all.filter(touched);
   // Tiles follow the selected range, compared with the same number of months just before it.
   const totals = (ms: Month[]) => ({
     income: sum(ms.map((m) => m.income)),
@@ -67,13 +71,14 @@ export default function MonthlySummaryPage() {
     profit: sum(ms.map((m) => m.profit)),
   });
   const total = totals(rows);
-  const earlier = periods ? all.slice(0, -periods).slice(-periods) : [];
-  const prev = periods && earlier.length === periods ? totals(earlier) : null;
+  // Compared with the same number of months just before.
+  const earlier = first > 0 ? all.slice(0, first).slice(-rows.length) : [];
+  const prev = rows.length && earlier.length === rows.length ? totals(earlier) : null;
   const margin = num(total.income) > 0 ? (num(total.profit) / num(total.income)) * 100 : null;
-  const span = periods === 1 ? "this month" : periods ? `last ${rows.length} month${rows.length === 1 ? "" : "s"}` : `all time (${rows.length} month${rows.length === 1 ? "" : "s"})`;
+  const span = rows.length === 0 ? "" : rows.length === 1 ? rows[0]!.label : `${rows[0]!.label} – ${rows.at(-1)!.label}`;
   const soFar = rows.at(-1)?.in_progress ? `Includes ${rows.at(-1)!.label} so far` : undefined;
   const trend = (f: (m: Month) => string) => rows.map((m) => num(f(m)));
-  const vsPrev = periods === 1 ? "vs last month" : periods === 12 ? "vs the year before" : periods === 24 ? "vs the 2 years before" : `vs previous ${periods} months`;
+  const vsPrev = rows.length === 1 ? "vs the month before" : `vs the ${rows.length} months before`;
   const base = r?.base_currency ?? "";
   // What the selected employees paid their hires in the range. It's already part of their expenses.
   const hirePay = [...rows.flatMap((m) => m.hire_payments ?? []).reduce((byHire, p) => {
@@ -94,11 +99,11 @@ export default function MonthlySummaryPage() {
     <>
       <PageHeader
         title={emp ? `Monthly summary · ${picked.length > 3 ? `${picked.length} selected` : picked.join(", ")}` : "Monthly summary"}
-        description={
+        description={<>{
           emp
             ? "Per employee: revenue credited to them, expenses tagged to them plus their share of split expenses, and salary earned. Not assigned: company income and expenses nobody carries. Several selected are added together."
-            : "Income, costs and profit per month, where a month is a salary period (Settings → Salary Cycle). Click an amount to see the payments behind it."
-        }
+            : "Income, costs and profit per month. Click an amount to see the payments behind it."
+        }<Basis kind="periods" /></>}
         actions={
           <>
             {financial && can("salary.read") && (
@@ -106,15 +111,15 @@ export default function MonthlySummaryPage() {
                 <OwnerSelect value={selection} onChange={setSelection} />
               </div>
             )}
-            <MonthsSelect value={periods} onChange={setPeriods} options={[1, 3, 6, 12, 24, 0]} />
-            <ExportMenu path="/reports/monthly-summary" params={{ periods: String(periods), ...params }} />
+            <DateRange {...range} onChange={setRange} wholePeriods />
+            <ExportMenu path="/reports/monthly-summary" params={{ ...range, ...params }} />
           </>
         }
       />
       {me.isError ? (
         <EmptyState title="Your sign-in isn't linked to an employee" description="Ask an administrator to link your account to your employee record." />
       ) : q.isError ? <ErrorState error={q.error} onRetry={() => q.refetch()} /> : !r ? <TableSkeleton /> : rows.length === 0 ? (
-        <EmptyState title="No months yet" />
+        <EmptyState title="No salary periods in these dates" description="Choose a longer range, or one that starts after the first salary period." />
       ) : (
         <>
           <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">

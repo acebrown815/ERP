@@ -6,6 +6,7 @@ import { toast } from "sonner";
 
 import { CategorySelect } from "@/components/erp/category-select";
 import { Combobox } from "@/components/erp/combobox";
+import { PartyPicker } from "@/components/erp/pickers";
 import { FormField } from "@/components/erp/form-field";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -34,6 +35,7 @@ export function PartyDialog({ kind, party, onClose }: { kind: PartyKind; party: 
     default_currency: party?.default_currency ?? "",
     notes: party?.notes ?? "",
     organization_id: party?.organization_id ?? null,
+    introduced_by_party_id: party?.introduced_by_party_id ?? null,
     subtype: { category_id: party?.subtype_category_id ?? null, other_text: party?.subtype_other_text ?? "" },
   });
   const [newOrg, setNewOrg] = useState("");
@@ -51,6 +53,7 @@ export function PartyDialog({ kind, party, onClose }: { kind: PartyKind; party: 
         default_currency: form.default_currency || null,
         notes: form.notes || null,
         organization_id: form.organization_id,
+        introduced_by_party_id: kind === "supplier" ? null : form.introduced_by_party_id,
         subtype_category_id: kind === "other" ? form.subtype.category_id : null,
         subtype_other_text: kind === "other" ? form.subtype.other_text || null : null,
       };
@@ -105,7 +108,7 @@ export function PartyDialog({ kind, party, onClose }: { kind: PartyKind; party: 
               {currencies.data?.map((c) => <option key={c.code} value={c.code}>{c.code} · {c.name}</option>)}
             </Select>
           </FormField>
-          <FormField id="p_org" label="Organization" hint="Link a customer and a supplier record that are the same company.">
+          <FormField id="p_org" label="Organization" hint="The company they belong to; also links a customer and a supplier record that are the same company.">
             <Combobox id="p_org" value={form.organization_id} onChange={(v) => set("organization_id", v)} placeholder="None"
               options={(orgs.data ?? []).map((o) => ({ value: o.id, label: o.legal_name }))} />
             <div className="flex gap-2">
@@ -113,6 +116,13 @@ export function PartyDialog({ kind, party, onClose }: { kind: PartyKind; party: 
               <Button type="button" variant="outline" size="sm" className="h-9" disabled={!newOrg.trim()} loading={createOrg.isPending} onClick={() => createOrg.mutate()}>Add</Button>
             </div>
           </FormField>
+          {kind !== "supplier" && (
+            <FormField id="p_intro" label="Introduced by" error={errors.introduced_by_party_id}
+              hint="The customer or broker who brought them to you. They then show under that customer on the Customers page.">
+              <PartyPicker id="p_intro" kinds={["customer", "other"]} value={form.introduced_by_party_id}
+                onChange={(v) => set("introduced_by_party_id", v)} placeholder="Nobody" invalid={!!errors.introduced_by_party_id} />
+            </FormField>
+          )}
           <FormField id="p_notes" label="Notes" className="sm:col-span-2"><Textarea id="p_notes" value={form.notes} onChange={(e) => set("notes", e.target.value)} /></FormField>
           <DialogFooter className="sm:col-span-2">
             <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>

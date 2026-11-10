@@ -4,11 +4,11 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { useState } from "react";
 
-import { ALL_TIME_FROM, DateRange, usePreviousRange, yearRange, type Range } from "@/components/accounting/report-controls";
+import { ALL_TIME_FROM, DateRange, usePreviousRange, useReportRange } from "@/components/accounting/report-controls";
 import { ExportMenu } from "@/components/erp/export-menu";
 import { PageHeader } from "@/components/erp/page-header";
 import { EmptyState, ErrorState, TableSkeleton } from "@/components/erp/states";
-import { ChangeText, DrillAmount } from "@/components/reports/shared";
+import { Basis, ChangeText, DrillAmount } from "@/components/reports/shared";
 import { Checkbox } from "@/components/ui/input";
 import { Card, CardContent, Label } from "@/components/ui/misc";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
@@ -18,12 +18,13 @@ import type { PartyReport } from "@/lib/types";
 import { cn, formatDate } from "@/lib/utils";
 
 export default function PartyPaymentsPage() {
-  const [range, setRange] = useState<Range>(yearRange());
+  const { range, setRange, ready } = useReportRange("this_year");
   const [direction, setDirection] = useState<"receive" | "pay">("receive");
   const q = useQuery({
     queryKey: ["report-party-payments", direction, range],
     queryFn: () => api.get<PartyReport>("/reports/party-payments", { direction, from: range.from, to: range.to }),
     placeholderData: keepPreviousData,
+    enabled: ready,
   });
   const r = q.data;
   const comparable = range.from !== ALL_TIME_FROM; // nothing comes before all time
@@ -32,7 +33,7 @@ export default function PartyPaymentsPage() {
   const pq = useQuery({
     queryKey: ["report-party-payments", direction, { from: prev.from, to: prev.to }],
     queryFn: () => api.get<PartyReport>("/reports/party-payments", { direction, from: prev.from, to: prev.to }),
-    enabled: compare && comparable,
+    enabled: compare && comparable && ready,
   });
   const before = new Map((pq.data?.rows ?? []).map((x) => [x.party_id ?? "", x.total]));
   const showPrev = compare && comparable && !!pq.data;
@@ -41,7 +42,7 @@ export default function PartyPaymentsPage() {
     <>
       <PageHeader
         title={direction === "receive" ? "Customer payments" : "Supplier payments"}
-        description="Submitted payments per party, in the base currency, biggest first."
+        description={<>Submitted payments per party, in the base currency, biggest first.<Basis kind="dates" /></>}
         actions={<ExportMenu path="/reports/party-payments" params={{ direction, from: range.from, to: range.to }} />}
       />
       <Card className="mb-4">
