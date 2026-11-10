@@ -1,6 +1,8 @@
 """Background worker. Run with `python -m app.worker`.
 
 - processes the transactional outbox continuously
+- every ERP_MAIL_SYNC_SECONDS (2 minutes): everyone's connected mailbox is copied from the mail server, alongside
+  everything else so a slow mail server holds nothing up
 - every minute: calendar reminders, "due today" task notices, and weekly reports (Friday's reminder, Monday's
   missing reports to their managers)
 - nightly (after 02:00 company time): consistency checks, the Watchlist (new serious findings notify finance and
@@ -12,6 +14,7 @@ import asyncio
 import contextlib
 import signal
 from datetime import UTC, date, datetime
+from typing import Any
 from zoneinfo import ZoneInfo
 
 import structlog
@@ -42,6 +45,12 @@ async def reminders_job() -> int:
         sent += await work_reports.send_reminders(session, now)
         await session.commit()
     return sent
+
+
+async def mail_job() -> int:
+    from app.modules.mail import api as mail
+
+    return await mail.sync_all()
 
 
 async def notify_admins(session: AsyncSession, *, kind: str, title: str, body: str, link: str) -> None:
@@ -117,6 +126,14 @@ async def company_timezone() -> ZoneInfo:
             return ZoneInfo("UTC")
 
 
+async def _logged(job: Any, event: str) -> int:
+    try:
+        return await job
+    except Exception:
+        log.exception(event)
+        return 0
+
+
 def nightly_due(now: datetime, last_run: date | None) -> bool:
     """`now` is in the company's time zone."""
     return now.hour >= NIGHTLY_HOUR and last_run != now.date()
@@ -137,6 +154,8 @@ async def run() -> None:
             loop.add_signal_handler(sig, stop.set)
     log.info("worker.started")
     last_reminders = 0.0
+    last_mail = 0.0
+    mail_task: asyncio.Task[int] | None = None
     last_nightly = last_nightly_run(await company_timezone())
     while not stop.is_set():
         try:
@@ -145,6 +164,9 @@ async def run() -> None:
             log.exception("worker.batch_failed")
             handled = 0
         now = loop.time()
+        if now - last_mail >= settings.mail_sync_seconds and (mail_task is None or mail_task.done()):
+            last_mail = now
+            mail_task = asyncio.create_task(_logged(mail_job(), "worker.mail_failed"))
         if now - last_reminders >= REMINDER_EVERY_SECONDS:
             last_reminders = now
             try:
@@ -169,6 +191,10 @@ async def run() -> None:
         if handled == 0:
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(stop.wait(), timeout=settings.worker_poll_seconds)
+    if mail_task is not None and not mail_task.done():
+        mail_task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await mail_task
     await engine.dispose()
     log.info("worker.stopped")
 

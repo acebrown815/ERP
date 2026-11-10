@@ -36,6 +36,21 @@ class Settings(BaseSettings):
     backups_keep_days: int = 14  # nightly automatic backups only; others stay until deleted
     backups_max_upload_bytes: int = 2 * 1024 * 1024 * 1024
 
+    # Mail (Mail in the menu): each person's own mailbox, read over IMAP and sent over SMTP. The server is fixed
+    # here, not chosen by users, so the ERP only ever connects to the company's mail provider.
+    mail_backend: Literal["imap", "fake"] = "imap"  # "fake": an in-memory server, for tests only
+    mail_imap_host: str = "mail.privateemail.com"
+    mail_imap_port: int = 993
+    mail_smtp_host: str = "mail.privateemail.com"
+    mail_smtp_port: int = 465  # SSL
+    mail_timeout_seconds: int = 30
+    # Encrypts the mailbox passwords stored in the database. Required in production; keep it with the backups,
+    # since a restored database can't use the saved passwords without it.
+    mail_secret_key: str = ""
+    mail_sync_seconds: int = 120
+    mail_initial_messages: int = 200  # per folder, when a mailbox is first connected
+    mail_max_send_bytes: int = 20 * 1024 * 1024
+
     log_json: bool = False
     log_level: str = "INFO"
 

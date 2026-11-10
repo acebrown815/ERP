@@ -30,6 +30,7 @@ import {
   Radar,
   LineChart,
   ListChecks,
+  Mail,
   ListTree,
   NotebookPen,
   PieChart,
@@ -84,6 +85,7 @@ export const NAV: NavSection[] = [
     flat: true,
     items: [
       { label: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
+      { label: "Mail", href: "/mail", icon: Mail, hideForHire: true },
       { label: "My Salary", href: "/me", icon: Wallet, anyOf: ["salary.read"] },
       { label: "Weekly Report", href: "/weekly-report", icon: ClipboardList, hideForHire: true },
     ],

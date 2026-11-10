@@ -28,6 +28,9 @@ services:
       ERP_COOKIE_SECURE: ${ERP_COOKIE_SECURE:-true}
       ERP_LOG_JSON: "true"
       ERP_BACKUPS_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
+      ERP_MAIL_SECRET_KEY: ${ERP_MAIL_SECRET_KEY:-}  # until it is set, Mail says it is not set up yet
+      ERP_MAIL_IMAP_HOST: ${ERP_MAIL_IMAP_HOST:-mail.privateemail.com}
+      ERP_MAIL_SMTP_HOST: ${ERP_MAIL_SMTP_HOST:-mail.privateemail.com}
     depends_on:
       postgres:
         condition: service_healthy

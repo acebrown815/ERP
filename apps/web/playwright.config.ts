@@ -34,6 +34,7 @@ export default defineConfig({
       env: {
         ERP_DATABASE_URL: databaseUrl,
         ERP_ENV: "test",
+        ERP_MAIL_BACKEND: "fake",
         ERP_FAST_PASSWORD_HASHING: "true",
         ERP_ATTACHMENTS_DIR: path.join(__dirname, "..", "api", "var", "e2e", "attachments"),
         ERP_BACKUPS_DIR: path.join(__dirname, "..", "api", "var", "e2e", "backups"),

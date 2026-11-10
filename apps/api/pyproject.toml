@@ -19,6 +19,9 @@ dependencies = [
     "python-dateutil>=2.9",
     "openpyxl>=3.1",
     "reportlab>=4.2",
+    "imap-tools>=1.16",
+    "nh3>=0.3.7",
+    "cryptography>=50",
 ]
 
 [project.optional-dependencies]

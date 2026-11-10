@@ -109,3 +109,11 @@ export type WeeklyTeamRow = S["TeamRow"];
 export type WeeklyDetail = S["DetailOut"];
 export type WeeklyComment = S["WeeklyCommentOut"];
 export type WeeklyTrend = S["TrendOut"];
+
+// Mail
+export type Mailbox = S["MailboxOut"];
+export type MailAccount = S["MailAccountOut"];
+export type MailFolder = S["MailFolderOut"];
+export type MailRow = S["MailMessageRow"];
+export type MailMessage = S["MailMessageOut"];
+export type MailAddress = S["MailAddressOut"];
