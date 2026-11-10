@@ -1,0 +1,96 @@
+"""Weekly work reports: what an employee did, on which projects, what they plan next, and their manager's review.
+
+A report covers one week (Monday to Sunday) and is due on Friday evening, company time. The plan lines of one week
+are marked done / partly / not done in the next week's report, which gives the plan-completion measure.
+"""
+
+import uuid
+from datetime import date, datetime
+
+from sqlalchemy import CheckConstraint, ForeignKey, Index, SmallInteger, String, Text, func, text
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.core.db import Authored, Base, Timestamps, UUIDPk
+
+REPORT_STATUSES = ("draft", "submitted")
+PROJECT_STATUSES = ("on_track", "at_risk", "blocked")
+PLAN_OUTCOMES = ("done", "partly", "not_done")
+
+
+class WorkReport(UUIDPk, Authored, Base):
+    __tablename__ = "work_reports"
+    __table_args__ = (
+        CheckConstraint(f"status IN {REPORT_STATUSES}", name="status_valid"),
+        CheckConstraint("extract(isodow from week_start) = 1", name="week_starts_monday"),
+        CheckConstraint("week_rating IS NULL OR week_rating BETWEEN 1 AND 5", name="week_rating_range"),
+        CheckConstraint("manager_rating IS NULL OR manager_rating BETWEEN 1 AND 5", name="manager_rating_range"),
+        Index("uq_work_reports_employee_week", "employee_id", "week_start", unique=True),
+        Index("ix_work_reports_week", "week_start"),
+    )
+
+    employee_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("employees.id", ondelete="RESTRICT"))
+    week_start: Mapped[date]
+    status: Mapped[str] = mapped_column(String(10), default="draft")
+    done: Mapped[str] = mapped_column(Text, default="")
+    blockers: Mapped[str] = mapped_column(Text, default="")
+    need_help: Mapped[bool] = mapped_column(default=False, server_default=text("false"))
+    week_rating: Mapped[int | None] = mapped_column(SmallInteger)  # how the week went, their own view
+    submitted_at: Mapped[datetime | None]
+    late: Mapped[bool] = mapped_column(default=False, server_default=text("false"))  # submitted after the deadline
+    manager_rating: Mapped[int | None] = mapped_column(SmallInteger)
+    reviewed_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    reviewed_at: Mapped[datetime | None]
+    version: Mapped[int] = mapped_column(default=1)
+
+
+class WorkReportProject(Base):
+    """A project worked on that week: its state, and a rough share of the week's time."""
+
+    __tablename__ = "work_report_projects"
+    __table_args__ = (
+        CheckConstraint(f"status IN {PROJECT_STATUSES}", name="status_valid"),
+        CheckConstraint("share IS NULL OR share BETWEEN 0 AND 100", name="share_range"),
+        Index("ix_work_report_projects_project", "project_id"),
+    )
+
+    report_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("work_reports.id", ondelete="CASCADE"), primary_key=True)
+    project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id", ondelete="RESTRICT"), primary_key=True)
+    status: Mapped[str] = mapped_column(String(10), default="on_track")
+    share: Mapped[int | None] = mapped_column(SmallInteger)  # percent of the week
+    note: Mapped[str | None] = mapped_column(String(500))
+
+
+class WorkReportPlan(UUIDPk, Base):
+    """One line of "what I plan next week". `outcome` is filled in the following week's report."""
+
+    __tablename__ = "work_report_plans"
+    __table_args__ = (
+        CheckConstraint(f"outcome IS NULL OR outcome IN {PLAN_OUTCOMES}", name="outcome_valid"),
+        Index("ix_work_report_plans_report", "report_id", "position"),
+    )
+
+    report_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("work_reports.id", ondelete="CASCADE"))
+    position: Mapped[int] = mapped_column(SmallInteger)
+    text: Mapped[str] = mapped_column(String(500))
+    outcome: Mapped[str | None] = mapped_column(String(10))
+
+
+class WorkReportComment(UUIDPk, Base):
+    __tablename__ = "work_report_comments"
+    __table_args__ = (Index("ix_work_report_comments_report", "report_id", "created_at"),)
+
+    report_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("work_reports.id", ondelete="CASCADE"))
+    author_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    body: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+
+class DailyNote(UUIDPk, Timestamps, Base):
+    """An optional one-line "today" note; the week's notes are shown while writing the weekly report."""
+
+    __tablename__ = "work_daily_notes"
+    __table_args__ = (Index("uq_work_daily_notes_employee_day", "employee_id", "day", unique=True),)
+
+    employee_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("employees.id", ondelete="CASCADE"))
+    day: Mapped[date]
+    text: Mapped[str] = mapped_column(String(1000))

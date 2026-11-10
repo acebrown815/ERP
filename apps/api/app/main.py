@@ -52,6 +52,7 @@ from app.modules.settings.router import router as settings_router
 from app.modules.system.router import router as system_router
 from app.modules.tasks import setup as tasks_setup
 from app.modules.tasks.router import router as tasks_router
+from app.modules.work_reports.router import router as work_reports_router
 
 API_PREFIX = "/api/v1"
 
@@ -107,6 +108,7 @@ ROUTERS = (
     system_router,
     backups_router,
     bidding_router,
+    work_reports_router,
 )
 
 

@@ -22,6 +22,8 @@ class Employee(UUIDPk, Authored, Base):
         CheckConstraint(f"status IN {EMPLOYEE_STATUSES}", name="status_valid"),
         CheckConstraint("end_date IS NULL OR end_date >= start_date", name="dates_ordered"),
         Index("uq_employees_user", "user_id", unique=True, postgresql_where=text("user_id IS NOT NULL")),
+        CheckConstraint("reports_to_id IS NULL OR reports_to_id <> id", name="not_own_manager"),
+        Index("ix_employees_reports_to", "reports_to_id"),
     )
 
     number: Mapped[str] = mapped_column(String(20), unique=True)
@@ -43,6 +45,8 @@ class Employee(UUIDPk, Authored, Base):
     # Someone an employee hires to help run a project: they sign in and work on projects, but earn no revenue
     # and get no salary. They are paid through project expenses (docs/hired-managers-plan.md).
     is_hired_manager: Mapped[bool] = mapped_column(default=False, server_default=text("false"))
+    # Their manager: reviews their weekly reports (work_reports module). Empty: administrators do.
+    reports_to_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("employees.id", ondelete="SET NULL"))
     version: Mapped[int] = mapped_column(default=1)
 
 

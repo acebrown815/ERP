@@ -1,0 +1,596 @@
+import uuid
+from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
+from typing import Annotated, Literal
+
+from fastapi import APIRouter, Depends, Query
+from pydantic import BaseModel, Field
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.db import get_session
+from app.core.errors import Forbidden, ValidationFailed, field_error
+from app.modules.auth import api as auth
+from app.modules.auth.api import CurrentUser, current_user
+from app.modules.employees import api as employees
+from app.modules.projects import api as projects
+from app.modules.settings import api as settings
+from app.modules.work_reports import service
+from app.modules.work_reports.models import WorkReport
+
+router = APIRouter(tags=["work-reports"])
+
+ProjectStatus = Literal["on_track", "at_risk", "blocked"]
+Outcome = Literal["done", "partly", "not_done"]
+Rating = Annotated[int, Field(ge=1, le=5)]
+
+
+# ---- schemas ---------------------------------------------------------------------------------------
+
+
+class Ref(BaseModel):
+    id: uuid.UUID
+    name: str
+
+
+class ProjectLineIn(BaseModel):
+    project_id: uuid.UUID
+    status: ProjectStatus = "on_track"
+    share: int | None = Field(default=None, ge=0, le=100)
+    note: str | None = Field(default=None, max_length=500)
+
+
+class PlanLineIn(BaseModel):
+    id: uuid.UUID | None = None
+    text: str = Field(max_length=500)
+
+
+class OutcomeIn(BaseModel):
+    plan_id: uuid.UUID
+    outcome: Outcome | None
+
+
+class ReportIn(BaseModel):
+    version: int | None = None  # the version you edited; empty for a new report
+    projects: list[ProjectLineIn] = Field(default=[], max_length=30)
+    done: str = Field(default="", max_length=10000)
+    plans: list[PlanLineIn] = Field(default=[], max_length=30)
+    blockers: str = Field(default="", max_length=5000)
+    need_help: bool = False
+    week_rating: Rating | None = None
+    previous_outcomes: list[OutcomeIn] = Field(default=[], max_length=30)
+    submit: bool = False
+
+
+class ProjectLineOut(BaseModel):
+    project_id: uuid.UUID
+    project_name: str
+    status: str
+    share: int | None
+    note: str | None
+
+
+class PlanOut(BaseModel):
+    id: uuid.UUID
+    text: str
+    outcome: str | None
+
+
+class ReportOut(BaseModel):
+    id: uuid.UUID
+    employee_id: uuid.UUID
+    employee_name: str
+    week_start: date
+    due_at: datetime
+    status: str
+    done: str
+    blockers: str
+    need_help: bool
+    week_rating: int | None
+    submitted_at: datetime | None
+    late: bool
+    manager_rating: int | None
+    reviewed_by_name: str | None
+    reviewed_at: datetime | None
+    version: int
+    projects: list[ProjectLineOut]
+    plans: list[PlanOut]
+    previous_plans: list[PlanOut]  # last week's plan, marked in this report
+    completion: Decimal | None  # of previous_plans
+
+
+class DailyNoteOut(BaseModel):
+    day: date
+    text: str
+
+
+class WeeklyCommentOut(BaseModel):
+    id: uuid.UUID
+    author_id: uuid.UUID
+    author_name: str
+    body: str
+    created_at: datetime
+
+
+class MyWeekOut(BaseModel):
+    employee_id: uuid.UUID
+    week_start: date
+    this_week: date
+    due_at: datetime
+    due_text: str  # "Friday 18:00 (Europe/London)": the deadline in company time
+    report: ReportOut | None
+    previous_plans: list[PlanOut]  # to mark, even before this week's report exists
+    daily_notes: list[DailyNoteOut]
+    project_options: list[Ref]
+    can_edit: bool
+    reviews_others: bool  # they review someone's reports: show the Team link
+
+
+class HistoryRow(BaseModel):
+    id: uuid.UUID
+    week_start: date
+    status: str
+    late: bool
+    week_rating: int | None
+    manager_rating: int | None
+    need_help: bool
+    completion: Decimal | None
+    comments: int
+
+
+class TeamRow(BaseModel):
+    employee_id: uuid.UUID
+    employee_name: str
+    state: str  # submitted, late, draft, missing, not_due
+    report_id: uuid.UUID | None
+    submitted_at: datetime | None
+    need_help: bool
+    blocked: int
+    week_rating: int | None
+    manager_rating: int | None
+    comments: int
+    projects: list[str]
+
+
+class TeamOut(BaseModel):
+    week_start: date
+    this_week: date
+    due_at: datetime
+    due_text: str
+    deadline_passed: bool
+    rows: list[TeamRow]
+
+
+class DetailOut(BaseModel):
+    report: ReportOut
+    comments: list[WeeklyCommentOut]
+    daily_notes: list[DailyNoteOut]
+    can_review: bool
+    is_author: bool
+
+
+class ReviewIn(BaseModel):
+    rating: Rating
+
+
+class WeeklyCommentIn(BaseModel):
+    body: str = Field(min_length=1, max_length=5000)
+
+
+class DailyNoteIn(BaseModel):
+    text: str = Field(default="", max_length=1000)
+
+
+class TimeShare(BaseModel):
+    project_id: uuid.UUID
+    project_name: str
+    share: Decimal  # average percent of the weeks with shares given
+
+
+class TrendWeek(BaseModel):
+    week_start: date
+    state: str  # submitted, late, missing, draft, not_due; before: from before weekly reports were used
+    report_id: uuid.UUID | None
+    week_rating: int | None
+    manager_rating: int | None
+    completion: Decimal | None
+    need_help: bool
+    blocked: list[str]
+    shares: list[ProjectLineOut]
+
+
+class TrendOut(BaseModel):
+    employee_id: uuid.UUID
+    employee_name: str
+    weeks: list[TrendWeek]
+    on_time_rate: Decimal | None  # of the weeks owed
+    submitted_rate: Decimal | None
+    completion_recent: Decimal | None  # the last four marked weeks
+    completion_before: Decimal | None  # the four before
+    week_rating_avg: Decimal | None
+    manager_rating_avg: Decimal | None
+    time_shares: list[TimeShare]
+
+
+# ---- helpers ---------------------------------------------------------------------------------------
+
+
+def _plan_out(plans: list) -> list[PlanOut]:
+    return [PlanOut(id=p.id, text=p.text, outcome=p.outcome) for p in plans]
+
+
+async def _report_out(session: AsyncSession, report: WorkReport) -> ReportOut:
+    tz = await service.zone(session)
+    employee = await employees.get(session, report.employee_id)
+    previous = await service.find(session, report.employee_id, report.week_start - timedelta(days=7))
+    ids = [report.id, *([previous.id] if previous else [])]
+    plans, lines = await service.plans_of(session, ids), await service.projects_of(session, [report.id])
+    names = await projects.names(session, [x.project_id for x in lines.get(report.id, [])])
+    prev_plans = plans.get(previous.id, []) if previous else []
+    reviewer = (await auth.get_user(session, report.reviewed_by)).full_name if report.reviewed_by else None
+    return ReportOut(
+        id=report.id,
+        employee_id=report.employee_id,
+        employee_name=employee.full_name,
+        week_start=report.week_start,
+        due_at=service.due_at(report.week_start, tz),
+        status=report.status,
+        done=report.done,
+        blockers=report.blockers,
+        need_help=report.need_help,
+        week_rating=report.week_rating,
+        submitted_at=report.submitted_at,
+        late=report.late,
+        manager_rating=report.manager_rating,
+        reviewed_by_name=reviewer,
+        reviewed_at=report.reviewed_at,
+        version=report.version,
+        projects=[
+            ProjectLineOut(
+                project_id=x.project_id,
+                project_name=names.get(x.project_id, "?"),
+                status=x.status,
+                share=x.share,
+                note=x.note,
+            )
+            for x in sorted(lines.get(report.id, []), key=lambda x: -(x.share or 0))
+        ],
+        plans=_plan_out(plans.get(report.id, [])),
+        previous_plans=_plan_out(prev_plans),
+        completion=service.completion(prev_plans),
+    )
+
+
+async def _project_options(session: AsyncSession, user: CurrentUser) -> list[Ref]:
+    ids = await projects.visible_project_ids(session, user)
+    if not ids:
+        return []
+    rows = await session.execute(
+        select(projects.Project.id, projects.Project.name)
+        .where(projects.Project.id.in_(ids), projects.Project.status == "active")
+        .order_by(projects.Project.name)
+    )
+    return [Ref(id=i, name=n) for i, n in rows.all()]
+
+
+def _due_text(due: datetime) -> str:
+    return f"{due.strftime('%A %H:%M')} ({due.tzinfo})"
+
+
+def _parse_week(week: date | None, today: date) -> date:
+    return service.week_of(week or today)
+
+
+def _state(report: WorkReport | None, owed: bool) -> str:
+    if report is not None and report.status == "submitted":
+        return "late" if report.late else "submitted"
+    if not owed:
+        return "draft" if report is not None else "not_due"
+    return "missing"
+
+
+# ---- my report -------------------------------------------------------------------------------------
+
+
+@router.get("/work-reports/mine", response_model=MyWeekOut)
+async def my_week(
+    week: date | None = None, user: CurrentUser = Depends(current_user), session: AsyncSession = Depends(get_session)
+) -> MyWeekOut:
+    employee = await service.own_employee(session, user)
+    tz = await service.zone(session)
+    this_week = service.week_of(datetime.now(tz).date())
+    start = _parse_week(week, this_week)
+    if start > this_week:
+        raise ValidationFailed("That week hasn't started", errors=[field_error("week", "In the future")])
+    report = await service.find(session, employee.id, start)
+    previous = await service.find(session, employee.id, start - timedelta(days=7))
+    prev_plans = (await service.plans_of(session, [previous.id])).get(previous.id, []) if previous else []
+    scope = await service.reviewed_ids(session, user)
+    return MyWeekOut(
+        employee_id=employee.id,
+        week_start=start,
+        this_week=this_week,
+        due_at=service.due_at(start, tz),
+        due_text=_due_text(service.due_at(start, tz)),
+        report=await _report_out(session, report) if report else None,
+        previous_plans=_plan_out(prev_plans),
+        daily_notes=[
+            DailyNoteOut(day=n.day, text=n.text) for n in await service.daily_notes(session, employee.id, start)
+        ],
+        project_options=await _project_options(session, user),
+        can_edit=report is None or report.manager_rating is None,
+        reviews_others=scope is None or bool(scope),
+    )
+
+
+@router.put("/work-reports/mine/{week_start}", response_model=ReportOut)
+async def save_my_report(
+    week_start: date,
+    body: ReportIn,
+    user: CurrentUser = Depends(current_user),
+    session: AsyncSession = Depends(get_session),
+) -> ReportOut:
+    """Save a draft, or submit (`submit: true`). A submitted report can still be edited until it is reviewed."""
+    employee = await service.own_employee(session, user)
+    draft = service.Draft(
+        projects=[service.ProjectLine(p.project_id, p.status, p.share, p.note) for p in body.projects],
+        done=body.done,
+        plans=[service.PlanLine(p.id, p.text) for p in body.plans],
+        blockers=body.blockers,
+        need_help=body.need_help,
+        week_rating=body.week_rating,
+        previous_outcomes={o.plan_id: o.outcome for o in body.previous_outcomes},
+    )
+    allowed = {r.id for r in await _project_options(session, user)}
+    report = await service.save(
+        session,
+        user=user,
+        employee=employee,
+        week=week_start,
+        version=body.version,
+        draft=draft,
+        submit=body.submit,
+        allowed_projects=allowed,
+    )
+    await session.commit()
+    return await _report_out(session, report)
+
+
+@router.get("/work-reports/mine/history", response_model=list[HistoryRow])
+async def my_history(
+    user: CurrentUser = Depends(current_user), session: AsyncSession = Depends(get_session)
+) -> list[HistoryRow]:
+    employee = await service.own_employee(session, user)
+    rows = list(
+        (
+            await session.execute(
+                select(WorkReport)
+                .where(WorkReport.employee_id == employee.id)
+                .order_by(WorkReport.week_start.desc())
+                .limit(52)
+            )
+        ).scalars()
+    )
+    by_week = {r.week_start: r for r in rows}
+    plans = await service.plans_of(session, [r.id for r in rows])
+    counts = await service.comment_counts(session, [r.id for r in rows])
+    out = []
+    for r in rows:
+        previous = by_week.get(r.week_start - timedelta(days=7))
+        out.append(
+            HistoryRow(
+                id=r.id,
+                week_start=r.week_start,
+                status=r.status,
+                late=r.late,
+                week_rating=r.week_rating,
+                manager_rating=r.manager_rating,
+                need_help=r.need_help,
+                completion=service.completion(plans.get(previous.id, [])) if previous else None,
+                comments=counts.get(r.id, 0),
+            )
+        )
+    return out
+
+
+@router.put("/work-reports/daily/{day}", response_model=list[DailyNoteOut])
+async def set_daily_note(
+    day: date,
+    body: DailyNoteIn,
+    user: CurrentUser = Depends(current_user),
+    session: AsyncSession = Depends(get_session),
+) -> list[DailyNoteOut]:
+    """Today's note (or an earlier day's); empty text removes it. Returns that week's notes."""
+    employee = await service.own_employee(session, user)
+    await service.set_daily_note(session, employee=employee, day=day, text=body.text)
+    await session.commit()
+    notes = await service.daily_notes(session, employee.id, service.week_of(day))
+    return [DailyNoteOut(day=n.day, text=n.text) for n in notes]
+
+
+# ---- reviewing -------------------------------------------------------------------------------------
+
+
+@router.get("/work-reports/team", response_model=TeamOut)
+async def team_week(
+    week: date | None = None, user: CurrentUser = Depends(current_user), session: AsyncSession = Depends(get_session)
+) -> TeamOut:
+    """Everyone whose reports you review, for one week: who submitted, who is late or missing."""
+    scope = await service.reviewed_ids(session, user)
+    if scope is not None and not scope:
+        raise Forbidden("No one reports to you")
+    tz = await service.zone(session)
+    this_week = service.week_of(datetime.now(tz).date())
+    start = _parse_week(week, this_week)
+    due = service.due_at(start, tz)
+    started = await service.first_week(session)
+    # Weeks before reports started being used are never "missing".
+    passed = datetime.now(UTC) > due and started is not None and start >= started
+    people = [
+        e for e in await service.reporters(session, start) if (scope is None or e.id in scope) and e.user_id != user.id
+    ]
+    found = {r.employee_id: r for r in await service.reports_for(session, [e.id for e in people], [start])}
+    ids = [r.id for r in found.values()]
+    lines, counts = await service.projects_of(session, ids), await service.comment_counts(session, ids)
+    names = await projects.names(session, list({x.project_id for v in lines.values() for x in v}))
+    rows = []
+    for e in sorted(people, key=lambda e: e.full_name.lower()):
+        r = found.get(e.id)
+        submitted = r is not None and r.status == "submitted"
+        mine = lines.get(r.id, []) if r else []
+        rows.append(
+            TeamRow(
+                employee_id=e.id,
+                employee_name=e.full_name,
+                state=_state(r, passed),
+                report_id=r.id if submitted and r else None,
+                submitted_at=r.submitted_at if r else None,
+                need_help=bool(r and r.need_help),
+                blocked=sum(1 for x in mine if x.status == "blocked") if submitted else 0,
+                week_rating=r.week_rating if submitted and r else None,
+                manager_rating=r.manager_rating if r else None,
+                comments=counts.get(r.id, 0) if r else 0,
+                projects=[names.get(x.project_id, "?") for x in mine] if submitted else [],
+            )
+        )
+    return TeamOut(
+        week_start=start, this_week=this_week, due_at=due, due_text=_due_text(due), deadline_passed=passed, rows=rows
+    )
+
+
+@router.get("/work-reports/{report_id}", response_model=DetailOut)
+async def report_detail(
+    report_id: uuid.UUID, user: CurrentUser = Depends(current_user), session: AsyncSession = Depends(get_session)
+) -> DetailOut:
+    report, reviewer = await service.readable(session, user, report_id)
+    comments = await service.comments(session, report.id)
+    authors = {u: (await auth.get_user(session, u)).full_name for u in {c.author_id for c in comments}}
+    return DetailOut(
+        report=await _report_out(session, report),
+        comments=[
+            WeeklyCommentOut(
+                id=c.id, author_id=c.author_id, author_name=authors[c.author_id], body=c.body, created_at=c.created_at
+            )
+            for c in comments
+        ],
+        daily_notes=[
+            DailyNoteOut(day=n.day, text=n.text)
+            for n in await service.daily_notes(session, report.employee_id, report.week_start)
+        ],
+        can_review=reviewer,
+        is_author=not reviewer,
+    )
+
+
+@router.post("/work-reports/{report_id}/review", response_model=ReportOut)
+async def review_report(
+    report_id: uuid.UUID,
+    body: ReviewIn,
+    user: CurrentUser = Depends(current_user),
+    session: AsyncSession = Depends(get_session),
+) -> ReportOut:
+    report, reviewer = await service.readable(session, user, report_id)
+    if not reviewer:
+        raise Forbidden("Only their manager reviews a report")
+    await service.review(session, user=user, report=report, rating=body.rating)
+    await session.commit()
+    return await _report_out(session, report)
+
+
+@router.post("/work-reports/{report_id}/comments", response_model=WeeklyCommentOut, status_code=201)
+async def comment_on_report(
+    report_id: uuid.UUID,
+    body: WeeklyCommentIn,
+    user: CurrentUser = Depends(current_user),
+    session: AsyncSession = Depends(get_session),
+) -> WeeklyCommentOut:
+    report, reviewer = await service.readable(session, user, report_id)
+    if report.status != "submitted":
+        raise ValidationFailed("Submit the report first", errors=[field_error("body", "The report is a draft")])
+    comment = await service.add_comment(session, user=user, report=report, body=body.body, by_reviewer=reviewer)
+    await session.commit()
+    return WeeklyCommentOut(
+        id=comment.id, author_id=user.id, author_name=user.full_name, body=comment.body, created_at=comment.created_at
+    )
+
+
+@router.get("/work-reports/people/{employee_id}/trend", response_model=TrendOut)
+async def employee_trend(
+    employee_id: uuid.UUID,
+    weeks: Annotated[int, Query(ge=4, le=52)] = 12,
+    user: CurrentUser = Depends(current_user),
+    session: AsyncSession = Depends(get_session),
+) -> TrendOut:
+    """One person's weeks: on time or not, plan completion, ratings, where their time went. Their own, or
+    someone whose reports you review."""
+    employee = await employees.get(session, employee_id)
+    if employee.user_id != user.id and not await service.reviews(session, user, employee):
+        raise Forbidden("Not someone whose reports you review")
+    today = await settings.today(session)
+    points = await service.trend(session, employee, today, weeks)
+    ids = [p.report.id for p in points if p.report]
+    lines = await service.projects_of(session, ids)
+    names = await projects.names(session, list({x.project_id for v in lines.values() for x in v}))
+    out_weeks: list[TrendWeek] = []
+    for p in points:
+        r = p.report
+        submitted = r is not None and r.status == "submitted"
+        out_weeks.append(
+            TrendWeek(
+                week_start=p.week,
+                state="before" if r is None and not p.owed and p.week < service.week_of(today) else _state(r, p.owed),
+                report_id=r.id if r and (submitted or employee.user_id == user.id) else None,
+                week_rating=r.week_rating if submitted and r else None,
+                manager_rating=r.manager_rating if r else None,
+                completion=p.completion if submitted else None,
+                need_help=bool(submitted and r and r.need_help),
+                blocked=[names.get(b, "?") for b in p.blocked] if submitted else [],
+                shares=[
+                    ProjectLineOut(
+                        project_id=x.project_id,
+                        project_name=names.get(x.project_id, "?"),
+                        status=x.status,
+                        share=x.share,
+                        note=None,
+                    )
+                    for x in (lines.get(r.id, []) if submitted and r else [])
+                ],
+            )
+        )
+    owed = [w for w in out_weeks if w.state in ("submitted", "late", "missing")]
+    sent = [w for w in owed if w.state != "missing"]
+
+    def rate(part: int, whole: int) -> Decimal | None:
+        return (Decimal(part) / whole).quantize(Decimal("0.01")) if whole else None
+
+    def avg(values: list[int] | list[Decimal]) -> Decimal | None:
+        return (
+            (sum((Decimal(v) for v in values), Decimal(0)) / len(values)).quantize(Decimal("0.01")) if values else None
+        )
+
+    marked = [w.completion for w in out_weeks if w.completion is not None]
+    reported = [w for w in out_weeks if w.shares]
+    totals: dict[uuid.UUID, Decimal] = {}
+    for w in reported:
+        for s in w.shares:
+            totals[s.project_id] = totals.get(s.project_id, Decimal(0)) + Decimal(s.share or 0)
+    return TrendOut(
+        employee_id=employee.id,
+        employee_name=employee.full_name,
+        weeks=out_weeks,
+        on_time_rate=rate(sum(1 for w in owed if w.state == "submitted"), len(owed)),
+        submitted_rate=rate(len(sent), len(owed)),
+        completion_recent=avg(marked[-4:]),
+        completion_before=avg(marked[-8:-4]),
+        week_rating_avg=avg([w.week_rating for w in out_weeks if w.week_rating]),
+        manager_rating_avg=avg([w.manager_rating for w in out_weeks if w.manager_rating]),
+        time_shares=sorted(
+            (
+                TimeShare(
+                    project_id=k, project_name=names.get(k, "?"), share=(v / len(reported)).quantize(Decimal("0.1"))
+                )
+                for k, v in totals.items()
+            ),
+            key=lambda t: -t.share,
+        ),
+    )
