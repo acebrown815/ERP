@@ -1,0 +1,214 @@
+"use client";
+
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ArrowLeft, ChartLine, HandHelping, Pencil, Send } from "lucide-react";
+import Link from "next/link";
+import { useParams } from "next/navigation";
+import { useState } from "react";
+import { toast } from "sonner";
+
+import { PageHeader } from "@/components/erp/page-header";
+import { ErrorState, TableSkeleton } from "@/components/erp/states";
+import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/input";
+import { Badge, Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/misc";
+import {
+  OUTCOME,
+  type Outcome,
+  pct,
+  ProjectStatusBadge,
+  Rating,
+  RatingPicker,
+  ShareBar,
+  StateBadge,
+  weekday,
+  weekLabel,
+} from "@/components/weekly/shared";
+import { api, ApiError } from "@/lib/api";
+import type { WeeklyDetail, WeeklyPlan } from "@/lib/types";
+import { formatDateTime } from "@/lib/utils";
+
+const OUTCOME_VARIANT = { done: "success", partly: "warning", not_done: "destructive" } as const;
+
+function Plans({ plans, marked }: { plans: WeeklyPlan[]; marked?: boolean }) {
+  if (!plans.length) return <p className="text-sm text-muted-foreground">Nothing listed.</p>;
+  return (
+    <ul className="flex flex-col gap-2 text-sm">
+      {plans.map((p) => (
+        <li key={p.id} className="flex items-start justify-between gap-3">
+          <span>{p.text}</span>
+          {marked && (p.outcome
+            ? <Badge variant={OUTCOME_VARIANT[p.outcome as Outcome]} className="shrink-0">{OUTCOME[p.outcome as Outcome]}</Badge>
+            : <Badge variant="outline" className="shrink-0">Not marked</Badge>)}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function Review({ d }: { d: WeeklyDetail }) {
+  const qc = useQueryClient();
+  const [rating, setRating] = useState<number | null>(d.report.manager_rating ?? null);
+  const save = useMutation({
+    mutationFn: () => api.post(`/work-reports/${d.report.id}/review`, { rating }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["weekly"] });
+      toast.success(`Rated ${rating}/5. ${d.report.employee_name} has been notified.`);
+    },
+    onError: (err) => toast.error(err instanceof ApiError ? err.message : "Could not save"),
+  });
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Your review</CardTitle>
+        <CardDescription>Rate the week. Once rated, the report can no longer be edited.</CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-3">
+        <RatingPicker id="review_rating" value={rating} onChange={setRating} />
+        <Button className="w-fit" disabled={!rating || rating === d.report.manager_rating} loading={save.isPending} onClick={() => save.mutate()}>
+          {d.report.manager_rating ? "Change rating" : "Save rating"}
+        </Button>
+      </CardContent>
+    </Card>
+  );
+}
+
+function Comments({ d }: { d: WeeklyDetail }) {
+  const qc = useQueryClient();
+  const [body, setBody] = useState("");
+  const send = useMutation({
+    mutationFn: () => api.post(`/work-reports/${d.report.id}/comments`, { body }),
+    onSuccess: () => {
+      setBody("");
+      qc.invalidateQueries({ queryKey: ["weekly"] });
+    },
+    onError: (err) => toast.error(err instanceof ApiError ? err.message : "Could not send"),
+  });
+  return (
+    <Card>
+      <CardHeader><CardTitle>Comments</CardTitle></CardHeader>
+      <CardContent className="flex flex-col gap-4">
+        {d.comments.length === 0 ? (
+          <p className="text-sm text-muted-foreground">No comments yet.</p>
+        ) : (
+          <ul className="flex flex-col gap-3">
+            {d.comments.map((c) => (
+              <li key={c.id} className="rounded-md border bg-muted/30 p-3 text-sm">
+                <p className="mb-1 text-xs text-muted-foreground"><span className="font-medium text-foreground">{c.author_name}</span> · {formatDateTime(c.created_at)}</p>
+                <p className="whitespace-pre-wrap">{c.body}</p>
+              </li>
+            ))}
+          </ul>
+        )}
+        <div className="flex flex-col gap-2">
+          <Textarea aria-label="Write a comment" rows={3} placeholder={d.is_author ? "Reply to your manager…" : `Write to ${d.report.employee_name}…`} value={body} maxLength={5000} onChange={(e) => setBody(e.target.value)} />
+          <Button className="w-fit" disabled={!body.trim()} loading={send.isPending} onClick={() => send.mutate()}><Send /> Send</Button>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+export default function WeeklyReportDetailPage() {
+  const { id } = useParams<{ id: string }>();
+  const q = useQuery({ queryKey: ["weekly", "detail", id], queryFn: () => api.get<WeeklyDetail>(`/work-reports/${id}`) });
+  if (q.isError) return <ErrorState error={q.error} onRetry={() => q.refetch()} />;
+  const d = q.data;
+  if (!d) return <TableSkeleton />;
+  const r = d.report;
+  return (
+    <>
+      <PageHeader
+        title={d.is_author ? "My weekly report" : `${r.employee_name}'s weekly report`}
+        description={weekLabel(r.week_start)}
+        actions={
+          <>
+            {d.is_author && r.manager_rating === null && (
+              <Button variant="outline" asChild><Link href={`/weekly-report?week=${r.week_start}`}><Pencil /> Edit</Link></Button>
+            )}
+            <Button variant="outline" asChild><Link href={`/weekly-report/people/${r.employee_id}`}><ChartLine /> Progress</Link></Button>
+            <Button variant="outline" asChild><Link href={d.is_author ? "/weekly-report" : `/weekly-report/team?week=${r.week_start}`}><ArrowLeft /> Back</Link></Button>
+          </>
+        }
+      />
+      <div className="mb-6 flex flex-wrap items-center gap-2 text-sm">
+        {r.status === "submitted" ? <StateBadge state={r.late ? "late" : "submitted"} /> : <Badge variant="muted">Draft</Badge>}
+        {r.submitted_at && <span className="text-muted-foreground">Submitted {formatDateTime(r.submitted_at)}</span>}
+        {r.need_help && <Badge variant="warning"><HandHelping className="size-3" aria-hidden /> Needs help</Badge>}
+        {r.manager_rating && <Badge>Reviewed by {r.reviewed_by_name}: {r.manager_rating}/5</Badge>}
+      </div>
+
+      <div className="grid gap-6 lg:grid-cols-[1fr_22rem]">
+        <div className="flex flex-col gap-6">
+          <Card>
+            <CardHeader><CardTitle>Projects</CardTitle></CardHeader>
+            <CardContent>
+              {r.projects.length === 0 ? <p className="text-sm text-muted-foreground">No projects listed.</p> : (
+                <ul className="flex flex-col gap-3">
+                  {r.projects.map((p) => (
+                    <li key={p.project_id} className="flex flex-col gap-1">
+                      <span className="flex flex-wrap items-center gap-2">
+                        <Link href={`/projects/${p.project_id}`} className="font-medium hover:underline">{p.project_name}</Link>
+                        <ProjectStatusBadge status={p.status} />
+                        {p.share !== null && p.share !== undefined && <ShareBar share={p.share} />}
+                      </span>
+                      {p.note && <span className="text-sm text-muted-foreground">{p.note}</span>}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader><CardTitle>What I did</CardTitle></CardHeader>
+            <CardContent><p className="whitespace-pre-wrap text-sm">{r.done || "—"}</p></CardContent>
+          </Card>
+
+          {r.previous_plans.length > 0 && (
+            <Card>
+              <CardHeader>
+                <CardTitle>Last week&apos;s plan</CardTitle>
+                <CardDescription>Completed: {pct(r.completion)} (partly done counts half)</CardDescription>
+              </CardHeader>
+              <CardContent><Plans plans={r.previous_plans} marked /></CardContent>
+            </Card>
+          )}
+
+          <Card>
+            <CardHeader><CardTitle>Plan for next week</CardTitle></CardHeader>
+            <CardContent><Plans plans={r.plans} /></CardContent>
+          </Card>
+
+          {(r.blockers || r.need_help) && (
+            <Card className={r.need_help ? "border-warning" : undefined}>
+              <CardHeader><CardTitle>Blockers / help needed</CardTitle></CardHeader>
+              <CardContent><p className="whitespace-pre-wrap text-sm">{r.blockers || "Asked for help, with no details."}</p></CardContent>
+            </Card>
+          )}
+        </div>
+
+        <div className="flex flex-col gap-6">
+          <Card>
+            <CardContent className="grid grid-cols-2 gap-3 pt-5 text-sm">
+              <div><p className="text-muted-foreground">Their rating of the week</p><p className="mt-1 text-lg"><Rating value={r.week_rating} /></p></div>
+              <div><p className="text-muted-foreground">Manager&apos;s rating</p><p className="mt-1 text-lg"><Rating value={r.manager_rating} /></p></div>
+            </CardContent>
+          </Card>
+          {d.can_review && <Review key={r.version} d={d} />}
+          {r.status === "submitted" && <Comments d={d} />}
+          {d.daily_notes.length > 0 && (
+            <Card>
+              <CardHeader><CardTitle>Daily notes</CardTitle></CardHeader>
+              <CardContent>
+                <ul className="flex flex-col gap-2 text-sm">
+                  {d.daily_notes.map((n) => <li key={n.day}><span className="font-medium">{weekday(n.day)}:</span> <span className="whitespace-pre-wrap">{n.text}</span></li>)}
+                </ul>
+              </CardContent>
+            </Card>
+          )}
+        </div>
+      </div>
+    </>
+  );
+}

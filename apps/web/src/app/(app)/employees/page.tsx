@@ -18,7 +18,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { Checkbox, Input, Select, Textarea } from "@/components/ui/input";
 import { Badge, Card } from "@/components/ui/misc";
 import { api, ApiError } from "@/lib/api";
-import { useDepartments } from "@/lib/queries";
+import { useDepartments, useEmployees } from "@/lib/queries";
 import { useCan } from "@/lib/session";
 import type { Department, Employee, Page, User } from "@/lib/types";
 import { formatDate } from "@/lib/utils";
@@ -51,7 +51,9 @@ function EmployeeDialog({ employee, onClose }: { employee: Employee | null; onCl
     user_id: employee?.user_id ?? null,
     notes: employee?.notes ?? "",
     is_hired_manager: employee?.is_hired_manager ?? false,
+    reports_to_id: employee?.reports_to_id ?? "",
   });
+  const staff = useEmployees();
   const employmentTypes = useCategories("employment_type", true);
   const outsideStaff = ["contractor", "freelancer"].includes(employmentTypes.data?.find((c) => c.id === form.employment.category_id)?.system_key ?? "");
   const restricted = form.is_hired_manager || outsideStaff;
@@ -65,7 +67,7 @@ function EmployeeDialog({ employee, onClose }: { employee: Employee | null; onCl
         full_name: form.full_name, email: form.email || null, phone: form.phone || null, job_title: form.job_title || null,
         department_id: form.department_id || null, employment_type_category_id: form.employment.category_id,
         employment_type_other_text: form.employment.other_text || null, status: form.status, start_date: form.start_date,
-        end_date: form.end_date || null, notes: form.notes || null, is_hired_manager: form.is_hired_manager, ...(can("users.manage") ? { user_id: form.user_id } : {}),
+        end_date: form.end_date || null, notes: form.notes || null, is_hired_manager: form.is_hired_manager, reports_to_id: form.reports_to_id || null, ...(can("users.manage") ? { user_id: form.user_id } : {}),
       };
       return employee ? api.patch<Employee>(`/employees/${employee.id}`, { ...body, version: employee.version }) : api.post<Employee>("/employees", body);
     },
@@ -113,6 +115,13 @@ function EmployeeDialog({ employee, onClose }: { employee: Employee | null; onCl
                 <Button type="button" variant="outline" size="sm" className="h-9" disabled={!newDept.trim()} loading={addDept.isPending} onClick={() => addDept.mutate()}>Add</Button>
               </div>
             )}
+          </FormField>
+          <FormField id="e_manager" label="Reports to" error={errors.reports_to_id} hint="Their manager reviews their weekly reports. Empty: administrators do.">
+            <Select id="e_manager" value={form.reports_to_id} onChange={(e) => set("reports_to_id", e.target.value)}>
+              <option value="">—</option>
+              {staff.data?.filter((s) => s.id !== employee?.id && !s.is_hired_manager && (s.status !== "terminated" || s.id === form.reports_to_id))
+                .map((s) => <option key={s.id} value={s.id}>{s.full_name}</option>)}
+            </Select>
           </FormField>
           <FormField id="e_start" label="Start date" required error={errors.start_date}><Input id="e_start" type="date" value={form.start_date} onChange={(e) => set("start_date", e.target.value)} /></FormField>
           <FormField id="e_end" label="End date" error={errors.end_date}><Input id="e_end" type="date" value={form.end_date} onChange={(e) => set("end_date", e.target.value)} /></FormField>

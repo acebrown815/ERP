@@ -12,6 +12,7 @@ import {
   CalendarDays,
   CalendarRange,
   Calculator,
+  ClipboardList,
   Coins,
   DatabaseBackup,
   Columns3,
@@ -84,6 +85,7 @@ export const NAV: NavSection[] = [
     items: [
       { label: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
       { label: "My Salary", href: "/me", icon: Wallet, anyOf: ["salary.read"] },
+      { label: "Weekly Report", href: "/weekly-report", icon: ClipboardList, hideForHire: true },
     ],
   },
   {

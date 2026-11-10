@@ -36,6 +36,7 @@ from app.modules.reporting import findings
 from app.modules.reporting.periods import ZERO, PeriodCol, recent_periods
 from app.modules.salary import api as salary
 from app.modules.settings import api as settings
+from app.modules.work_reports import api as work_reports
 
 router = APIRouter(tags=["reports"])
 
@@ -511,7 +512,13 @@ async def compute(session: AsyncSession) -> WatchlistOut:
     ctx = Ctx(base, today, now, usual, await _floor(session, usual))
     customer_flags, customer_patterns = await _customers(session, ctx)
     project_flags, project_patterns = await _projects(session, ctx)
-    flags = [*await _employees(session, ctx), *customer_flags, *project_flags, *await _incidents(session, ctx)]
+    flags = [
+        *await _employees(session, ctx),
+        *await _weekly_reports(session, ctx),
+        *customer_flags,
+        *project_flags,
+        *await _incidents(session, ctx),
+    ]
     flags.sort(key=lambda f: (SEVERITY_ORDER[f.severity], f.kind, f.subject))
     return WatchlistOut(
         base_currency=base,
@@ -711,6 +718,23 @@ async def _employees(session: AsyncSession, ctx: Ctx) -> list[Flag]:
                     )
                 )
     return out
+
+
+async def _weekly_reports(session: AsyncSession, ctx: Ctx) -> list[Flag]:
+    """Missed weekly reports, a project blocked for weeks, plans slipping, low ratings (work_reports module)."""
+    return [
+        Flag(
+            kind="employee",
+            severity=s.severity,  # type: ignore[arg-type]
+            code=s.code,
+            subject_id=s.employee_id,
+            subject=s.name,
+            title=s.title,
+            detail=s.detail,
+            href=f"/weekly-report/people/{s.employee_id}",
+        )
+        for s in await work_reports.watch_signals(session, ctx.today)
+    ]
 
 
 def _signal_flags(kind: Kind, subject_id: uuid.UUID, name: str, href: str, pat: Pattern) -> list[Flag]:

@@ -39,6 +39,7 @@ class EmployeeOut(BaseModel):
     timezone: str | None
     notes: str | None
     is_hired_manager: bool
+    reports_to_id: uuid.UUID | None
     created_at: datetime
     version: int
 
@@ -71,6 +72,7 @@ class EmployeeCreateIn(BaseModel):
     notes: str | None = Field(default=None, max_length=5000)
     user_id: uuid.UUID | None = None
     is_hired_manager: bool = False
+    reports_to_id: uuid.UUID | None = None
 
 
 class EmployeeUpdateIn(BaseModel):
@@ -89,6 +91,7 @@ class EmployeeUpdateIn(BaseModel):
     notes: str | None = Field(default=None, max_length=5000)
     user_id: uuid.UUID | None = None
     is_hired_manager: bool | None = None
+    reports_to_id: uuid.UUID | None = None
 
 
 class DepartmentOut(BaseModel):

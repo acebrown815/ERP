@@ -22,4 +22,5 @@ def import_all_models() -> None:
     import app.modules.reporting.models
     import app.modules.salary.models
     import app.modules.settings.models
-    import app.modules.tasks.models  # noqa: F401
+    import app.modules.tasks.models
+    import app.modules.work_reports.models  # noqa: F401

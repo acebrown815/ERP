@@ -29,6 +29,7 @@ EDITABLE = (
     "notes",
     "user_id",
     "is_hired_manager",
+    "reports_to_id",
 )
 
 
@@ -190,6 +191,13 @@ async def _validate(session: AsyncSession, data: dict[str, Any], employee_id: uu
     )
     if data.get("department_id") and await session.get(Department, data["department_id"]) is None:
         raise ValidationFailed("Unknown department", errors=[field_error("department_id", "Not found")])
+    if data.get("reports_to_id"):
+        if employee_id is not None and data["reports_to_id"] == employee_id:
+            raise ValidationFailed(
+                "Invalid manager", errors=[field_error("reports_to_id", "Someone can't report to themselves")]
+            )
+        if await session.get(Employee, data["reports_to_id"]) is None:
+            raise ValidationFailed("Unknown manager", errors=[field_error("reports_to_id", "Not found")])
     if data.get("end_date") and data.get("start_date") and data["end_date"] < data["start_date"]:
         raise ValidationFailed("Invalid dates", errors=[field_error("end_date", "Must be on or after the start date")])
     if data.get("user_id"):
@@ -481,3 +489,8 @@ async def active_in(
     if on:
         stmt = stmt.where(Employee.start_date <= on, or_(Employee.end_date.is_(None), Employee.end_date >= on))
     return list((await session.execute(stmt)).scalars())
+
+
+async def direct_report_ids(session: AsyncSession, manager_id: uuid.UUID) -> set[uuid.UUID]:
+    """The people who report to this employee (their "Reports to")."""
+    return set((await session.execute(select(Employee.id).where(Employee.reports_to_id == manager_id))).scalars())

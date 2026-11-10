@@ -2841,6 +2841,172 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/work-reports/mine": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** My Week */
+        get: operations["my_week_api_v1_work_reports_mine_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/work-reports/mine/{week_start}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Save My Report
+         * @description Save a draft, or submit (`submit: true`). A submitted report can still be edited until it is reviewed.
+         */
+        put: operations["save_my_report_api_v1_work_reports_mine__week_start__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/work-reports/mine/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** My History */
+        get: operations["my_history_api_v1_work_reports_mine_history_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/work-reports/daily/{day}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set Daily Note
+         * @description Today's note (or an earlier day's); empty text removes it. Returns that week's notes.
+         */
+        put: operations["set_daily_note_api_v1_work_reports_daily__day__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/work-reports/team": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Team Week
+         * @description Everyone whose reports you review, for one week: who submitted, who is late or missing.
+         */
+        get: operations["team_week_api_v1_work_reports_team_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/work-reports/{report_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Report Detail */
+        get: operations["report_detail_api_v1_work_reports__report_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/work-reports/{report_id}/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Review Report */
+        post: operations["review_report_api_v1_work_reports__report_id__review_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/work-reports/{report_id}/comments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Comment On Report */
+        post: operations["comment_on_report_api_v1_work_reports__report_id__comments_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/work-reports/people/{employee_id}/trend": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Employee Trend
+         * @description One person's weeks: on time or not, plan completion, ratings, where their time went. Their own, or
+         *     someone whose reports you review.
+         */
+        get: operations["employee_trend_api_v1_work_reports_people__employee_id__trend_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/health": {
         parameters: {
             query?: never;
@@ -4009,6 +4175,24 @@ export interface components {
             /** Blockers */
             blockers: string[];
         };
+        /** DailyNoteIn */
+        DailyNoteIn: {
+            /**
+             * Text
+             * @default
+             */
+            text: string;
+        };
+        /** DailyNoteOut */
+        DailyNoteOut: {
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /** Text */
+            text: string;
+        };
         /** DailyOut */
         DailyOut: {
             /**
@@ -4192,6 +4376,18 @@ export interface components {
             /** Due Date */
             due_date: string | null;
         };
+        /** DetailOut */
+        DetailOut: {
+            report: components["schemas"]["ReportOut"];
+            /** Comments */
+            comments: components["schemas"]["WeeklyCommentOut"][];
+            /** Daily Notes */
+            daily_notes: components["schemas"]["DailyNoteOut"][];
+            /** Can Review */
+            can_review: boolean;
+            /** Is Author */
+            is_author: boolean;
+        };
         /** EmployeeAnalysisOut */
         EmployeeAnalysisOut: {
             /**
@@ -4267,6 +4463,8 @@ export interface components {
              * @default false
              */
             is_hired_manager: boolean;
+            /** Reports To Id */
+            reports_to_id?: string | null;
         };
         /** EmployeeDetailOut */
         EmployeeDetailOut: {
@@ -4316,6 +4514,8 @@ export interface components {
             notes: string | null;
             /** Is Hired Manager */
             is_hired_manager: boolean;
+            /** Reports To Id */
+            reports_to_id: string | null;
             /**
              * Created At
              * Format: date-time
@@ -4422,6 +4622,8 @@ export interface components {
             notes: string | null;
             /** Is Hired Manager */
             is_hired_manager: boolean;
+            /** Reports To Id */
+            reports_to_id: string | null;
             /**
              * Created At
              * Format: date-time
@@ -4555,6 +4757,8 @@ export interface components {
             user_id?: string | null;
             /** Is Hired Manager */
             is_hired_manager?: boolean | null;
+            /** Reports To Id */
+            reports_to_id?: string | null;
         };
         /** EntryCreateIn */
         EntryCreateIn: {
@@ -5450,6 +5654,33 @@ export interface components {
             /** Note */
             note: string | null;
         };
+        /** HistoryRow */
+        HistoryRow: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Week Start
+             * Format: date
+             */
+            week_start: string;
+            /** Status */
+            status: string;
+            /** Late */
+            late: boolean;
+            /** Week Rating */
+            week_rating: number | null;
+            /** Manager Rating */
+            manager_rating: number | null;
+            /** Need Help */
+            need_help: boolean;
+            /** Completion */
+            completion: string | null;
+            /** Comments */
+            comments: number;
+        };
         /** HoldingOut */
         HoldingOut: {
             /**
@@ -6076,6 +6307,42 @@ export interface components {
             /** Base Currency */
             base_currency: string;
         };
+        /** MyWeekOut */
+        MyWeekOut: {
+            /**
+             * Employee Id
+             * Format: uuid
+             */
+            employee_id: string;
+            /**
+             * Week Start
+             * Format: date
+             */
+            week_start: string;
+            /**
+             * This Week
+             * Format: date
+             */
+            this_week: string;
+            /**
+             * Due At
+             * Format: date-time
+             */
+            due_at: string;
+            /** Due Text */
+            due_text: string;
+            report: components["schemas"]["ReportOut"] | null;
+            /** Previous Plans */
+            previous_plans: components["schemas"]["PlanOut"][];
+            /** Daily Notes */
+            daily_notes: components["schemas"]["DailyNoteOut"][];
+            /** Project Options */
+            project_options: components["schemas"]["Ref"][];
+            /** Can Edit */
+            can_edit: boolean;
+            /** Reviews Others */
+            reviews_others: boolean;
+        };
         /** NotificationOut */
         NotificationOut: {
             /**
@@ -6139,6 +6406,16 @@ export interface components {
             legal_name: string;
             /** Notes */
             notes: string | null;
+        };
+        /** OutcomeIn */
+        OutcomeIn: {
+            /**
+             * Plan Id
+             * Format: uuid
+             */
+            plan_id: string;
+            /** Outcome */
+            outcome: ("done" | "partly" | "not_done") | null;
         };
         /** Page[AuditLogOut] */
         Page_AuditLogOut_: {
@@ -6701,6 +6978,25 @@ export interface components {
             /** Scopes */
             scopes: string[];
         };
+        /** PlanLineIn */
+        PlanLineIn: {
+            /** Id */
+            id?: string | null;
+            /** Text */
+            text: string;
+        };
+        /** PlanOut */
+        PlanOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Text */
+            text: string;
+            /** Outcome */
+            outcome: string | null;
+        };
         /**
          * ProfileIn
          * @description The full list: names left out are removed.
@@ -6897,6 +7193,40 @@ export interface components {
             hours_used_pct?: string | null;
             /** Revenue Per Hour */
             revenue_per_hour?: string | null;
+        };
+        /** ProjectLineIn */
+        ProjectLineIn: {
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
+            /**
+             * Status
+             * @default on_track
+             * @enum {string}
+             */
+            status: "on_track" | "at_risk" | "blocked";
+            /** Share */
+            share?: number | null;
+            /** Note */
+            note?: string | null;
+        };
+        /** ProjectLineOut */
+        ProjectLineOut: {
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
+            /** Project Name */
+            project_name: string;
+            /** Status */
+            status: string;
+            /** Share */
+            share: number | null;
+            /** Note */
+            note: string | null;
         };
         /** ProjectOut */
         ProjectOut: {
@@ -7159,6 +7489,103 @@ export interface components {
             /** Reason */
             reason: string;
         };
+        /** ReportIn */
+        ReportIn: {
+            /** Version */
+            version?: number | null;
+            /**
+             * Projects
+             * @default []
+             */
+            projects: components["schemas"]["ProjectLineIn"][];
+            /**
+             * Done
+             * @default
+             */
+            done: string;
+            /**
+             * Plans
+             * @default []
+             */
+            plans: components["schemas"]["PlanLineIn"][];
+            /**
+             * Blockers
+             * @default
+             */
+            blockers: string;
+            /**
+             * Need Help
+             * @default false
+             */
+            need_help: boolean;
+            /** Week Rating */
+            week_rating?: number | null;
+            /**
+             * Previous Outcomes
+             * @default []
+             */
+            previous_outcomes: components["schemas"]["OutcomeIn"][];
+            /**
+             * Submit
+             * @default false
+             */
+            submit: boolean;
+        };
+        /** ReportOut */
+        ReportOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Employee Id
+             * Format: uuid
+             */
+            employee_id: string;
+            /** Employee Name */
+            employee_name: string;
+            /**
+             * Week Start
+             * Format: date
+             */
+            week_start: string;
+            /**
+             * Due At
+             * Format: date-time
+             */
+            due_at: string;
+            /** Status */
+            status: string;
+            /** Done */
+            done: string;
+            /** Blockers */
+            blockers: string;
+            /** Need Help */
+            need_help: boolean;
+            /** Week Rating */
+            week_rating: number | null;
+            /** Submitted At */
+            submitted_at: string | null;
+            /** Late */
+            late: boolean;
+            /** Manager Rating */
+            manager_rating: number | null;
+            /** Reviewed By Name */
+            reviewed_by_name: string | null;
+            /** Reviewed At */
+            reviewed_at: string | null;
+            /** Version */
+            version: number;
+            /** Projects */
+            projects: components["schemas"]["ProjectLineOut"][];
+            /** Plans */
+            plans: components["schemas"]["PlanOut"][];
+            /** Previous Plans */
+            previous_plans: components["schemas"]["PlanOut"][];
+            /** Completion */
+            completion: string | null;
+        };
         /** ReportPeriod */
         ReportPeriod: {
             /**
@@ -7250,6 +7677,11 @@ export interface components {
         ReverseIn: {
             /** Reason */
             reason: string;
+        };
+        /** ReviewIn */
+        ReviewIn: {
+            /** Rating */
+            rating: number;
         };
         /** RoleCreateIn */
         RoleCreateIn: {
@@ -7996,6 +8428,58 @@ export interface components {
             /** Assignee Ids */
             assignee_ids?: string[] | null;
         };
+        /** TeamOut */
+        TeamOut: {
+            /**
+             * Week Start
+             * Format: date
+             */
+            week_start: string;
+            /**
+             * This Week
+             * Format: date
+             */
+            this_week: string;
+            /**
+             * Due At
+             * Format: date-time
+             */
+            due_at: string;
+            /** Due Text */
+            due_text: string;
+            /** Deadline Passed */
+            deadline_passed: boolean;
+            /** Rows */
+            rows: components["schemas"]["TeamRow"][];
+        };
+        /** TeamRow */
+        TeamRow: {
+            /**
+             * Employee Id
+             * Format: uuid
+             */
+            employee_id: string;
+            /** Employee Name */
+            employee_name: string;
+            /** State */
+            state: string;
+            /** Report Id */
+            report_id: string | null;
+            /** Submitted At */
+            submitted_at: string | null;
+            /** Need Help */
+            need_help: boolean;
+            /** Blocked */
+            blocked: number;
+            /** Week Rating */
+            week_rating: number | null;
+            /** Manager Rating */
+            manager_rating: number | null;
+            /** Comments */
+            comments: number;
+            /** Projects */
+            projects: string[];
+        };
         /** TimeEntryIn */
         TimeEntryIn: {
             /**
@@ -8043,6 +8527,18 @@ export interface components {
             created_at: string;
             /** Employee Name */
             employee_name?: string | null;
+        };
+        /** TimeShare */
+        TimeShare: {
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
+            /** Project Name */
+            project_name: string;
+            /** Share */
+            share: string;
         };
         /** TimelineMilestone */
         TimelineMilestone: {
@@ -8117,6 +8613,32 @@ export interface components {
             /** Version */
             version: number;
         };
+        /** TrendOut */
+        TrendOut: {
+            /**
+             * Employee Id
+             * Format: uuid
+             */
+            employee_id: string;
+            /** Employee Name */
+            employee_name: string;
+            /** Weeks */
+            weeks: components["schemas"]["TrendWeek"][];
+            /** On Time Rate */
+            on_time_rate: string | null;
+            /** Submitted Rate */
+            submitted_rate: string | null;
+            /** Completion Recent */
+            completion_recent: string | null;
+            /** Completion Before */
+            completion_before: string | null;
+            /** Week Rating Avg */
+            week_rating_avg: string | null;
+            /** Manager Rating Avg */
+            manager_rating_avg: string | null;
+            /** Time Shares */
+            time_shares: components["schemas"]["TimeShare"][];
+        };
         /** TrendRow */
         TrendRow: {
             /** Key */
@@ -8143,6 +8665,30 @@ export interface components {
             change: string | null;
             /** Change Pct */
             change_pct: string | null;
+        };
+        /** TrendWeek */
+        TrendWeek: {
+            /**
+             * Week Start
+             * Format: date
+             */
+            week_start: string;
+            /** State */
+            state: string;
+            /** Report Id */
+            report_id: string | null;
+            /** Week Rating */
+            week_rating: number | null;
+            /** Manager Rating */
+            manager_rating: number | null;
+            /** Completion */
+            completion: string | null;
+            /** Need Help */
+            need_help: boolean;
+            /** Blocked */
+            blocked: string[];
+            /** Shares */
+            shares: components["schemas"]["ProjectLineOut"][];
         };
         /** TrendsOut */
         TrendsOut: {
@@ -8341,6 +8887,33 @@ export interface components {
             customers: components["schemas"]["PatternOut"][];
             /** Projects */
             projects: components["schemas"]["PatternOut"][];
+        };
+        /** WeeklyCommentIn */
+        WeeklyCommentIn: {
+            /** Body */
+            body: string;
+        };
+        /** WeeklyCommentOut */
+        WeeklyCommentOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Author Id
+             * Format: uuid
+             */
+            author_id: string;
+            /** Author Name */
+            author_name: string;
+            /** Body */
+            body: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
         };
         /** WorkloadRow */
         WorkloadRow: {
@@ -14619,6 +15192,292 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ConnectionTestOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    my_week_api_v1_work_reports_mine_get: {
+        parameters: {
+            query?: {
+                week?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyWeekOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_my_report_api_v1_work_reports_mine__week_start__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                week_start: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReportIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    my_history_api_v1_work_reports_mine_history_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryRow"][];
+                };
+            };
+        };
+    };
+    set_daily_note_api_v1_work_reports_daily__day__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                day: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DailyNoteIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DailyNoteOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    team_week_api_v1_work_reports_team_get: {
+        parameters: {
+            query?: {
+                week?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    report_detail_api_v1_work_reports__report_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                report_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DetailOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    review_report_api_v1_work_reports__report_id__review_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                report_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReviewIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    comment_on_report_api_v1_work_reports__report_id__comments_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                report_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WeeklyCommentIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WeeklyCommentOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    employee_trend_api_v1_work_reports_people__employee_id__trend_get: {
+        parameters: {
+            query?: {
+                weeks?: number;
+            };
+            header?: never;
+            path: {
+                employee_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrendOut"];
                 };
             };
             /** @description Validation Error */

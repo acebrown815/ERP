@@ -116,7 +116,7 @@ export function PeriodChart({
 }
 
 /** One or more lines over periods. */
-export function TrendChart({ data, xKey = "label", lines, height = 240, unit, label }: { data: Row[]; xKey?: string; lines: Series[]; height?: number; unit?: string; label: string }) {
+export function TrendChart({ data, xKey = "label", lines, height = 240, unit, label, yDomain }: { data: Row[]; xKey?: string; lines: Series[]; height?: number; unit?: string; label: string; yDomain?: [number, number] }) {
   return (
     <figure className="flex flex-col gap-2" aria-label={label}>
       {lines.length > 1 && <Legend series={lines.map((l) => ({ ...l, line: true }))} />}
@@ -125,7 +125,7 @@ export function TrendChart({ data, xKey = "label", lines, height = 240, unit, la
           <LineChart data={data} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
             <CartesianGrid vertical={false} stroke="var(--chart-grid)" />
             <XAxis dataKey={xKey} {...axis} axisLine={{ stroke: "var(--chart-grid)" }} interval="preserveStartEnd" minTickGap={8} />
-            <YAxis {...axis} axisLine={false} width={44} tickFormatter={(v: number) => compact(v)} />
+            <YAxis {...axis} axisLine={false} width={44} tickFormatter={(v: number) => compact(v)} {...(yDomain ? { domain: yDomain, allowDecimals: false } : {})} />
             <ReferenceLine y={0} stroke="var(--chart-axis)" strokeOpacity={0.5} />
             <Tooltip content={(p) => <TooltipBox {...p} unit={unit} />} cursor={{ stroke: "var(--chart-axis)", strokeDasharray: "3 3" }} />
             {lines.map((l) => (

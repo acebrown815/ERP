@@ -1,7 +1,8 @@
 """Background worker. Run with `python -m app.worker`.
 
 - processes the transactional outbox continuously
-- every minute: calendar reminders and "due today" task notices
+- every minute: calendar reminders, "due today" task notices, and weekly reports (Friday's reminder, Monday's
+  missing reports to their managers)
 - nightly (after 02:00 company time): consistency checks, the Watchlist (new serious findings notify finance and
   administrators), then an automatic backup (Settings → Backups), removing
   automatic ones older than ERP_BACKUPS_KEEP_DAYS; administrators are notified in the app if either fails
@@ -33,9 +34,12 @@ NIGHTLY_HOUR = 2
 
 async def reminders_job() -> int:
     from app.modules.calendar import api as calendar
+    from app.modules.work_reports import api as work_reports
 
     async with SessionLocal() as session:
-        sent = await calendar.send_reminders(session, datetime.now(UTC))
+        now = datetime.now(UTC)
+        sent = await calendar.send_reminders(session, now)
+        sent += await work_reports.send_reminders(session, now)
         await session.commit()
     return sent
 
