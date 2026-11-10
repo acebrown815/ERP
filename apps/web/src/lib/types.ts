@@ -140,3 +140,11 @@ export type ContactOutCount = S["ContactOutCountOut"];
 export type ContactOutPage = S["ContactOutPageOut"];
 export type ContactOutPerson = S["ContactOutPersonOut"];
 export type ContactOutReveal = S["RevealOut"];
+
+// Mail
+export type Mailbox = S["MailboxOut"];
+export type MailAccount = S["MailAccountOut"];
+export type MailFolder = S["MailFolderOut"];
+export type MailRow = S["MailMessageRow"];
+export type MailMessage = S["MailMessageOut"];
+export type MailAddress = S["MailAddressOut"];

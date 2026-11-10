@@ -40,6 +40,7 @@ import {
   Radar,
   LineChart,
   ListChecks,
+  Mail,
   ListTree,
   MonitorSmartphone,
   NotebookPen,
@@ -135,6 +136,7 @@ export const NAV: NavSection[] = [
     flat: true,
     items: [
       { label: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
+      { label: "Mail", href: "/mail", icon: Mail, hideForHire: true },
       { label: "My Salary", href: "/me", icon: Wallet, anyOf: ["salary.read"], hideForAdmin: true },
       // Those whose role writes weekly reports (Project Manager by default), and reviewers.
       { label: "Weekly Report", href: "/weekly-report", icon: ClipboardList, hideForHire: true, anyOf: ["work_reports.submit", "work_reports.review"] },

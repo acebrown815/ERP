@@ -17,6 +17,7 @@ def import_all_models() -> None:
     import app.modules.compensation.models
     import app.modules.dev_search.models
     import app.modules.employees.models
+    import app.modules.mail.models
     import app.modules.parties.models
     import app.modules.payments.models
     import app.modules.platform_bids.models

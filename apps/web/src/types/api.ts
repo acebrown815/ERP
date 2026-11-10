@@ -4769,6 +4769,16 @@ export interface components {
              */
             dry_run: boolean;
         };
+        /** Body_send_message_api_v1_mail_send_post */
+        Body_send_message_api_v1_mail_send_post: {
+            /**
+             * Message
+             * @description MailComposeIn as JSON
+             */
+            message: string;
+            /** Files */
+            files?: string[] | null;
+        };
         /** Body_upload_api_v1_attachments_post */
         Body_upload_api_v1_attachments_post: {
             /** Entity Type */
@@ -8302,6 +8312,17 @@ export interface components {
         Page_JournalOut_: {
             /** Items */
             items: components["schemas"]["JournalOut"][];
+            /** Total */
+            total: number;
+            /** Page */
+            page: number;
+            /** Page Size */
+            page_size: number;
+        };
+        /** Page[MailMessageRow] */
+        Page_MailMessageRow_: {
+            /** Items */
+            items: components["schemas"]["MailMessageRow"][];
             /** Total */
             total: number;
             /** Page */

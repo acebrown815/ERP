@@ -19,10 +19,11 @@ dependencies = [
     "python-dateutil>=2.9",
     "openpyxl>=3.1",
     "reportlab>=4.2",
-    "nh3>=0.2.20",
+    "imap-tools>=1.16",
+    "nh3>=0.3.7",
     "anthropic>=2.8",
     "openai>=3.51",
-    "cryptography>=44",
+    "cryptography>=50",
     "httpx[socks]>=0.28",  # GitHub API calls (dev_search); socks: for socks5:// proxies (GitHub -> Proxies)
 ]
 
