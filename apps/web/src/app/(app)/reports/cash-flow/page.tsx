@@ -3,13 +3,12 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { AlertTriangle } from "lucide-react";
 import Link from "next/link";
-import { useState } from "react";
-
+import { DateRange, useReportRange } from "@/components/accounting/report-controls";
 import { num, PeriodChart, SERIES, Sparkline, StatTile, TrendChart } from "@/components/charts/charts";
 import { ExportMenu } from "@/components/erp/export-menu";
 import { PageHeader } from "@/components/erp/page-header";
 import { ErrorState, TableSkeleton } from "@/components/erp/states";
-import { DrillAmount, MonthsSelect, shortLabel } from "@/components/reports/shared";
+import { Basis, DrillAmount, shortLabel } from "@/components/reports/shared";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/misc";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { api } from "@/lib/api";
@@ -33,11 +32,12 @@ function currencySeries(c: CashFlow) {
 }
 
 export default function CashFlowPage() {
-  const [periods, setPeriods] = useState(12);
+  const { range, setRange, ready } = useReportRange("last_12");
   const q = useQuery({
-    queryKey: ["report-cash-flow", periods],
-    queryFn: () => api.get<CashFlow>("/reports/cash-flow", { periods }),
+    queryKey: ["report-cash-flow", range],
+    queryFn: () => api.get<CashFlow>("/reports/cash-flow", { ...range }),
     placeholderData: keepPreviousData,
+    enabled: ready,
   });
   const c = q.data;
   const base = c?.base_currency ?? "";
@@ -49,11 +49,11 @@ export default function CashFlowPage() {
     <>
       <PageHeader
         title="Cash flow & runway"
-        description="Where money came from and went each month: income, expenses, salary and the owners' money. Transfers between your own accounts are left out. Also what you hold at each month end, and how long it lasts."
+        description={<>Where money came from and went each month: income, expenses, salary and the owners&apos; money. Transfers between your own accounts are left out. Also what you hold at each month end, and how long it lasts.<Basis kind="periods" /></>}
         actions={
           <>
-            <MonthsSelect value={periods} onChange={setPeriods} />
-            <ExportMenu path="/reports/cash-flow" params={{ periods: String(periods) }} />
+            <DateRange {...range} onChange={setRange} wholePeriods />
+            <ExportMenu path="/reports/cash-flow" params={range} />
           </>
         }
       />

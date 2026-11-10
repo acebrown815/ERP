@@ -7,6 +7,20 @@ import { Select } from "@/components/ui/input";
 import { formatAmount } from "@/lib/money";
 import { cn } from "@/lib/utils";
 
+/**
+ * How a report counts time, said the same way on every report. "periods": whole salary periods (the company's
+ * month, Settings → Salary Cycle). "dates": exactly the dates chosen. With the same preset both cover the same days.
+ */
+export function Basis({ kind }: { kind: "periods" | "dates" | "all" }) {
+  const text =
+    kind === "periods"
+      ? "Months are salary periods (Settings → Salary Cycle); dates inside a period show all of it."
+      : kind === "dates"
+        ? "Uses exactly the dates you choose. The presets are salary periods, so they match the monthly reports."
+        : "All time, from the first entry to today.";
+  return <span className="mt-1 block text-xs">{text}</span>;
+}
+
 /** "Oct 2026 (transition)" → "Oct 2026*" for chart axes. */
 export const shortLabel = (label: string) => label.replace(" (transition)", "*");
 

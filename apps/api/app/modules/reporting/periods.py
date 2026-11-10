@@ -9,6 +9,7 @@ from decimal import Decimal
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.errors import ValidationFailed, field_error
 from app.modules.salary import api as salary
 from app.modules.settings import api as settings
 
@@ -40,6 +41,25 @@ async def recent_periods(session: AsyncSession, count: int | None) -> tuple[list
         for p in reversed(started)
     ]
     return cols, today
+
+
+async def report_periods(
+    session: AsyncSession, count: int | None, date_from: date | None, date_to: date | None
+) -> tuple[list[PeriodCol], date]:
+    """The columns of a report by salary period: the started periods these dates touch, in full, because a period
+    is the company's month. Without dates: the last `count` periods (None: all of them)."""
+    if date_from is None and date_to is None:
+        return await recent_periods(session, count)
+    every, today = await recent_periods(session, None)
+    picked = [
+        p
+        for p in every
+        if (date_from is None or p.end_date >= date_from) and (date_to is None or p.start_date <= date_to)
+    ]
+    if not picked:
+        message = "No salary period has started in these dates"
+        raise ValidationFailed(message, errors=[field_error("from", message, "no_periods")])
+    return picked, today
 
 
 def bucketer(periods: list[PeriodCol]) -> Callable[[date], int | None]:

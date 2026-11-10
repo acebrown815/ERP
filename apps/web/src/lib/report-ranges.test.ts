@@ -35,6 +35,16 @@ describe("rangePresets", () => {
     expect(range("last_6")).toEqual({ from: "2026-05-25", to: "2026-11-24" });
   });
 
+  it("offers a year of salary periods once there are twelve", () => {
+    // Nov 2026 back to Dec 2025, newest first.
+    const year = Array.from({ length: 12 }, (_, k) => {
+      const start = new Date(Date.UTC(2026, 10 - k, 1)).toISOString().slice(0, 10);
+      return period(start, `${start.slice(0, 8)}28`, { is_current: k === 0 });
+    });
+    expect(rangePresets(year, TODAY).find((p) => p.key === "last_12")?.range).toEqual({ from: "2025-12-01", to: "2026-11-28" });
+    expect(rangePresets(PERIODS, TODAY).some((p) => p.key === "last_12")).toBe(false);
+  });
+
   it("offers the whole year and everything to date", () => {
     expect(range("this_year")).toEqual({ from: "2026-01-01", to: "2026-12-31" });
     expect(range("all_time")).toEqual({ from: ALL_TIME_FROM, to: "2026-11-24" });

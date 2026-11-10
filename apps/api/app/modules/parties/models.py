@@ -24,7 +24,9 @@ class Party(UUIDPk, Authored, Base):
     __tablename__ = "parties"
     __table_args__ = (
         CheckConstraint(f"kind IN {PARTY_KINDS}", name="kind_valid"),
+        CheckConstraint("introduced_by_party_id IS NULL OR introduced_by_party_id <> id", name="not_self_introduced"),
         Index("ix_parties_kind_name", "kind", text("lower(name)")),
+        Index("ix_parties_introduced_by", "introduced_by_party_id"),
     )
 
     number: Mapped[str] = mapped_column(String(20), unique=True)
@@ -32,6 +34,8 @@ class Party(UUIDPk, Authored, Base):
     subtype_category_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("categories.id", ondelete="RESTRICT"))
     subtype_other_text: Mapped[str | None] = mapped_column(String(120))
     organization_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("organizations.id", ondelete="RESTRICT"))
+    # Who brought them to us: a customer (or other party) acting as a broker. Any depth; never a loop.
+    introduced_by_party_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("parties.id", ondelete="RESTRICT"))
     name: Mapped[str] = mapped_column(String(200))
     contact_name: Mapped[str | None] = mapped_column(String(200))
     email: Mapped[str | None] = mapped_column(String(254))

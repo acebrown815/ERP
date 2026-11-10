@@ -3,11 +3,11 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
-import { ALL_TIME_FROM, DateRange, usePeriodRanges, usePreviousRange, type Range } from "@/components/accounting/report-controls";
+import { ALL_TIME_FROM, DateRange, usePreviousRange, useReportRange } from "@/components/accounting/report-controls";
 import { ExportMenu } from "@/components/erp/export-menu";
 import { PageHeader } from "@/components/erp/page-header";
 import { EmptyState, ErrorState, TableSkeleton } from "@/components/erp/states";
-import { ChangeText } from "@/components/reports/shared";
+import { Basis, ChangeText } from "@/components/reports/shared";
 import { Checkbox } from "@/components/ui/input";
 import { Card, CardContent, Label } from "@/components/ui/misc";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
@@ -17,15 +17,13 @@ import type { CategoryReport } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 export default function CategoryReportPage() {
-  const periods = usePeriodRanges();
-  const [chosen, setRange] = useState<Range | null>(null);
-  const range = chosen ?? { from: periods.current.from, to: periods.current.to };
+  const { range, setRange, ready } = useReportRange("this_month");
   const [kind, setKind] = useState<"income" | "expense">("expense");
   const q = useQuery({
     queryKey: ["report-by-category", kind, range],
     queryFn: () => api.get<CategoryReport>("/reports/by-category", { kind, from: range.from, to: range.to }),
     placeholderData: keepPreviousData,
-    enabled: !!chosen || !periods.loading,
+    enabled: ready,
   });
   const r = q.data;
   const comparable = range.from !== ALL_TIME_FROM; // nothing comes before all time
@@ -34,7 +32,7 @@ export default function CategoryReportPage() {
   const pq = useQuery({
     queryKey: ["report-by-category", kind, { from: prev.from, to: prev.to }],
     queryFn: () => api.get<CategoryReport>("/reports/by-category", { kind, from: prev.from, to: prev.to }),
-    enabled: compare && comparable && (!!chosen || !periods.loading),
+    enabled: compare && comparable && ready,
   });
   const key = (x: { account_code: string; category_id?: string | null }) => `${x.account_code}:${x.category_id ?? ""}`;
   const before = new Map((pq.data?.rows ?? []).map((x) => [key(x), x.amount]));
@@ -46,7 +44,7 @@ export default function CategoryReportPage() {
     <>
       <PageHeader
         title="Income & expenses by category"
-        description="What the money came from or went to, per account and category, from the posted ledger."
+        description={<>What the money came from or went to, per account and category, from the posted ledger.<Basis kind="dates" /></>}
         actions={<ExportMenu path="/reports/by-category" params={{ kind, from: range.from, to: range.to }} />}
       />
       <Card className="mb-4">

@@ -188,3 +188,32 @@ async def test_employee_performance(books, client_as: ClientFactory) -> None:  #
     assert D(perf["totals"]["net_revenue"]) == sum(D(r["net_revenue"]) for r in perf["rows"])
     staff = await client_as("employee")
     assert (await staff.get(f"{API}/reports/cash-flow")).status_code == 403
+
+
+REPORTS_BY_PERIOD = ["monthly-summary", "cash-flow", "customers", "trends"]
+
+
+@pytest.mark.parametrize("report", REPORTS_BY_PERIOD)
+async def test_a_date_range_picks_the_salary_periods_it_touches(books, report: str) -> None:  # type: ignore[no-untyped-def]
+    finance = books["finance"]
+    # Dates inside October and November still give both whole months.
+    both = (await finance.get(f"{API}/reports/{report}", params={"from": "2026-10-10", "to": "2026-11-05"})).json()
+    labels = [p["label"] for p in both["periods"]] if "periods" in both else [r["label"] for r in both["rows"]]
+    assert labels == ["Oct 2026", "Nov 2026"]
+    # One month works too, even where a report compares the last two.
+    one = await finance.get(f"{API}/reports/{report}", params={"from": "2026-11-01", "to": "2026-11-30"})
+    assert one.status_code == 200, one.text
+
+
+@pytest.mark.parametrize("report", REPORTS_BY_PERIOD)
+async def test_dates_before_any_salary_period_are_explained(books, report: str) -> None:  # type: ignore[no-untyped-def]
+    res = await books["finance"].get(f"{API}/reports/{report}", params={"from": "2020-01-01", "to": "2020-12-31"})
+    assert res.status_code == 422
+    assert res.json()["detail"] == "No salary period has started in these dates"
+
+
+async def test_a_date_range_gives_the_same_figures_as_the_months(books) -> None:  # type: ignore[no-untyped-def]
+    finance = books["finance"]
+    by_count = (await finance.get(f"{API}/reports/cash-flow", params={"periods": 3})).json()
+    by_dates = (await finance.get(f"{API}/reports/cash-flow", params={"from": "2026-10-01", "to": "2026-11-30"})).json()
+    assert by_dates["rows"] == by_count["rows"]

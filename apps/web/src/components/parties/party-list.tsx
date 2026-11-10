@@ -9,6 +9,7 @@ import { useMemo, useState } from "react";
 import { DataTable } from "@/components/erp/data-table";
 import { PageHeader } from "@/components/erp/page-header";
 import { EmptyState } from "@/components/erp/states";
+import { CustomerTree } from "@/components/parties/customer-tree";
 import { KIND_LABEL, PartyDialog, type PartyKind } from "@/components/parties/party-dialog";
 import { Button } from "@/components/ui/button";
 import { Checkbox, Input } from "@/components/ui/input";
@@ -16,6 +17,7 @@ import { Badge, Card } from "@/components/ui/misc";
 import { api } from "@/lib/api";
 import { useCan } from "@/lib/session";
 import type { Page, Party } from "@/lib/types";
+import { cn } from "@/lib/utils";
 
 export function PartyList({ kind }: { kind: PartyKind }) {
   const can = useCan();
@@ -23,10 +25,14 @@ export function PartyList({ kind }: { kind: PartyKind }) {
   const [q, setQ] = useState("");
   const [showInactive, setShowInactive] = useState(false);
   const [creating, setCreating] = useState(false);
+  // Customers are shown under whoever introduced them, unless searching or asked for a plain list.
+  const [flat, setFlat] = useState(false);
+  const tree = kind === "customer" && !flat && !q.trim();
   const parties = useQuery({
     queryKey: ["parties", kind, page, q, showInactive],
     queryFn: () => api.get<Page<Party>>("/parties", { kind, page, page_size: 25, q, is_active: showInactive ? undefined : true }),
     placeholderData: keepPreviousData,
+    enabled: !tree,
   });
   const columns = useMemo<ColumnDef<Party, unknown>[]>(
     () => [
@@ -60,13 +66,25 @@ export function PartyList({ kind }: { kind: PartyKind }) {
             <Search className="pointer-events-none absolute left-2.5 top-2.5 size-4 text-muted-foreground" aria-hidden />
             <Input aria-label="Search" placeholder="Name, number or email" className="pl-8" value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} />
           </div>
-          <label className="flex items-center gap-2 text-sm text-muted-foreground">
-            <Checkbox checked={showInactive} onChange={(e) => setShowInactive(e.target.checked)} /> Show inactive
-          </label>
+          <div className="flex items-center gap-4">
+            {kind === "customer" && (
+              <div className="flex gap-1 rounded-md border p-0.5 text-sm" role="radiogroup" aria-label="Arrange">
+                {([["tree", "By introducer"], ["flat", "List"]] as const).map(([k, text]) => (
+                  <button key={k} type="button" role="radio" aria-checked={(k === "flat") === flat} onClick={() => setFlat(k === "flat")}
+                    className={cn("rounded px-3 py-1", (k === "flat") === flat ? "bg-accent font-medium text-accent-foreground" : "text-muted-foreground")}>
+                    {text}
+                  </button>
+                ))}
+              </div>
+            )}
+            <label className="flex items-center gap-2 text-sm text-muted-foreground">
+              <Checkbox checked={showInactive} onChange={(e) => setShowInactive(e.target.checked)} /> Show inactive
+            </label>
+          </div>
         </div>
-        <DataTable columns={columns} data={parties.data?.items} isLoading={parties.isLoading} error={parties.error}
+        {tree ? <CustomerTree showInactive={showInactive} /> : <DataTable columns={columns} data={parties.data?.items} isLoading={parties.isLoading} error={parties.error}
           getRowId={(p) => p.id} pagination={parties.data && { page, pageSize: 25, total: parties.data.total, onPageChange: setPage }}
-          empty={<EmptyState title={`No ${label.many.toLowerCase()} yet`} description="Add them here, or import a CSV under Settings → Data Import." />} />
+          empty={<EmptyState title={`No ${label.many.toLowerCase()} yet`} description="Add them here, or import a CSV under Settings → Data Import." />} />}
       </Card>
       {creating && <PartyDialog kind={kind} party={null} onClose={() => setCreating(false)} />}
     </>

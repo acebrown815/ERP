@@ -7,6 +7,7 @@ import { DateRange, useReportRange } from "@/components/accounting/report-contro
 import { ExportMenu } from "@/components/erp/export-menu";
 import { PageHeader } from "@/components/erp/page-header";
 import { EmptyState, ErrorState, TableSkeleton } from "@/components/erp/states";
+import { Basis } from "@/components/reports/shared";
 import { periodRange, SalaryStatus } from "@/components/salary/shared";
 import { Card } from "@/components/ui/misc";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
@@ -29,7 +30,7 @@ export default function EmployeeSalaryReportPage() {
     <>
       <PageHeader
         title="Employee salary report"
-        description={`Revenue, calculated salary and salary paid per employee and salary period (${base}). Balance is all periods to date.`}
+        description={<>Revenue, calculated salary and salary paid per employee and salary period ({base}). Balance is all periods to date.<Basis kind="periods" /></>}
         actions={
           <>
             <DateRange {...range} onChange={setRange} wholePeriods />

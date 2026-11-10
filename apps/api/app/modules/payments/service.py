@@ -707,6 +707,23 @@ async def party_daily_totals(
     return [(p, day, n, t or Decimal(0)) for p, day, n, t in rows.all()]
 
 
+async def project_daily_income(
+    session: AsyncSession, *, date_from: date, date_to: date
+) -> list[tuple[uuid.UUID, date, Decimal]]:
+    """(project, day, base total) for submitted receipts tagged with a project: a project's payment rhythm."""
+    rows = await session.execute(
+        select(PaymentEntry.project_id, PaymentEntry.posting_date, func.sum(PaymentEntry.base_amount))
+        .where(
+            PaymentEntry.status == "submitted",
+            PaymentEntry.direction == "receive",
+            PaymentEntry.project_id.is_not(None),
+            PaymentEntry.posting_date.between(date_from, date_to),
+        )
+        .group_by(PaymentEntry.project_id, PaymentEntry.posting_date)
+    )
+    return [(p, day, t or Decimal(0)) for p, day, t in rows.all() if p is not None]
+
+
 async def party_first_last(session: AsyncSession, *, direction: str) -> dict[uuid.UUID, tuple[date, date]]:
     """First and last submitted payment date per party, all time."""
     rows = await session.execute(

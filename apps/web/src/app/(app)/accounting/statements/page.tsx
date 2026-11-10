@@ -4,7 +4,8 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { CheckCircle2, XCircle } from "lucide-react";
 import { useState } from "react";
 
-import { CsvButton, DateRange, yearRange } from "@/components/accounting/report-controls";
+import { CsvButton, DateRange, useReportRange } from "@/components/accounting/report-controls";
+import { Basis } from "@/components/reports/shared";
 import { PageHeader } from "@/components/erp/page-header";
 import { ProjectPicker } from "@/components/erp/pickers";
 import { ErrorState, TableSkeleton } from "@/components/erp/states";
@@ -155,7 +156,7 @@ function TrialBalanceView({ range }: { range: { from: string; to: string } }) {
 export default function StatementsPage() {
   const base = useCompany().data?.base_currency ?? "USD";
   const [tab, setTab] = useState<Tab>("pl");
-  const [range, setRange] = useState(yearRange());
+  const { range, setRange } = useReportRange("this_year");
   const [asOf, setAsOf] = useState(new Date().toISOString().slice(0, 10));
   const [projectId, setProjectId] = useState<string | null>(null);
   const csv = tab === "pl" ? { path: "/reports/profit-and-loss", params: { ...range, project_id: projectId } }
@@ -164,7 +165,7 @@ export default function StatementsPage() {
 
   return (
     <>
-      <PageHeader title="Financial statements" description={`Computed from the posted ledger, in ${base}.`} actions={<CsvButton {...csv} />} />
+      <PageHeader title="Financial statements" description={<>Computed from the posted ledger, in {base}.<Basis kind="dates" /></>} actions={<CsvButton {...csv} />} />
       <div role="tablist" aria-label="Statement" className="mb-4 flex gap-1 rounded-lg border bg-card p-1 sm:w-fit">
         {TABS.map((t) => (
           <button key={t.key} role="tab" aria-selected={tab === t.key} onClick={() => setTab(t.key)}

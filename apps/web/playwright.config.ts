@@ -3,8 +3,9 @@ import path from "node:path";
 
 // Runs against a production build and its own database (`erp_e2e`, rebuilt on every run by tests/e2e_prepare.py).
 // Needs PostgreSQL running. The build replaces .next, so stop `tools/dev.py`'s web server first.
-const API_PORT = 8100;
-const WEB_PORT = 3100;
+// Override when another program already uses these ports.
+const API_PORT = Number(process.env.E2E_API_PORT ?? 8100);
+const WEB_PORT = Number(process.env.E2E_WEB_PORT ?? 3100);
 const apiUrl = `http://127.0.0.1:${API_PORT}`;
 const python =
   process.env.E2E_PYTHON ?? (process.platform === "win32" ? path.join(".venv", "Scripts", "python.exe") : "python");
@@ -25,7 +26,7 @@ export default defineConfig({
   projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"], viewport: { width: 1600, height: 1000 } } }],
   webServer: [
     {
-      command: `${python} -m tests.e2e_prepare && ${python} -m uvicorn app.main:app --host 127.0.0.1 --port ${API_PORT}`,
+      command: `${python} -m tests.e2e_prepare && ${python} -m tests.e2e_server ${API_PORT}`,
       cwd: path.join(__dirname, "..", "api"),
       url: `${apiUrl}/api/health/ready`,
       timeout: 180_000,

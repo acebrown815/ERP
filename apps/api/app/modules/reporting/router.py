@@ -21,7 +21,7 @@ from app.modules.employees import api as employees
 from app.modules.payments import api as payments
 from app.modules.projects import api as projects
 from app.modules.rbac.api import Scope
-from app.modules.reporting.periods import PeriodCol, bucketer, pct, recent_periods
+from app.modules.reporting.periods import PeriodCol, bucketer, pct, report_periods
 from app.modules.salary import api as salary
 from app.modules.settings import api as settings
 from app.modules.tasks import api as tasks
@@ -702,6 +702,8 @@ async def _company_months(session: AsyncSession, cols: list[PeriodCol], today: d
 @router.get("/reports/monthly-summary", response_model=MonthlySummaryOut)
 async def monthly_summary(
     periods: Annotated[int, Query(ge=0, le=36, description="0 = all time")] = 12,
+    date_from: Annotated[date | None, Query(alias="from")] = None,
+    date_to: Annotated[date | None, Query(alias="to")] = None,
     employee_ids: Annotated[str | None, Query(description="Comma-separated employee ids")] = None,
     unassigned: bool = False,
     format: Format = "json",
@@ -715,7 +717,7 @@ async def monthly_summary(
     # (an employee sees themselves, a project scope their teams).
     if not user.can("reports.financial") and (not ids or unassigned):
         raise Forbidden("Only your own months (or your teams') are available to you")
-    cols, today = await recent_periods(session, periods or None)
+    cols, today = await report_periods(session, periods or None, date_from, date_to)
     names: list[str] = []
     if ids or unassigned:
         if ids:

@@ -24,7 +24,10 @@ EDITABLE = (
     "subtype_category_id",
     "subtype_other_text",
     "organization_id",
+    "introduced_by_party_id",
 )
+INTRODUCER_KINDS = ("customer", "other")
+MAX_INTRODUCTION_DEPTH = 50
 
 
 def _snapshot(p: Party) -> dict[str, Any]:
@@ -51,7 +54,12 @@ async def names(session: AsyncSession, ids: list[uuid.UUID]) -> dict[uuid.UUID, 
 
 
 def list_stmt(
-    *, kind: str | None, q: str | None, is_active: bool | None, only_ids: set[uuid.UUID] | None = None
+    *,
+    kind: str | None,
+    q: str | None,
+    is_active: bool | None,
+    only_ids: set[uuid.UUID] | None = None,
+    introduced_by: uuid.UUID | None = None,
 ) -> Select[Party]:
     stmt = select(Party).order_by(func.lower(Party.name))
     stmt = stmt.where(Party.kind == kind) if kind else stmt.where(Party.kind != "employee")
@@ -62,10 +70,12 @@ def list_stmt(
         stmt = stmt.where(Party.is_active.is_(is_active))
     if only_ids is not None:
         stmt = stmt.where(Party.id.in_(only_ids))
+    if introduced_by is not None:
+        stmt = stmt.where(Party.introduced_by_party_id == introduced_by)
     return stmt
 
 
-async def _validate(session: AsyncSession, kind: str, data: dict[str, Any]) -> None:
+async def _validate(session: AsyncSession, kind: str, data: dict[str, Any], party_id: uuid.UUID | None = None) -> None:
     if data.get("default_currency"):
         data["default_currency"] = data["default_currency"].upper()
         cur = await settings.get_currency(session, data["default_currency"])
@@ -86,6 +96,27 @@ async def _validate(session: AsyncSession, kind: str, data: dict[str, Any]) -> N
         data["subtype_other_text"] = None
     if data.get("organization_id") and await session.get(Organization, data["organization_id"]) is None:
         raise ValidationFailed("Unknown organization", errors=[field_error("organization_id", "Not found")])
+    if data.get("introduced_by_party_id"):
+        await _check_introducer(session, data["introduced_by_party_id"], party_id)
+
+
+async def _check_introducer(session: AsyncSession, introducer_id: uuid.UUID, party_id: uuid.UUID | None) -> None:
+    """A customer or other party that exists, and not this party or anyone it introduced (that would be a loop)."""
+
+    def fail(message: str) -> ValidationFailed:
+        return ValidationFailed(message, errors=[field_error("introduced_by_party_id", message)])
+
+    introducer = await session.get(Party, introducer_id)
+    if introducer is None or introducer.kind not in INTRODUCER_KINDS:
+        raise fail("Choose a customer or other party")
+    current: Party | None = introducer
+    for _ in range(MAX_INTRODUCTION_DEPTH):
+        if current is None:
+            return
+        if party_id is not None and current.id == party_id:
+            raise fail("They can't be introduced by themselves or by someone they introduced")
+        current = await session.get(Party, current.introduced_by_party_id) if current.introduced_by_party_id else None
+    raise fail("This chain of introductions is too long")
 
 
 async def create(session: AsyncSession, *, actor_id: uuid.UUID | None, kind: str, data: dict[str, Any]) -> Party:
@@ -124,7 +155,7 @@ async def update(
         raise PreconditionFailed()
     before = _snapshot(party)
     merged = {**{k: getattr(party, k) for k in EDITABLE}, **changes}
-    await _validate(session, party.kind, merged)
+    await _validate(session, party.kind, merged, party.id)
     for k in EDITABLE:
         setattr(party, k, merged[k])
     if "is_active" in changes:

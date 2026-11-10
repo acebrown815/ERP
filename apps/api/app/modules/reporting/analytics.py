@@ -21,7 +21,7 @@ from app.modules.categories import api as categories
 from app.modules.payments import api as payments
 from app.modules.projects import api as projects
 from app.modules.rbac.api import Scope
-from app.modules.reporting.periods import ZERO, PeriodCol, bucketer, completed, pct, recent_periods
+from app.modules.reporting.periods import ZERO, PeriodCol, bucketer, completed, pct, recent_periods, report_periods
 from app.modules.settings import api as settings
 
 router = APIRouter(tags=["reports"])
@@ -29,6 +29,9 @@ router = APIRouter(tags=["reports"])
 Report = Depends(require("reports.financial"))
 Financials = Depends(require("projects.read_financials", Scope.ALL))
 Periods = Annotated[int, Query(ge=2, le=36)]
+# Or a time range: every salary period it touches, in full (reporting/periods.py).
+FromDate = Annotated[date | None, Query(alias="from")]
+ToDate = Annotated[date | None, Query(alias="to")]
 
 LAPSING_DAYS = 60
 LAPSED_DAYS = 90
@@ -95,13 +98,15 @@ class CashFlowOut(BaseModel):
 @router.get("/reports/cash-flow", response_model=CashFlowOut)
 async def cash_flow(
     periods: Periods = 12,
+    date_from: FromDate = None,
+    date_to: ToDate = None,
     format: Format = "json",
     _user: CurrentUser = Report,
     session: AsyncSession = Depends(get_session),
 ) -> Any:
     """Money in and out per period by source (income, expenses, salary, owner), cash held at each period end
     (in total and per currency), fees, and runway."""
-    cols, today = await recent_periods(session, periods)
+    cols, today = await report_periods(session, periods, date_from, date_to)
     first, last = cols[0].start_date, cols[-1].end_date
     at = bucketer(cols)
     n = len(cols)
@@ -295,12 +300,14 @@ def _customer_status(first: date | None, last: date | None, today: date, current
 @router.get("/reports/customers", response_model=CustomersOut)
 async def customer_analysis(
     periods: Periods = 12,
+    date_from: FromDate = None,
+    date_to: ToDate = None,
     format: Format = "json",
     _user: CurrentUser = Report,
     session: AsyncSession = Depends(get_session),
 ) -> Any:
     """Received payments per customer per period, concentration, new and lapsing customers."""
-    cols, today = await recent_periods(session, periods)
+    cols, today = await report_periods(session, periods, date_from, date_to)
     at = bucketer(cols)
     n = len(cols)
     first, last = cols[0].start_date, cols[-1].end_date
@@ -422,12 +429,14 @@ def _change(values: list[Decimal], compare: list[int]) -> tuple[Decimal | None, 
 async def trends(
     kind: Literal["income", "expense"] = "expense",
     periods: Periods = 6,
+    date_from: FromDate = None,
+    date_to: ToDate = None,
     format: Format = "json",
     _user: CurrentUser = Report,
     session: AsyncSession = Depends(get_session),
 ) -> Any:
     """Income or expenses per account / category and per party, per period, with the latest change."""
-    cols, _today = await recent_periods(session, periods)
+    cols, _today = await report_periods(session, periods, date_from, date_to)
     at = bucketer(cols)
     n = len(cols)
     first, last = cols[0].start_date, cols[-1].end_date

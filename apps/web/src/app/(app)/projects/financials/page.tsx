@@ -8,6 +8,7 @@ import { num, PeriodChart, SERIES } from "@/components/charts/charts";
 import { PageHeader } from "@/components/erp/page-header";
 import { ErrorState, TableSkeleton } from "@/components/erp/states";
 import { ExportMenu } from "@/components/erp/export-menu";
+import { Basis } from "@/components/reports/shared";
 import { PROJECT_STATUS, ProjectStatusBadge } from "@/components/projects/project-dialog";
 import { ProgressBar } from "@/components/projects/shared";
 import { Select } from "@/components/ui/input";
@@ -25,12 +26,14 @@ export default function ProjectFinancialsPage() {
     queryFn: () => api.get<ProjectFinancials[]>("/reports/project-profitability", { status: status || undefined }),
   });
   const rows = q.data ?? [];
+  // Hours columns only once someone logs time on tasks.
+  const hasHours = rows.some((r) => sign(r.logged_hours));
   const total = (k: "revenue" | "direct_expenses" | "salary_paid" | "profit_cash" | "salary_owed" | "profit_incl_owed") => sum(rows.map((r) => r[k]));
   return (
     <>
       <PageHeader
         title="Project financials"
-        description="Profit per project from the ledger: revenue received minus direct expenses and salary paid. Salary earned but not yet paid is shown separately."
+        description={<>Profit per project from the ledger: revenue received minus direct expenses and salary paid. Salary earned but not yet paid is shown separately.<Basis kind="all" /></>}
         actions={
           <>
             <Select aria-label="Status" className="w-40" value={status} onChange={(e) => setStatus(e.target.value)}>
@@ -73,8 +76,8 @@ export default function ProjectFinancialsPage() {
                 <TH className="text-right">Salary owed</TH>
                 <TH className="text-right">Profit after owed</TH>
                 <TH className="text-right">Budget left</TH>
-                <TH className="text-right" title="Hours logged on tasks, and share of the estimate">Hours</TH>
-                <TH className="text-right">Revenue / hour</TH>
+                {hasHours && <TH className="text-right" title="Hours logged on tasks, and share of the estimate">Hours</TH>}
+                {hasHours && <TH className="text-right">Revenue / hour</TH>}
                 <TH>Progress</TH>
               </TR>
             </THead>
@@ -99,11 +102,13 @@ export default function ProjectFinancialsPage() {
                   <TD className={cn("tabular text-right", r.budget_remaining != null && sign(r.budget_remaining) < 0 && "text-destructive")}>
                     {r.budget_remaining != null ? formatAmount(r.budget_remaining) : "—"}
                   </TD>
-                  <TD className="tabular whitespace-nowrap text-right">
-                    {sign(r.logged_hours) ? formatAmount(r.logged_hours, 1) : "—"}
-                    {r.hours_used_pct && <span className={cn("block text-xs", Number(r.hours_used_pct) > 100 ? "text-destructive" : "text-muted-foreground")}>{r.hours_used_pct}% of estimate</span>}
-                  </TD>
-                  <TD className="tabular text-right">{r.revenue_per_hour ? formatAmount(r.revenue_per_hour) : "—"}</TD>
+                  {hasHours && (
+                    <TD className="tabular whitespace-nowrap text-right">
+                      {sign(r.logged_hours) ? formatAmount(r.logged_hours, 1) : "—"}
+                      {r.hours_used_pct && <span className={cn("block text-xs", Number(r.hours_used_pct) > 100 ? "text-destructive" : "text-muted-foreground")}>{r.hours_used_pct}% of estimate</span>}
+                    </TD>
+                  )}
+                  {hasHours && <TD className="tabular text-right">{r.revenue_per_hour ? formatAmount(r.revenue_per_hour) : "—"}</TD>}
                   <TD className="w-36"><ProgressBar value={r.completion_pct} /></TD>
                 </TR>
               ))}
@@ -117,8 +122,8 @@ export default function ProjectFinancialsPage() {
                   <TD className="tabular text-right">{formatAmount(total("salary_owed"))}</TD>
                   <TD className="tabular text-right">{formatAmount(total("profit_incl_owed"))}</TD>
                   <TD />
-                  <TD />
-                  <TD />
+                  {hasHours && <TD />}
+                  {hasHours && <TD />}
                   <TD />
                 </TR>
               )}
