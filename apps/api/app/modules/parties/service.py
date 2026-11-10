@@ -49,6 +49,12 @@ async def choices(session: AsyncSession, *, kinds: tuple[str, ...], q: str | Non
     return list((await session.execute(stmt.limit(limit))).scalars())
 
 
+async def introductions(session: AsyncSession) -> list[Party]:
+    """Every customer and other party, with who introduced them: the brokers report builds its networks from it."""
+    stmt = select(Party).where(Party.kind.in_(("customer", "other"))).order_by(func.lower(Party.name))
+    return list((await session.execute(stmt)).scalars())
+
+
 async def names(session: AsyncSession, ids: list[uuid.UUID]) -> dict[uuid.UUID, str]:
     return dict((await session.execute(select(Party.id, Party.name).where(Party.id.in_(ids)))).all())
 

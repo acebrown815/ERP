@@ -19,6 +19,7 @@ def import_all_models() -> None:
     import app.modules.payments.models
     import app.modules.projects.models
     import app.modules.rbac.models
+    import app.modules.reporting.models
     import app.modules.salary.models
     import app.modules.settings.models
     import app.modules.tasks.models  # noqa: F401

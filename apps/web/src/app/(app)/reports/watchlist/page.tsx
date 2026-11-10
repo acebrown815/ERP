@@ -1,19 +1,24 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Briefcase, Building2, Siren, UserRound } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
+import { toast } from "sonner";
 
 import { StatTile } from "@/components/charts/charts";
+import { FormField } from "@/components/erp/form-field";
+import { FindingHistory, STATE_LABEL } from "@/components/reports/finding-history";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { PageHeader } from "@/components/erp/page-header";
 import { EmptyState, ErrorState, TableSkeleton } from "@/components/erp/states";
-import { Checkbox } from "@/components/ui/input";
+import { Checkbox, Select, Textarea } from "@/components/ui/input";
 import { Badge, Card, CardContent, Label } from "@/components/ui/misc";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
-import { api } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
 import { formatAmount } from "@/lib/money";
-import type { Watchlist, WatchFlag } from "@/lib/types";
+import type { Watchlist, WatchFlag, WatchHistory } from "@/lib/types";
 
 type Pattern = Watchlist["customers"][number];
 import { cn, formatDate } from "@/lib/utils";
@@ -37,12 +42,29 @@ export default function WatchlistPage() {
   const q = useQuery({ queryKey: ["report-watchlist"], queryFn: () => api.get<Watchlist>("/reports/watchlist") });
   const [kind, setKind] = useState<Kind | null>(null);
   const [seriousOnly, setSeriousOnly] = useState(false);
-  const [tab, setTab] = useState<"findings" | "customers" | "projects">("findings");
+  const [tab, setTab] = useState<"findings" | "customers" | "projects" | "history">("findings");
+  // Findings someone has seen or snoozed are set aside, so the list shows what still needs attention.
+  const [state, setState] = useState<"open" | "seen" | "snoozed" | "all">("open");
+  const [acting, setActing] = useState<{ flag: WatchFlag; action: "seen" | "snooze" } | null>(null);
+  const qc = useQueryClient();
+  const reopen = useMutation({
+    mutationFn: (id: string) => api.post(`/reports/watchlist/findings/${id}`, { action: "reopen" }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["report-watchlist"] }),
+    onError: (err) => toast.error(err instanceof ApiError ? err.message : "Could not update"),
+  });
+  const history = useQuery({
+    queryKey: ["report-watchlist", "history"],
+    queryFn: () => api.get<WatchHistory[]>("/reports/watchlist/history"),
+    enabled: tab === "history",
+  });
   const w = q.data;
   const base = w?.base_currency ?? "";
-  const flags = (w?.flags ?? []).filter((f) => (!kind || f.kind === kind) && (!seriousOnly || f.severity === "high"));
-  const count = (k: Kind) => w?.flags.filter((f) => f.kind === k).length ?? 0;
-  const serious = (k: Kind) => w?.flags.filter((f) => f.kind === k && f.severity === "high").length ?? 0;
+  const inState = (f: WatchFlag) => state === "all" || f.state === state;
+  const flags = (w?.flags ?? []).filter((f) => inState(f) && (!kind || f.kind === kind) && (!seriousOnly || f.severity === "high"));
+  const open = (w?.flags ?? []).filter((f) => f.state === "open");
+  const count = (k: Kind) => open.filter((f) => f.kind === k).length;
+  const serious = (k: Kind) => open.filter((f) => f.kind === k && f.severity === "high").length;
+  const stateCount = (st: string) => (w?.flags ?? []).filter((f) => st === "all" || f.state === st).length;
 
   return (
     <>
@@ -65,7 +87,7 @@ export default function WatchlistPage() {
       {q.isError ? <ErrorState error={q.error} onRetry={() => q.refetch()} /> : !w ? <TableSkeleton /> : (
         <>
           <div role="tablist" aria-label="Show" className="mb-4 flex w-fit gap-1 rounded-lg border bg-card p-1">
-            {([["findings", `Findings (${w.flags.length})`], ["customers", `Customers (${w.customers.length})`], ["projects", `Projects (${w.projects.length})`]] as const).map(([k, text]) => (
+            {([["findings", `Findings (${open.length})`], ["customers", `Customers (${w.customers.length})`], ["projects", `Projects (${w.projects.length})`], ["history", "History"]] as const).map(([k, text]) => (
               <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)}
                 className={cn("rounded-md px-3 py-1.5 text-sm", tab === k ? "bg-accent font-medium text-accent-foreground" : "text-muted-foreground hover:text-foreground")}>
                 {text}
@@ -78,6 +100,16 @@ export default function WatchlistPage() {
           )}
           {tab === "projects" && (
             <PatternTable rows={w.projects} base={base} who="Project" note="Every active project with payments, most worrying first." />
+          )}
+          {tab === "history" && (
+            <Card className="overflow-x-auto">
+              <p className="border-b px-4 py-3 text-sm text-muted-foreground">
+                Everything the Watchlist has found, newest first, including what has gone away. Something that goes away and comes back shows twice.
+              </p>
+              {history.isError ? <ErrorState error={history.error} /> : !history.data ? <TableSkeleton /> : history.data.length === 0 ? (
+                <EmptyState title="Nothing found yet" />
+              ) : <FindingHistory rows={history.data} />}
+            </Card>
           )}
           {tab === "findings" && (
           <>
@@ -101,9 +133,17 @@ export default function WatchlistPage() {
           </div>
 
           <div className="mb-4 flex flex-wrap items-center gap-4 text-sm">
+            <div className="flex gap-1 rounded-md border p-0.5" role="radiogroup" aria-label="Which findings">
+              {(["open", "seen", "snoozed", "all"] as const).map((st) => (
+                <button key={st} type="button" role="radio" aria-checked={state === st} onClick={() => setState(st)}
+                  className={cn("rounded px-3 py-1", state === st ? "bg-accent font-medium text-accent-foreground" : "text-muted-foreground")}>
+                  {st === "all" ? "All" : STATE_LABEL[st]} ({stateCount(st)})
+                </button>
+              ))}
+            </div>
             <span className="text-muted-foreground">
               {kind ? `Showing ${KINDS.find((k) => k.key === kind)!.label.toLowerCase()}. ` : ""}
-              {flags.length} of {w.flags.length}
+              {flags.length} shown
             </span>
             {kind && <button type="button" className="text-primary hover:underline" onClick={() => setKind(null)}>Show all</button>}
             <div className="flex items-center gap-2">
@@ -113,7 +153,8 @@ export default function WatchlistPage() {
           </div>
 
           {flags.length === 0 ? (
-            <EmptyState title="Nothing unusual" description={w.flags.length ? "Nothing matches these filters." : "Everyone and everything is within their usual range."} />
+            <EmptyState title={state === "open" && w.flags.length ? "Nothing needs attention" : "Nothing unusual"}
+              description={w.flags.length ? "Nothing matches these filters. Seen and snoozed findings are under their own buttons above." : "Everyone and everything is within their usual range."} />
           ) : (
             <ul className="flex flex-col gap-3">
               {flags.map((f, i) => {
@@ -132,6 +173,32 @@ export default function WatchlistPage() {
                             <Badge variant={s.variant}>{s.label}</Badge>
                           </div>
                           <p className="mt-1 text-sm text-muted-foreground">{f.detail}</p>
+                          <p className="mt-1 text-xs text-muted-foreground">
+                            {f.first_seen && <>Flagged since {formatDate(f.first_seen)}</>}
+                            {f.earlier > 0 && <> · also flagged {f.earlier === 1 ? "once" : `${f.earlier} times`} before</>}
+                            {f.state !== "open" && (
+                              <>
+                                {" · "}
+                                <span className="font-medium text-foreground">
+                                  {f.state === "snoozed" && f.snoozed_until ? `Snoozed until ${formatDate(f.snoozed_until)}` : "Seen"}
+                                </span>
+                                {f.acted_by && <> by {f.acted_by}</>}
+                              </>
+                            )}
+                          </p>
+                          {f.note && <p className="mt-1 rounded bg-muted/60 px-2 py-1 text-sm">{f.note}</p>}
+                          {f.finding_id && (
+                            <div className="mt-2 flex flex-wrap gap-2">
+                              {f.state === "open" ? (
+                                <>
+                                  <Button size="sm" variant="outline" onClick={() => setActing({ flag: f, action: "seen" })}>Mark seen</Button>
+                                  <Button size="sm" variant="ghost" onClick={() => setActing({ flag: f, action: "snooze" })}>Snooze</Button>
+                                </>
+                              ) : (
+                                <Button size="sm" variant="ghost" loading={reopen.isPending} onClick={() => reopen.mutate(f.finding_id!)}>Needs attention again</Button>
+                              )}
+                            </div>
+                          )}
                         </div>
                         {(f.usual != null || f.now != null) && (
                           <dl className="grid shrink-0 grid-cols-2 gap-x-4 text-right text-sm sm:w-56">
@@ -154,7 +221,52 @@ export default function WatchlistPage() {
           )}
         </>
       )}
+      {acting && <ActDialog flag={acting.flag} action={acting.action} onClose={() => setActing(null)} />}
     </>
+  );
+}
+
+/** Set a finding aside: seen (with what you found out) or snoozed for a while. It comes back if it gets worse. */
+function ActDialog({ flag, action, onClose }: { flag: WatchFlag; action: "seen" | "snooze"; onClose: () => void }) {
+  const qc = useQueryClient();
+  const [note, setNote] = useState(flag.note ?? "");
+  const [days, setDays] = useState(30);
+  const save = useMutation({
+    mutationFn: () => api.post(`/reports/watchlist/findings/${flag.finding_id}`, { action, note, days: action === "snooze" ? days : undefined }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["report-watchlist"] });
+      toast.success(action === "snooze" ? `Snoozed for ${days} days` : "Marked as seen");
+      onClose();
+    },
+    onError: (err) => toast.error(err instanceof ApiError ? err.message : "Could not save"),
+  });
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{action === "snooze" ? "Snooze" : "Mark as seen"}: {flag.subject}</DialogTitle>
+          <DialogDescription>
+            {flag.title}. {action === "snooze" ? "It leaves the list until then, and comes back sooner if it gets worse." : "It leaves the list of things needing attention, and comes back if it gets worse."}
+          </DialogDescription>
+        </DialogHeader>
+        <div className="flex flex-col gap-4">
+          {action === "snooze" && (
+            <FormField id="snooze_days" label="For">
+              <Select id="snooze_days" value={days} onChange={(e) => setDays(Number(e.target.value))}>
+                {[7, 14, 30, 60, 90].map((d) => <option key={d} value={d}>{d} days</option>)}
+              </Select>
+            </FormField>
+          )}
+          <FormField id="finding_note" label="Note" hint="What you found out; shown with the finding and in its history.">
+            <Textarea id="finding_note" value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Customer confirmed they now pay weekly" />
+          </FormField>
+        </div>
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose}>Cancel</Button>
+          <Button loading={save.isPending} onClick={() => save.mutate()}>{action === "snooze" ? "Snooze" : "Mark seen"}</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 

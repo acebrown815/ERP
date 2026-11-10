@@ -33,4 +33,12 @@ test("a customer introduced by a broker shows under them", async ({ page }) => {
   await page.getByRole("link", { name: /Client Mich/ }).click();
   await expect(page.getByText("Introduced by")).toBeVisible();
   await expect(page.getByRole("link", { name: "Broker Anna" })).toBeVisible();
+
+  // The brokers report lists Anna with the customer she brought.
+  await page.getByRole("button", { name: "Reports" }).click();
+  await page.getByRole("link", { name: "Brokers" }).click();
+  const broker = page.getByRole("row").filter({ hasText: "Broker Anna" });
+  await expect(broker).toContainText("0 of 1"); // introduced one, who hasn't paid yet
+  await page.getByRole("button", { name: "Show the customers Broker Anna introduced" }).click();
+  await expect(page.getByRole("row").filter({ hasText: "Client Mich" })).toContainText("Never paid");
 });

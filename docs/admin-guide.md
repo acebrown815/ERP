@@ -43,6 +43,10 @@ How to set up and run the ERP day to day. For servers, backups and monitoring se
      - *Projects*: active with no income for 3 months; the same rhythm and amount checks as customers, on the project's own payments; losing money; over budget; past the deadline.
      - *Incidents* (last 30 days): a payment from or to someone at three times their usual one, and a cost category at twice its usual level.
 
+     The Watchlist remembers what it finds: each finding says since when it has been there and whether it happened before. *Mark seen* (with a note on what you found out) or *Snooze* it for 7 to 90 days, and it leaves *Needs attention*; it comes back if it gets worse, or when the snooze ends. *History* lists everything it has found, including what has gone away. Every night new serious findings are sent to everyone who sees reports (the bell icon), once each.
+   - **Brokers**: customers who introduced others (*Introduced by* on a customer): how many they brought (directly and at any depth), how many still pay, what their network paid month by month and in the last 90 days, and its share of all income. Expand a broker to see each customer they brought.
+   - **Employee analysis** (an employee's profile → *Analysis*, or a Watchlist finding about them): their months (revenue, expenses, salary earned, contribution), what their revenue depends on (each project and its customer, the last 90 days against the 90 before, and how that customer is paying), and their Watchlist history.
+
    The other reports:
    - **Monthly Summary**: income, costs, profit and margin per month with a chart, change against the previous month, year to date, and cash in, out and held.
    - **Cash Flow & Runway**: income received, expenses and salary paid, and owner capital and drawings per month (transfers between your own accounts left out), cash held at each month end (in total and per currency), fees by account, and how many months the cash lasts at the recent pace. Needs opening balances to be right.

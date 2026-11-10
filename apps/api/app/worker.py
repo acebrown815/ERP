@@ -2,7 +2,8 @@
 
 - processes the transactional outbox continuously
 - every minute: calendar reminders and "due today" task notices
-- nightly (after 02:00 company time): consistency checks, then an automatic backup (Settings → Backups), removing
+- nightly (after 02:00 company time): consistency checks, the Watchlist (new serious findings notify finance and
+  administrators), then an automatic backup (Settings → Backups), removing
   automatic ones older than ERP_BACKUPS_KEEP_DAYS; administrators are notified in the app if either fails
 """
 
@@ -75,6 +76,17 @@ async def nightly_checks_job() -> bool:
     return not failed
 
 
+async def nightly_watchlist_job() -> int:
+    """Record today's Watchlist findings and tell finance and administrators about new serious ones."""
+    from app.modules.reporting import api as reporting
+
+    async with SessionLocal() as session:
+        new = await reporting.nightly_watchlist(session)
+        await session.commit()
+    log.info("watchlist.checked", new_serious=new)
+    return new
+
+
 async def nightly_backup_job() -> None:
     try:
         await backups.nightly()
@@ -143,6 +155,10 @@ async def run() -> None:
                         await nightly_checks_job()
                     except Exception:
                         log.exception("worker.checks_failed")
+                    try:
+                        await nightly_watchlist_job()
+                    except Exception:
+                        log.exception("worker.watchlist_failed")
                     await nightly_backup_job()
             except Exception:
                 log.exception("worker.nightly_failed")
