@@ -465,3 +465,19 @@ body:has(.site[data-theme="dark"]){background:#080b15}
 .site[data-theme="light"] .about-section{background:#f5f7fe}
 .site .nav-cta{white-space:nowrap}
 .site[data-theme="light"] .contact-form label{color:#3d4b66}
+/* "Trusted by": customer logos flowing across (components/site/logo-marquee.tsx) */
+.site .logos-section{padding:34px 0 30px;overflow:hidden}
+.site .logos-title{text-align:center;font-size:10px;font-weight:700;letter-spacing:2.3px;text-transform:uppercase;color:var(--muted);margin:0 0 22px}
+.site .logos-viewport{overflow:hidden;-webkit-mask-image:linear-gradient(90deg,transparent,#000 8%,#000 92%,transparent);mask-image:linear-gradient(90deg,transparent,#000 8%,#000 92%,transparent)}
+.site .logos-track{display:flex;align-items:center;gap:64px;width:max-content;list-style:none;margin:0;padding:0;animation:site-marquee 40s linear infinite}
+.site .logos-viewport:hover .logos-track{animation-play-state:paused}
+.site .logo-item{display:grid;place-items:center;height:80px;flex-shrink:0}
+.site .logo-word{font:700 19px var(--display);letter-spacing:-.5px;color:var(--muted);white-space:nowrap;opacity:.85}
+@media(prefers-reduced-motion:reduce){.site .logos-track{animation:none;flex-wrap:wrap;justify-content:center;width:auto;row-gap:18px}.site .logo-item[aria-hidden="true"]{display:none}.site .logos-viewport{-webkit-mask-image:none;mask-image:none}}
+/* Logos in their own colours. In dark mode each sits on a small white card so dark lettering stays visible. */
+.site .logo-item img{height:56px;width:auto;max-width:210px;object-fit:contain}
+.site[data-theme="dark"] .logo-item:has(img){background:#fff;border-radius:12px;padding:10px 18px;height:80px}
+.site .logos-preview{padding:22px 0 18px}
+/* Every second row runs the other way. */
+.site .logos-reverse .logos-track{animation-direction:reverse}
+@media(max-width:760px){.site .logo-item{height:64px}.site .logo-item img{height:44px;max-width:160px}.site .logos-track{gap:40px}}

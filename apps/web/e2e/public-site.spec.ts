@@ -10,6 +10,9 @@ test("visitors see the company page without signing in; the ERP still needs sign
   await expect(page.getByRole("link", { name: "Chonryong home" })).toBeVisible(); // our logo and name, not the template's
   await expect(page.getByText(/novaforge|example.com/i)).toHaveCount(0);
   await expect(page.locator("article.service-card")).toHaveCount(6);
+  // Logos from the local preview folder never reach a real build (lib/customers-preview.ts).
+  await expect(page.getByText("Local preview only")).toHaveCount(0);
+  await expect(page.locator('img[src*="customers-preview"]')).toHaveCount(0);
   await page.waitForLoadState("networkidle");
   await page.screenshot({ path: "test-results/site-desktop.png", fullPage: true });
 

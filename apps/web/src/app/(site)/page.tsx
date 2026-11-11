@@ -1,8 +1,11 @@
 import type { Metadata } from "next";
-import { Fragment, type ReactNode } from "react";
+import type { ReactNode } from "react";
 
 import { ContactForm } from "@/components/site/contact-form";
+import { LogoMarquee } from "@/components/site/logo-marquee";
 import { COMPANY } from "@/lib/company";
+import { CUSTOMERS, CUSTOMERS_TITLE } from "@/lib/customers";
+import { previewRows } from "@/lib/customers-preview";
 import { LOGO } from "@/lib/site";
 
 export const metadata: Metadata = {
@@ -182,8 +185,6 @@ const FAQ = [
   },
 ];
 
-const TICKER = ["AI AGENTS", "CUSTOM SOFTWARE", "DATA SCIENCE", "DATA ENGINEERING", "CLOUD & DEVOPS", "WEB & MOBILE"];
-
 function SectionTop({ kicker, title, intro }: { kicker: string; title: ReactNode; intro?: string }) {
   return (
     <div className="section-top reveal">
@@ -250,13 +251,11 @@ export default function HomePage() {
         <div className="hero-bottom"><span>SCROLL TO EXPLORE <b>↓</b></span><span>01 / INTRODUCTION</span></div>
       </section>
 
-      <section className="ticker" aria-label="What we work on">
-        <div className="ticker-track" aria-hidden="true">
-          {[...TICKER, ...TICKER].map((t, i) => (
-            <Fragment key={i}><span>{t}</span><i>✳</i></Fragment>
-          ))}
-        </div>
-      </section>
+      <LogoMarquee title={CUSTOMERS_TITLE} customers={CUSTOMERS} />
+      {/* Development server only: logos in the git-ignored preview folder (lib/customers-preview.ts). */}
+      {previewRows().map((r, i) => (
+        <LogoMarquee key={r.title} title={r.title} customers={r.customers} preview reverse={i % 2 === 1} />
+      ))}
 
       <section className="section shell" id="services">
         <SectionTop
