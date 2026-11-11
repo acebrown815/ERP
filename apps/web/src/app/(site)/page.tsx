@@ -1,26 +1,9 @@
-import {
-  ArrowRight,
-  BarChart3,
-  Bot,
-  Cloud,
-  Code2,
-  Database,
-  Handshake,
-  Layers,
-  type LucideIcon,
-  MessagesSquare,
-  Rocket,
-  Search,
-  ShieldCheck,
-  Smartphone,
-  Sparkles,
-  Workflow,
-} from "lucide-react";
 import type { Metadata } from "next";
-import Image from "next/image";
+import { Fragment, type ReactNode } from "react";
 
-import { Button } from "@/components/ui/button";
+import { ContactForm } from "@/components/site/contact-form";
 import { COMPANY } from "@/lib/company";
+import { LOGO } from "@/lib/site";
 
 export const metadata: Metadata = {
   title: { absolute: `${COMPANY.name}: ${COMPANY.tagline}` },
@@ -37,57 +20,122 @@ export const metadata: Metadata = {
   twitter: { card: "summary_large_image", title: `${COMPANY.name}: ${COMPANY.tagline}`, description: COMPANY.description, images: ["/images/share.jpg"] },
 };
 
-type Item = { icon: LucideIcon; title: string; text: string; points: string[]; image?: string };
+// ---- the illustrations on the service cards (pure CSS/SVG, from the template; two drawn for our data services) ----
 
-const SERVICES: Item[] = [
+const AiArt = () => (
+  <div className="service-art ai-art" aria-hidden="true">
+    <div className="ai-node center-node">AI</div>
+    <div className="ai-node node-1">DATA</div>
+    <div className="ai-node node-2">TOOLS</div>
+    <div className="ai-node node-3">RAG</div>
+    <div className="ai-node node-4">API</div>
+    <svg viewBox="0 0 400 220" preserveAspectRatio="none"><path d="M200 110L85 50M200 110L310 48M200 110L95 180M200 110L310 178" /></svg>
+  </div>
+);
+
+const CodeArt = () => (
+  <div className="service-art code-art" aria-hidden="true">
+    <div className="code-window">
+      <div className="window-dots">● ● ●</div>
+      <div><b>const</b> system = <em>await</em> build({"{"}</div>
+      <div>&nbsp;&nbsp;fitsYourBusiness: <span>true</span>,</div>
+      <div>&nbsp;&nbsp;scale: <span>&quot;as you grow&quot;</span></div>
+      <div>{"});"}</div>
+      <div className="code-cursor" />
+    </div>
+  </div>
+);
+
+const DataArt = () => (
+  <div className="service-art data-art" aria-hidden="true">
+    <div className="chart-card">
+      <small>DEMAND FORECAST</small>
+      <span className="forecast">↗ +18%</span>
+      <div className="chart-bars"><i /><i /><i /><i /><i /><i /><i /></div>
+      <svg viewBox="0 0 300 90" preserveAspectRatio="none"><path d="M0 70 C40 60 60 66 90 50 S150 40 180 30 S250 12 300 6" /></svg>
+    </div>
+  </div>
+);
+
+const PipelineArt = () => (
+  <div className="service-art pipeline-art" aria-hidden="true">
+    <div className="pipe-node">SOURCES<small>apps · files · web</small></div>
+    <span className="pipe-arrow">→</span>
+    <div className="pipe-node hub">PIPELINE<small>clean · enrich</small></div>
+    <span className="pipe-arrow">→</span>
+    <div className="pipe-node">WAREHOUSE<small>ready to query</small></div>
+  </div>
+);
+
+const CloudArt = () => (
+  <div className="service-art cloud-art" aria-hidden="true">
+    <div className="cloud-layer layer-1">CLOUD</div>
+    <div className="cloud-layer layer-2">DEPLOY</div>
+    <div className="cloud-layer layer-3">MONITOR</div>
+  </div>
+);
+
+const AppsArt = () => (
+  <div className="service-art design-art" aria-hidden="true">
+    <div className="design-panel panel-back" />
+    <div className="design-panel panel-front"><span /><span /><span /></div>
+    <div className="design-pointer">↗</div>
+  </div>
+);
+
+type Service = { label: string; title: string; text: string; tags: string[]; art: () => ReactNode; featured?: boolean };
+
+const SERVICES: Service[] = [
   {
-    icon: Code2,
-    title: "Custom software development",
-    image: "/images/service-software.webp",
-    text: "Software built around how your business works, not the other way round.",
-    points: ["Business systems and internal tools", "APIs and integrations", "Modernising existing systems"],
-  },
-  {
-    icon: Bot,
+    label: "01 — INTELLIGENCE",
     title: "AI and LLM solutions",
-    image: "/images/service-ai.webp",
-    text: "Practical AI that saves time and answers questions from your own data.",
-    points: ["AI assistants and chatbots", "Agents that automate multi-step work", "Search and answers over your documents"],
+    text: "Practical AI that saves time and answers questions from your own data: assistants, agents that automate multi-step work, and search over your documents.",
+    tags: ["AI assistants", "Agents", "RAG"],
+    art: AiArt,
+    featured: true,
   },
   {
-    icon: BarChart3,
+    label: "02 — ENGINEERING",
+    title: "Custom software development",
+    text: "Software built around how your business works, not the other way round: business systems, internal tools, APIs and integrations.",
+    tags: ["Business systems", "APIs", "Modernisation"],
+    art: CodeArt,
+  },
+  {
+    label: "03 — INSIGHT",
     title: "Data science and machine learning",
-    image: "/images/service-data-science.webp",
-    text: "Models and analysis that turn data into decisions.",
-    points: ["Forecasting and prediction", "Classification and recommendations", "Analytics and reporting"],
+    text: "Models and analysis that turn data into decisions: forecasting, classification, recommendations and reporting.",
+    tags: ["Forecasting", "Machine learning", "Analytics"],
+    art: DataArt,
   },
   {
-    icon: Database,
+    label: "04 — DATA",
     title: "Big data and data engineering",
-    image: "/images/service-data-engineering.webp",
-    text: "Reliable pipelines and platforms for data at any scale.",
-    points: ["Data pipelines and ETL", "Data warehouses and lakes", "Scraping, cleaning and enrichment"],
+    text: "Reliable pipelines and platforms for data at any scale, from collection and cleaning to warehouses ready to query.",
+    tags: ["Pipelines & ETL", "Warehouses", "Scraping"],
+    art: PipelineArt,
   },
   {
-    icon: Cloud,
+    label: "05 — INFRASTRUCTURE",
     title: "Cloud and DevOps",
-    image: "/images/service-cloud.webp",
-    text: "Infrastructure that is secure, monitored and easy to change.",
-    points: ["Cloud setup and migration", "Automated testing and deployment", "Monitoring, backups and security"],
+    text: "Infrastructure that is secure, monitored and easy to change: cloud setup and migration, automated testing and deployment.",
+    tags: ["AWS / GCP / Azure", "CI/CD", "Security"],
+    art: CloudArt,
   },
   {
-    icon: Smartphone,
+    label: "06 — EXPERIENCE",
     title: "Web and mobile applications",
-    text: "Fast, accessible products your customers enjoy using.",
-    points: ["Web applications and portals", "Mobile apps", "Dashboards and admin tools"],
+    text: "Fast, accessible products your customers enjoy using: web apps and portals, mobile apps, dashboards and admin tools.",
+    tags: ["Web apps", "Mobile", "Dashboards"],
+    art: AppsArt,
   },
 ];
 
 const STEPS = [
-  { icon: Search, title: "Discover", text: "We learn your goals, users and constraints, and agree what success looks like." },
-  { icon: Layers, title: "Plan", text: "A clear scope, timeline and price, with the riskiest questions answered first." },
-  { icon: Workflow, title: "Build in short cycles", text: "Working software every one to two weeks, so you see progress and steer early." },
-  { icon: Rocket, title: "Launch and support", text: "We release carefully, monitor, and keep improving once real users arrive." },
+  { symbol: "◎", title: "Discover", text: "We learn your goals, users and constraints, and agree what success looks like." },
+  { symbol: "◇", title: "Plan", text: "A clear scope, timeline and price, with the riskiest questions answered first." },
+  { symbol: "⌘", title: "Build in short cycles", text: "Working software every one to two weeks, so you see progress and steer early." },
+  { symbol: "↗", title: "Launch and support", text: "We release carefully, monitor, and keep improving once real users arrive." },
 ];
 
 const MODELS = [
@@ -96,31 +144,55 @@ const MODELS = [
   { title: "Dedicated team", text: "Engineers who work as part of your team for as long as you need them." },
 ];
 
-const TECH: { area: string; items: string[] }[] = [
-  { area: "AI", items: ["Large language models", "Retrieval (RAG)", "AI agents", "PyTorch", "scikit-learn"] },
-  { area: "Data", items: ["Python", "SQL", "PostgreSQL", "Data pipelines", "Analytics"] },
-  { area: "Backend", items: ["Python", "FastAPI", "TypeScript", "Node.js", "REST APIs"] },
-  { area: "Frontend", items: ["React", "Next.js", "TypeScript", "Tailwind CSS", "Mobile"] },
-  { area: "Cloud", items: ["Docker", "AWS", "Google Cloud", "Azure", "CI/CD"] },
-];
-
 const WHY = [
-  { icon: Sparkles, title: "AI-first", text: "We look for where AI genuinely helps, and build it in from the start rather than bolting it on." },
-  { icon: Handshake, title: "Your requirements, not a template", text: "Every project starts from what your business needs, and is built to fit it." },
-  { icon: MessagesSquare, title: "Clear communication", text: "Regular demos and plain-language updates: you always know where things stand." },
-  { icon: ShieldCheck, title: "Built to last", text: "Tested, documented and secure, so the software keeps working after launch." },
+  { title: "AI-first", text: "We look for where AI genuinely helps, and build it in from the start rather than bolting it on." },
+  { title: "Your requirements, not a template", text: "Every project starts from what your business needs, and is built to fit it." },
+  { title: "Clear communication", text: "Regular demos and plain-language updates: you always know where things stand." },
+  { title: "Built to last", text: "Tested, documented and secure, so the software keeps working after launch." },
 ];
 
-function Section({ id, eyebrow, title, intro, children, muted }: { id: string; eyebrow: string; title: string; intro?: string; children: React.ReactNode; muted?: boolean }) {
+const TECH = [
+  { area: "AI", items: ["LLMs", "RAG", "AI agents", "PyTorch"] },
+  { area: "DATA", items: ["Python", "SQL", "PostgreSQL", "Pipelines"] },
+  { area: "BACKEND", items: ["FastAPI", "Node.js", "TypeScript", "REST APIs"] },
+  { area: "FRONTEND", items: ["React", "Next.js", "Tailwind CSS", "Mobile"] },
+  { area: "CLOUD", items: ["Docker", "AWS", "Google Cloud", "CI/CD"] },
+];
+
+const FAQ = [
+  {
+    q: "What kinds of projects do you take on?",
+    a: "Custom software, AI assistants and automation, data science, data engineering, cloud work, and web and mobile apps. We can start from an idea or join a product that already exists.",
+  },
+  {
+    q: "Can you improve a system we already have?",
+    a: "Yes. We look at its architecture, performance, security and usability, then suggest improvements in steps, so the system keeps working while it gets better.",
+  },
+  {
+    q: "How does a project start?",
+    a: "With a conversation about your goals, constraints and timeline. We come back with questions, a suggested approach and an estimate, often starting with a short discovery phase.",
+  },
+  {
+    q: "How do you price the work?",
+    a: "As a fixed-scope project when the requirements are clear, as time and materials when they are still evolving, or as a dedicated team working alongside yours.",
+  },
+  {
+    q: "Do you support software after launch?",
+    a: "Yes. We can keep monitoring, maintaining and improving it, and add features as your needs change.",
+  },
+];
+
+const TICKER = ["AI AGENTS", "CUSTOM SOFTWARE", "DATA SCIENCE", "DATA ENGINEERING", "CLOUD & DEVOPS", "WEB & MOBILE"];
+
+function SectionTop({ kicker, title, intro }: { kicker: string; title: ReactNode; intro?: string }) {
   return (
-    <section id={id} className={muted ? "scroll-mt-16 border-y bg-muted/30" : "scroll-mt-16"}>
-      <div className="mx-auto max-w-6xl px-4 py-16 sm:px-6 sm:py-20">
-        <p className="text-sm font-semibold uppercase tracking-wide text-primary">{eyebrow}</p>
-        <h2 className="mt-2 max-w-3xl text-3xl font-semibold tracking-tight sm:text-4xl">{title}</h2>
-        {intro && <p className="mt-4 max-w-3xl text-lg text-muted-foreground">{intro}</p>}
-        <div className="mt-10">{children}</div>
+    <div className="section-top reveal">
+      <div>
+        <div className="kicker">{kicker}</div>
+        <h2>{title}</h2>
       </div>
-    </section>
+      {intro && <p>{intro}</p>}
+    </div>
   );
 }
 
@@ -131,7 +203,7 @@ export default function HomePage() {
     name: COMPANY.name,
     url: COMPANY.url,
     description: COMPANY.description,
-    logo: `${COMPANY.url}/icons/icon128.png`,
+    logo: `${COMPANY.url}${LOGO}`,
     ...(COMPANY.email ? { email: COMPANY.email } : {}),
     ...(COMPANY.phone ? { telephone: COMPANY.phone } : {}),
     ...(COMPANY.address ? { address: COMPANY.address } : {}),
@@ -140,129 +212,247 @@ export default function HomePage() {
     <>
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(organization) }} />
 
-      <section className="relative overflow-hidden">
-        <div aria-hidden className="pointer-events-none absolute inset-0 bg-[radial-gradient(60%_60%_at_70%_0%,color-mix(in_oklch,var(--primary)_18%,transparent),transparent)]" />
-        <div className="relative mx-auto grid max-w-6xl items-center gap-10 px-4 pb-16 pt-14 sm:px-6 sm:pb-24 sm:pt-20 lg:grid-cols-[1.15fr_1fr]">
-          <div>
-          <p className="inline-flex items-center gap-2 rounded-full border bg-card px-3 py-1 text-sm text-muted-foreground">
-            <Sparkles className="size-4 text-primary" aria-hidden /> {COMPANY.tagline}
-          </p>
-          <h1 className="mt-6 max-w-4xl text-4xl font-semibold tracking-tight sm:text-5xl xl:text-6xl">
-            Software, AI and data products, built to your requirements.
-          </h1>
-          <p className="mt-6 max-w-2xl text-lg text-muted-foreground sm:text-xl">{COMPANY.description}</p>
-          <div className="mt-8 flex flex-wrap gap-3">
-            <Button size="lg" asChild>
-              <a href="#contact">Start a project <ArrowRight /></a>
-            </Button>
-            <Button size="lg" variant="outline" asChild>
-              <a href="#services">What we do</a>
-            </Button>
+      <section className="hero shell">
+        <div className="hero-backdrop" aria-hidden="true" />
+        <div className="hero-copy">
+          <div className="eyebrow"><span className="pulse" /> {COMPANY.tagline.toUpperCase()} <span className="eyebrow-line" /> BUILT TO YOUR REQUIREMENTS</div>
+          <h1>Software &amp; AI<br /><em>built around</em> <span className="outline-word">your business.</span></h1>
+          <p className="hero-lede">{COMPANY.description}</p>
+          <div className="hero-actions">
+            <a className="button button-primary" href="#contact">Start a project <span aria-hidden="true">↗</span></a>
+            <a className="text-link" href="#services">Explore what we do <span aria-hidden="true">↘</span></a>
           </div>
+          <div className="hero-proof">
+            <div className="avatar-stack" aria-hidden="true"><span>AI</span><span>DATA</span><span>DEV</span></div>
+            <p><strong>Discover → build → support</strong><br />One partner, end to end.</p>
           </div>
-          {/* White background: blended away on the light page; on a light plate in dark mode. */}
-          <div className="mx-auto w-full max-w-md lg:max-w-none dark:rounded-2xl dark:bg-white dark:p-4">
-            <Image src="/images/hero-art.webp" alt="" width={1000} height={816} priority unoptimized
-              className="h-auto w-full mix-blend-multiply dark:mix-blend-normal" />
+        </div>
+        <div className="hero-visual" aria-hidden="true">
+          <div className="orbit orbit-1" />
+          <div className="orbit orbit-2" />
+          <div className="orbit orbit-3" />
+          <div className="core">
+            {/* eslint-disable-next-line @next/next/no-img-element -- the logo, decorative here */}
+            <div className="core-inner"><img src={LOGO} alt="" width={100} height={100} /></div>
+          </div>
+          <div className="float-card float-top"><span className="status-dot" /> AI ASSISTANTS <strong>Grounded in your data</strong></div>
+          <div className="float-card float-left">
+            <span className="float-icon">⌘</span>
+            <div><small>AUTOMATION</small><strong>Agent workflows <span className="live">LIVE</span></strong></div>
+          </div>
+          <div className="float-card float-bottom">
+            <div className="bars"><i /><i /><i /><i /><i /><i /><i /><i /><i /></div>
+            <div><small>DELIVERY</small><strong>Demos every 1–2 weeks</strong></div>
+          </div>
+          <span className="star star-a">✦</span>
+          <span className="star star-b">✳</span>
+        </div>
+        <div className="hero-bottom"><span>SCROLL TO EXPLORE <b>↓</b></span><span>01 / INTRODUCTION</span></div>
+      </section>
+
+      <section className="ticker" aria-label="What we work on">
+        <div className="ticker-track" aria-hidden="true">
+          {[...TICKER, ...TICKER].map((t, i) => (
+            <Fragment key={i}><span>{t}</span><i>✳</i></Fragment>
+          ))}
+        </div>
+      </section>
+
+      <section className="section shell" id="services">
+        <SectionTop
+          kicker="01 / WHAT WE DO"
+          title={<>From idea to<br /><span className="gradient-text">running product.</span></>}
+          intro="We work as an extension of your team: one partner for the software, the AI inside it, and the data it runs on."
+        />
+        <div className="service-grid">
+          {SERVICES.map((s) => (
+            <article key={s.title} className={`service-card reveal${s.featured ? " featured" : ""}`}>
+              <div className="service-top"><span>{s.label}</span><span className="card-arrow" aria-hidden="true">↗</span></div>
+              <s.art />
+              <h3>{s.title}</h3>
+              <p>{s.text}</p>
+              <div className="tag-row">{s.tags.map((t) => <span key={t}>{t}</span>)}</div>
+            </article>
+          ))}
+        </div>
+      </section>
+
+      <section className="section work-section" id="work">
+        <div className="shell">
+          <SectionTop
+            kicker="02 / WHAT WE BUILD"
+            title={<>Ideas made <span className="gradient-text">real.</span></>}
+            intro="Examples of the kinds of products we build. These are illustrations, not client results."
+          />
+          <div className="work-grid">
+            <article className="work-card work-card-large reveal">
+              <div className="work-art work-art-one" aria-hidden="true">
+                <div className="mock-browser">
+                  <div className="mock-top"><span>● ● ●</span><span>ops / overview</span><span>◉</span></div>
+                  <div className="mock-body">
+                    <aside><span className="mock-logo">✳</span><i /><i /><i /><i /></aside>
+                    <div className="mock-content">
+                      <small>OPERATIONS OVERVIEW</small>
+                      <h4>Intelligence at work.</h4>
+                      <div className="mock-metrics">
+                        <div><small>WORKFLOWS</small><b>128</b></div>
+                        <div><small>SUCCESS RATE</small><b>99.2%</b></div>
+                        <div><small>ACTIVE AGENTS</small><b>24</b></div>
+                      </div>
+                      <div className="mock-chart">
+                        <svg viewBox="0 0 500 130" preserveAspectRatio="none">
+                          <defs>
+                            <linearGradient id="chartfill" x1="0" y1="0" x2="0" y2="1"><stop stopColor="#7b8cff" stopOpacity=".4" /><stop offset="1" stopColor="#7b8cff" stopOpacity="0" /></linearGradient>
+                          </defs>
+                          <path d="M0 110 L45 95 L90 102 L140 60 L180 75 L230 35 L280 50 L330 20 L380 40 L430 8 L500 15 L500 130 L0 130Z" fill="url(#chartfill)" />
+                          <path d="M0 110 L45 95 L90 102 L140 60 L180 75 L230 35 L280 50 L330 20 L380 40 L430 8 L500 15" stroke="#a5b2ff" strokeWidth="3" fill="none" />
+                        </svg>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <div className="work-info">
+                <div>
+                  <span className="work-label">EXAMPLE / AI AUTOMATION</span>
+                  <h3>Operations platforms</h3>
+                  <p>Dashboards that run and watch automated workflows and AI agents, so a team sees what is happening at a glance.</p>
+                </div>
+              </div>
+            </article>
+            <article className="work-card reveal">
+              <div className="work-art work-art-two" aria-hidden="true">
+                <div className="phone-frame">
+                  <div className="phone-pill" />
+                  <small>FINANCIAL OVERVIEW</small>
+                  <h4>Good morning, Alex.</h4>
+                  <div className="balance-card"><small>TOTAL BALANCE</small><strong>$48,920.50</strong><div className="mini-bars"><i /><i /><i /><i /><i /><i /><i /></div></div>
+                  <div className="phone-row"><span>↗ &nbsp; Revenue</span><b>+$12,400</b></div>
+                  <div className="phone-row"><span>↘ &nbsp; Expenses</span><b>−$3,280</b></div>
+                </div>
+              </div>
+              <div className="work-info">
+                <div>
+                  <span className="work-label">EXAMPLE / BUSINESS APPS</span>
+                  <h3>Financial and business apps</h3>
+                  <p>Web and mobile apps that make money, stock and operations easy to follow.</p>
+                </div>
+              </div>
+            </article>
+            <article className="work-card reveal">
+              <div className="work-art work-art-three" aria-hidden="true">
+                <div className="chat-window">
+                  <div className="chat-head"><span className="chat-icon">✦</span><div><strong>Knowledge AI</strong><small>Grounded in your documents</small></div><span className="online" /></div>
+                  <div className="chat-bubble question">Summarize the latest project updates.</div>
+                  <div className="chat-bubble answer"><span>✦</span><p>Here are the key updates from your workspace, with linked sources and next steps.</p></div>
+                  <div className="chat-input">Ask anything about your knowledge… <b>↑</b></div>
+                </div>
+              </div>
+              <div className="work-info">
+                <div>
+                  <span className="work-label">EXAMPLE / GENERATIVE AI</span>
+                  <h3>Knowledge assistants</h3>
+                  <p>Secure AI assistants that answer from your own documents and data, with sources.</p>
+                </div>
+              </div>
+            </article>
           </div>
         </div>
       </section>
 
-      <Section id="services" eyebrow="Services" title="From idea to running product"
-        intro="We work as an extension of your team: one partner for the software, the AI inside it, and the data it runs on.">
-        <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-          {SERVICES.map((s) => (
-            <article key={s.title} className="flex flex-col overflow-hidden rounded-lg border bg-card shadow-sm transition-shadow hover:shadow-md">
-              {/* A light plate in both themes: the illustrations are drawn for a light background. */}
-              <div className="flex h-44 items-center justify-center bg-gradient-to-br from-[#eef2fd] via-white to-[#f1ecfd]">
-                {s.image ? (
-                  <Image src={s.image} alt="" width={560} height={560} unoptimized loading="lazy" className="h-40 w-40 object-contain" />
-                ) : (
-                  <span className="flex size-20 items-center justify-center rounded-2xl bg-primary/10 text-primary"><s.icon className="size-10" aria-hidden /></span>
-                )}
-              </div>
-              <div className="flex flex-1 flex-col p-6">
-              <span className="flex items-center gap-2 text-primary"><s.icon className="size-4" aria-hidden /></span>
-              <h3 className="mt-2 text-lg font-semibold">{s.title}</h3>
-              <p className="mt-2 text-muted-foreground">{s.text}</p>
-              <ul className="mt-4 flex flex-col gap-1.5 text-sm">
-                {s.points.map((p) => (
-                  <li key={p} className="flex gap-2"><span className="mt-2 size-1.5 shrink-0 rounded-full bg-primary" aria-hidden />{p}</li>
-                ))}
-              </ul>
-              </div>
+      <section className="section shell" id="process">
+        <SectionTop
+          kicker="03 / HOW WE WORK"
+          title={<>A clear process,<br />and <span className="gradient-text">progress you can see.</span></>}
+          intro="Short cycles and regular demos keep risk low and decisions in your hands."
+        />
+        <div className="process-grid">
+          {STEPS.map((s, i) => (
+            <article key={s.title} className="process-step reveal">
+              <span className="step-number">{String(i + 1).padStart(2, "0")}</span>
+              <div className="step-symbol" aria-hidden="true">{s.symbol}</div>
+              <h3>{s.title}</h3>
+              <p>{s.text}</p>
             </article>
           ))}
         </div>
-      </Section>
-
-      <Section id="approach" eyebrow="How we work" title="A clear process, and progress you can see" muted
-        intro="Short cycles and regular demos keep risk low and decisions in your hands.">
-        <ol className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
-          {STEPS.map((s, i) => (
-            <li key={s.title} className="rounded-lg border bg-card p-6">
-              <span className="flex items-center gap-3">
-                <span className="flex size-8 items-center justify-center rounded-full bg-primary text-sm font-semibold text-primary-foreground">{i + 1}</span>
-                <s.icon className="size-5 text-muted-foreground" aria-hidden />
-              </span>
-              <h3 className="mt-4 font-semibold">{s.title}</h3>
-              <p className="mt-2 text-sm text-muted-foreground">{s.text}</p>
-            </li>
-          ))}
-        </ol>
-        <h3 className="mt-14 text-xl font-semibold">Ways to work with us</h3>
-        <div className="mt-5 grid gap-5 md:grid-cols-3">
+        <p className="models-title reveal">WAYS TO WORK WITH US</p>
+        <div className="models">
           {MODELS.map((m) => (
-            <div key={m.title} className="rounded-lg border bg-card p-6">
-              <p className="font-semibold">{m.title}</p>
-              <p className="mt-2 text-sm text-muted-foreground">{m.text}</p>
+            <div key={m.title} className="model reveal">
+              <h3>{m.title}</h3>
+              <p>{m.text}</p>
             </div>
           ))}
         </div>
-      </Section>
+      </section>
 
-      <Section id="technology" eyebrow="Technology" title="Modern, proven technology"
-        intro="We choose tools for the problem, not for fashion, and favour ones your team can maintain.">
-        <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-5">
+      <section className="about-section section" id="about">
+        <div className="shell about-grid">
+          <div className="about-visual reveal" aria-hidden="true">
+            <div className="about-ring ring-one" />
+            <div className="about-ring ring-two" />
+            <div className="about-center">BUILD<br /><span>BEYOND</span><span className="about-star">✳</span></div>
+            {COMPANY.location && <span className="about-coordinate">{COMPANY.location.toUpperCase()}</span>}
+          </div>
+          <div className="about-copy reveal">
+            <div className="kicker">04 / WHY {COMPANY.name.toUpperCase()}</div>
+            <h2>Small enough to care.<br /><span className="gradient-text">Built to deliver.</span></h2>
+            <p>We believe the best technology feels effortless. Behind that simplicity is careful engineering, close collaboration, and a focus on solving the right problem for each customer.</p>
+            <div className="about-values">
+              {WHY.map((w, i) => (
+                <div key={w.title}>
+                  <span>{String(i + 1).padStart(2, "0")}</span>
+                  <div><h3>{w.title}</h3><p>{w.text}</p></div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section className="section shell tech-section" id="technology">
+        <SectionTop
+          kicker="05 / OUR TOOLKIT"
+          title={<>Technology is the tool.<br /><span className="gradient-text">Impact is the goal.</span></>}
+          intro="We choose proven tools for the problem, not for fashion, and favour ones your team can maintain."
+        />
+        <div className="tech-grid reveal">
           {TECH.map((t) => (
             <div key={t.area}>
-              <p className="font-semibold">{t.area}</p>
-              <ul className="mt-3 flex flex-wrap gap-2">
-                {t.items.map((i) => <li key={i} className="rounded-full border bg-card px-3 py-1 text-sm">{i}</li>)}
-              </ul>
+              <small>{t.area}</small>
+              {t.items.map((i) => <strong key={i}>{i}</strong>)}
             </div>
           ))}
         </div>
-        <div className="mt-14 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
-          {WHY.map((w) => (
-            <div key={w.title} className="flex gap-3">
-              <w.icon className="mt-0.5 size-5 shrink-0 text-primary" aria-hidden />
-              <div>
-                <p className="font-semibold">{w.title}</p>
-                <p className="mt-1 text-sm text-muted-foreground">{w.text}</p>
-              </div>
-            </div>
-          ))}
-        </div>
-      </Section>
+      </section>
 
-      <section id="contact" className="scroll-mt-16 border-t bg-primary text-primary-foreground">
-        <div className="mx-auto flex max-w-6xl flex-col gap-6 px-4 py-16 sm:px-6 md:flex-row md:items-center md:justify-between">
-          <div>
-            <h2 className="text-3xl font-semibold tracking-tight">Tell us what you need to build</h2>
-            <p className="mt-3 max-w-2xl opacity-90">
-              Describe your idea or problem. We will come back with questions, a suggested approach, and an estimate.
-            </p>
-            {COMPANY.location && <p className="mt-2 opacity-90">{COMPANY.location}</p>}
+      <section className="faq-section section shell" id="faq">
+        <SectionTop kicker="06 / FAQ" title={<>Good questions.<br /><span className="gradient-text">Straight answers.</span></>} />
+        <div className="faq-list">
+          {FAQ.map((f) => (
+            <details key={f.q} className="reveal">
+              <summary>{f.q}<span aria-hidden="true">+</span></summary>
+              <p>{f.a}</p>
+            </details>
+          ))}
+        </div>
+      </section>
+
+      <section className="contact-section" id="contact">
+        <div className="shell contact-grid">
+          <div className="contact-copy reveal">
+            <div className="kicker">07 / START SOMETHING</div>
+            <h2>Have a big idea?<br /><span className="gradient-text">Let&apos;s build it.</span></h2>
+            <p>Describe your idea or problem. We&apos;ll come back with questions, a suggested approach, and an estimate.</p>
+            {COMPANY.email && <a className="email-link" href={`mailto:${COMPANY.email}`}>{COMPANY.email} <span aria-hidden="true">↗</span></a>}
+            <ul className="contact-details">
+              {COMPANY.phone && <li><span>PHONE</span><a href={`tel:${COMPANY.phone.replace(/[^\d+]/g, "")}`}>{COMPANY.phone}</a></li>}
+              {COMPANY.address && <li><span>OFFICE</span>{COMPANY.address}</li>}
+            </ul>
+            <div className="contact-note"><span className="pulse" /> OPEN TO NEW PROJECTS</div>
           </div>
-          {COMPANY.email && (
-            <div className="flex flex-col gap-2 md:items-end">
-              <Button size="lg" variant="outline" className="border-primary-foreground/40 bg-primary-foreground text-primary hover:bg-primary-foreground/90" asChild>
-                <a href={`mailto:${COMPANY.email}?subject=${encodeURIComponent("New project")}`}>Email {COMPANY.email} <ArrowRight /></a>
-              </Button>
-              {COMPANY.phone && <a href={`tel:${COMPANY.phone.replace(/[^\d+]/g, "")}`} className="text-sm opacity-90 hover:opacity-100">{COMPANY.phone}</a>}
-            </div>
-          )}
+          {COMPANY.email && <ContactForm email={COMPANY.email} />}
         </div>
       </section>
     </>
