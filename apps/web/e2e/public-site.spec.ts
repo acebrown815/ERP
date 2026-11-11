@@ -5,16 +5,16 @@ import { signIn } from "./helpers";
 test("visitors see the company page without signing in; the ERP still needs sign-in", async ({ page, request }) => {
   await page.goto("/");
   await expect(page).toHaveURL(/\/$/);
-  await expect(page.getByRole("heading", { level: 1 })).toContainText("Software & AI");
-  await expect(page.getByRole("heading", { name: "From idea to running product." })).toBeVisible();
+  // The video hero, logo rows and services carousel from the preview folders are live on production
+  // (lib/hero-preview.ts, lib/customers-preview.ts, lib/services-preview.ts).
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("Your Partner in Building");
+  await expect(page.locator('video[src*="hero-preview"]')).toHaveCount(1);
+  await expect(page.getByRole("heading", { name: "Our Services" })).toBeVisible();
+  await expect(page.locator("article.svc-card")).toHaveCount(10);
+  await expect(page.locator('img[src*="customers-preview"]').first()).toBeAttached();
   await expect(page.getByRole("link", { name: "Chonryong home" })).toBeVisible(); // our logo and name, not the template's
   await expect(page.getByText(/novaforge|example.com/i)).toHaveCount(0);
-  await expect(page.locator("article.service-card")).toHaveCount(6);
-  // Logos from the local preview folder never reach a real build (lib/customers-preview.ts).
   await expect(page.getByText("Local preview only")).toHaveCount(0);
-  await expect(page.locator('img[src*="customers-preview"]')).toHaveCount(0);
-  await expect(page.locator('img[src*="services-preview"]')).toHaveCount(0); // lib/services-preview.ts
-  await expect(page.locator('video[src*="hero-preview"]')).toHaveCount(0); // lib/hero-preview.ts
   await expect(page.getByText("[Placeholder until")).toHaveCount(0); // lib/testimonials-preview.ts
   await page.waitForLoadState("networkidle");
   await page.screenshot({ path: "test-results/site-desktop.png", fullPage: true });
