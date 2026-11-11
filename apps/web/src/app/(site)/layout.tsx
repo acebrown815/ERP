@@ -1,66 +1,75 @@
+import { DM_Sans, Space_Grotesk } from "next/font/google";
 import Link from "next/link";
 import type { ReactNode } from "react";
 
 import { AccountLink } from "@/components/site/account-link";
+import { SiteEffects } from "@/components/site/site-effects";
+import { SiteHeader } from "@/components/site/site-header";
 import { COMPANY } from "@/lib/company";
-import { LOGO } from "@/lib/site";
+import { LOGO, SITE_THEME_KEY } from "@/lib/site";
 
-// The public pages: open to everyone, no sign-in (src/middleware.ts lists them).
-const NAV = [
-  { href: "/#services", label: "Services" },
-  { href: "/#approach", label: "How we work" },
-  { href: "/#technology", label: "Technology" },
-  { href: "/#contact", label: "Contact" },
-];
+import "./site.css";
+
+// The public pages: open to everyone, no sign-in (src/middleware.ts lists them). The look comes from the
+// agency-saas-light-dark-v3 template, scoped to `.site` in site.css so it never touches the ERP.
+const dmSans = DM_Sans({ subsets: ["latin"], variable: "--font-dm-sans", display: "swap" });
+const spaceGrotesk = Space_Grotesk({ subsets: ["latin"], variable: "--font-space-grotesk", display: "swap" });
+
+// Light by default; a visitor's choice is remembered. Runs before paint, so there is no flash of the other theme.
+const themeScript = `try{var t=localStorage.getItem(${JSON.stringify(SITE_THEME_KEY)});if(t==="dark"||t==="light")document.currentScript.parentElement.dataset.theme=t}catch(e){}`;
 
 export default function SiteLayout({ children }: { children: ReactNode }) {
   const year = new Date().getFullYear();
-  const details = [COMPANY.legalName, COMPANY.address, COMPANY.registrationNumber && `Reg. no. ${COMPANY.registrationNumber}`].filter(Boolean);
+  const details = [COMPANY.legalName, COMPANY.registrationNumber && `Reg. no. ${COMPANY.registrationNumber}`].filter(Boolean);
   return (
-    <div className="flex min-h-dvh flex-col bg-background text-foreground">
-      <header className="sticky top-0 z-30 border-b bg-background/85 backdrop-blur">
-        <div className="mx-auto flex h-16 max-w-6xl items-center gap-6 px-4 sm:px-6">
-          <Link href="/" className="flex items-center gap-2 font-semibold tracking-tight">
-            {/* eslint-disable-next-line @next/next/no-img-element -- small static logo */}
-            <img src={LOGO} alt="" width={32} height={32} className="size-8 rounded-full bg-white" />
-            {COMPANY.name}
-          </Link>
-          <nav aria-label="Main" className="hidden flex-1 items-center gap-6 text-sm text-muted-foreground md:flex">
-            {NAV.map((n) => (
-              <a key={n.href} href={n.href} className="hover:text-foreground">{n.label}</a>
-            ))}
-          </nav>
-          <div className="ml-auto md:ml-0">
-            <AccountLink />
+    <div className={`site ${dmSans.variable} ${spaceGrotesk.variable}`} data-theme="light" suppressHydrationWarning>
+      <script dangerouslySetInnerHTML={{ __html: themeScript }} />
+      <a className="skip-link" href="#main">Skip to content</a>
+      <div className="cursor-glow" aria-hidden="true" />
+      <div className="noise" aria-hidden="true" />
+      <SiteHeader />
+      <main id="main">{children}</main>
+      <footer className="footer">
+        <div className="shell">
+          <div className="footer-top">
+            <div>
+              <Link className="brand" href="/">
+                {/* eslint-disable-next-line @next/next/no-img-element -- small static logo */}
+                <img className="brand-logo" src={LOGO} alt="" width={40} height={40} />
+                <span>{COMPANY.name}</span>
+              </Link>
+              <p>{COMPANY.tagline}: software, AI and data products, built to each customer&apos;s requirements.</p>
+              {COMPANY.address && <p className="footer-address">{COMPANY.address}</p>}
+            </div>
+            <div className="footer-links">
+              <div>
+                <strong>EXPLORE</strong>
+                <a href="#services">Services</a>
+                <a href="#work">What we build</a>
+                <a href="#process">Process</a>
+              </div>
+              <div>
+                <strong>COMPANY</strong>
+                <a href="#about">About</a>
+                <a href="#faq">FAQ</a>
+                <a href="#contact">Contact</a>
+              </div>
+              <div>
+                <strong>CONNECT</strong>
+                {COMPANY.email && <a href={`mailto:${COMPANY.email}`}>Email us ↗</a>}
+                {COMPANY.phone && <a href={`tel:${COMPANY.phone.replace(/[^\d+]/g, "")}`}>{COMPANY.phone}</a>}
+                <AccountLink />
+              </div>
+            </div>
           </div>
-        </div>
-      </header>
-      <main className="flex-1">{children}</main>
-      <footer className="border-t bg-muted/30">
-        <div className="mx-auto grid max-w-6xl gap-8 px-4 py-10 text-sm sm:px-6 md:grid-cols-3">
-          <div>
-            <p className="font-semibold">{COMPANY.name}</p>
-            <p className="mt-1 text-muted-foreground">{COMPANY.tagline}</p>
-            {COMPANY.location && <p className="mt-1 text-muted-foreground">{COMPANY.location}</p>}
-          </div>
-          <nav aria-label="Footer" className="flex flex-col gap-1.5 text-muted-foreground">
-            {NAV.map((n) => (
-              <a key={n.href} href={n.href} className="w-fit hover:text-foreground">{n.label}</a>
-            ))}
-          </nav>
-          <div className="flex flex-col gap-1.5 text-muted-foreground">
-            {COMPANY.email && <a href={`mailto:${COMPANY.email}`} className="w-fit hover:text-foreground">{COMPANY.email}</a>}
-            {COMPANY.phone && <a href={`tel:${COMPANY.phone.replace(/[^\d+]/g, "")}`} className="w-fit hover:text-foreground">{COMPANY.phone}</a>}
-            <Link href="/login" className="w-fit hover:text-foreground">Staff sign in</Link>
-          </div>
-        </div>
-        <div className="border-t">
-          <div className="mx-auto flex max-w-6xl flex-wrap gap-x-4 gap-y-1 px-4 py-4 text-xs text-muted-foreground sm:px-6">
-            <span>© {year} {COMPANY.name}</span>
+          <div className="footer-bottom">
+            <span>© {year} {COMPANY.name.toUpperCase()}. ALL RIGHTS RESERVED.</span>
             {details.map((d) => <span key={d}>{d}</span>)}
+            <a href="#top">BACK TO TOP ↑</a>
           </div>
         </div>
       </footer>
+      <SiteEffects />
     </div>
   );
 }
