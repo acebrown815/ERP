@@ -14,6 +14,7 @@ test("visitors see the company page without signing in; the ERP still needs sign
   await expect(page.getByText("Local preview only")).toHaveCount(0);
   await expect(page.locator('img[src*="customers-preview"]')).toHaveCount(0);
   await expect(page.locator('img[src*="services-preview"]')).toHaveCount(0); // lib/services-preview.ts
+  await expect(page.locator('video[src*="hero-preview"]')).toHaveCount(0); // lib/hero-preview.ts
   await expect(page.getByText("[Placeholder until")).toHaveCount(0); // lib/testimonials-preview.ts
   await page.waitForLoadState("networkidle");
   await page.screenshot({ path: "test-results/site-desktop.png", fullPage: true });

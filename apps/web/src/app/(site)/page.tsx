@@ -5,9 +5,11 @@ import { ContactForm } from "@/components/site/contact-form";
 import { LogoMarquee } from "@/components/site/logo-marquee";
 import { ServiceCarousel } from "@/components/site/service-carousel";
 import { Testimonials } from "@/components/site/testimonials";
+import { Typewriter } from "@/components/site/typewriter";
 import { COMPANY } from "@/lib/company";
 import { CUSTOMERS, CUSTOMERS_TITLE } from "@/lib/customers";
 import { previewRows } from "@/lib/customers-preview";
+import { heroPreview } from "@/lib/hero-preview";
 import { servicesPreview } from "@/lib/services-preview";
 import { TESTIMONIALS } from "@/lib/testimonials";
 import { testimonialsPreview } from "@/lib/testimonials-preview";
@@ -234,6 +236,7 @@ function SectionTop({ title, intro }: { title: ReactNode; intro?: string }) {
 }
 
 export default function HomePage() {
+  const hero = heroPreview();
   const svcPreview = servicesPreview();
   // Real testimonials once there are some; until then, the dev server shows the git-ignored samples.
   const testimonials = TESTIMONIALS.length ? TESTIMONIALS : testimonialsPreview();
@@ -252,43 +255,59 @@ export default function HomePage() {
     <>
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(organization) }} />
 
-      <section className="hero shell">
-        <div className="hero-backdrop" aria-hidden="true" />
-        <div className="hero-copy">
-          <div className="eyebrow"><span className="pulse" /> {COMPANY.tagline.toUpperCase()} <span className="eyebrow-line" /> BUILT TO YOUR REQUIREMENTS</div>
-          <h1>Software &amp; AI<br /><em>built around</em> <span className="outline-word">your business.</span></h1>
-          <p className="hero-lede">{COMPANY.description}</p>
-          <div className="hero-actions">
-            <a className="button button-primary" href="#contact">Start a project <span aria-hidden="true">↗</span></a>
-            <a className="text-link" href="#services">Explore what we do <span aria-hidden="true">↘</span></a>
+      {hero ? (
+        // Development server only: the video hero from the git-ignored preview folder (lib/hero-preview.ts).
+        <section className="video-hero">
+          <video className="video-hero-media" src={hero.video} autoPlay muted loop playsInline aria-hidden="true" />
+          <div className="video-hero-shade" aria-hidden="true" />
+          <div className="shell video-hero-inner">
+            <h1>
+              {hero.line1}
+              <br />
+              {hero.line2} <Typewriter words={hero.words} className="video-hero-word" />
+            </h1>
+            {hero.sub && <p className="video-hero-sub">{hero.sub}</p>}
           </div>
-          <div className="hero-proof">
-            <div className="avatar-stack" aria-hidden="true"><span>AI</span><span>DATA</span><span>DEV</span></div>
-            <p><strong>Discover → build → support</strong><br />One partner, end to end.</p>
+        </section>
+      ) : (
+        <section className="hero shell">
+          <div className="hero-backdrop" aria-hidden="true" />
+          <div className="hero-copy">
+            <div className="eyebrow"><span className="pulse" /> {COMPANY.tagline.toUpperCase()} <span className="eyebrow-line" /> BUILT TO YOUR REQUIREMENTS</div>
+            <h1>Software &amp; AI<br /><em>built around</em> <span className="outline-word">your business.</span></h1>
+            <p className="hero-lede">{COMPANY.description}</p>
+            <div className="hero-actions">
+              <a className="button button-primary" href="#contact">Start a project <span aria-hidden="true">↗</span></a>
+              <a className="text-link" href="#services">Explore what we do <span aria-hidden="true">↘</span></a>
+            </div>
+            <div className="hero-proof">
+              <div className="avatar-stack" aria-hidden="true"><span>AI</span><span>DATA</span><span>DEV</span></div>
+              <p><strong>Discover → build → support</strong><br />One partner, end to end.</p>
+            </div>
           </div>
-        </div>
-        <div className="hero-visual" aria-hidden="true">
-          <div className="orbit orbit-1" />
-          <div className="orbit orbit-2" />
-          <div className="orbit orbit-3" />
-          <div className="core">
-            {/* eslint-disable-next-line @next/next/no-img-element -- the logo, decorative here */}
-            <div className="core-inner"><img src={LOGO} alt="" width={100} height={100} /></div>
+          <div className="hero-visual" aria-hidden="true">
+            <div className="orbit orbit-1" />
+            <div className="orbit orbit-2" />
+            <div className="orbit orbit-3" />
+            <div className="core">
+              {/* eslint-disable-next-line @next/next/no-img-element -- the logo, decorative here */}
+              <div className="core-inner"><img src={LOGO} alt="" width={100} height={100} /></div>
+            </div>
+            <div className="float-card float-top"><span className="status-dot" /> AI ASSISTANTS <strong>Grounded in your data</strong></div>
+            <div className="float-card float-left">
+              <span className="float-icon">⌘</span>
+              <div><small>AUTOMATION</small><strong>Agent workflows <span className="live">LIVE</span></strong></div>
+            </div>
+            <div className="float-card float-bottom">
+              <div className="bars"><i /><i /><i /><i /><i /><i /><i /><i /><i /></div>
+              <div><small>DELIVERY</small><strong>Demos every 1–2 weeks</strong></div>
+            </div>
+            <span className="star star-a">✦</span>
+            <span className="star star-b">✳</span>
           </div>
-          <div className="float-card float-top"><span className="status-dot" /> AI ASSISTANTS <strong>Grounded in your data</strong></div>
-          <div className="float-card float-left">
-            <span className="float-icon">⌘</span>
-            <div><small>AUTOMATION</small><strong>Agent workflows <span className="live">LIVE</span></strong></div>
-          </div>
-          <div className="float-card float-bottom">
-            <div className="bars"><i /><i /><i /><i /><i /><i /><i /><i /><i /></div>
-            <div><small>DELIVERY</small><strong>Demos every 1–2 weeks</strong></div>
-          </div>
-          <span className="star star-a">✦</span>
-          <span className="star star-b">✳</span>
-        </div>
-        <div className="hero-bottom"><span>SCROLL TO EXPLORE <b>↓</b></span></div>
-      </section>
+          <div className="hero-bottom"><span>SCROLL TO EXPLORE <b>↓</b></span></div>
+        </section>
+      )}
 
       <LogoMarquee title={CUSTOMERS_TITLE} customers={CUSTOMERS} />
       {/* Development server only: logos in the git-ignored preview folder (lib/customers-preview.ts). */}

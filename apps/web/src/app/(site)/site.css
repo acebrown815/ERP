@@ -541,3 +541,14 @@ body:has(.site[data-theme="dark"]){background:#080b15}
 .site img.quote-avatar{object-fit:cover;background:none;width:48px;height:48px}
 /* Section headings without the small label above them. */
 .site .section-top h2,.site .about-copy h2,.site .contact-copy h2,.site .svc-head h2{margin-top:0}
+/* Video hero (local preview, lib/hero-preview.ts): full-screen looping video, a dark layer, typing headline. */
+.site .video-hero{position:relative;min-height:100vh;display:flex;align-items:center;overflow:hidden;background:#05070d}
+.site .video-hero-media{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center}
+.site .video-hero-shade{position:absolute;inset:0;background:rgba(0,0,0,.3)}
+.site .video-hero-inner{position:relative;z-index:1}
+.site .video-hero h1{color:#fff;font-size:clamp(30px,4.2vw,56px);font-weight:700;line-height:1.5;letter-spacing:-1px;margin:0}
+.site .video-hero-word{display:inline-block;min-width:.6em;padding:2px 14px;border-radius:8px;background:rgba(255,255,255,.7);-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px);color:#4338b8}
+.site .video-hero-word::after{content:"|";animation:site-caret 1.1s infinite step-start;margin-left:2px}
+@keyframes site-caret{50%{opacity:0}}
+@media(prefers-reduced-motion:reduce){.site .video-hero-word::after{animation:none}}
+.site .video-hero-sub{color:#ffffffd9;font-size:clamp(15px,1.4vw,19px);line-height:1.8;max-width:640px;margin:22px 0 0}
