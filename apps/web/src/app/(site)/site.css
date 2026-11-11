@@ -230,14 +230,14 @@ html:has(.site){scroll-behavior:smooth;scroll-padding-top:90px}
 .site .insight-card>span{font-size:9px;letter-spacing:1.4px;color:#a89cff;margin-top:23px}
 .site .insight-card h3{font-size:19px;line-height:1.35;margin-top:10px}
 .site .insight-card p{font-size:12px}
-.site .faq-section{padding-top:0}
+.site .faq-section{padding-top:110px}
 .site .faq-list{max-width:850px;margin-left:auto}
 .site .faq-list details{border-bottom:1px solid var(--line)}
-.site .faq-list summary{list-style:none;display:flex;justify-content:space-between;align-items:center;padding:23px 0;cursor:pointer;font:600 17px var(--display)}
+.site .faq-list summary{list-style:none;display:flex;justify-content:space-between;align-items:center;padding:24px 20px;cursor:pointer;font:600 17px var(--display)}
 .site .faq-list summary::-webkit-details-marker{display:none}
 .site .faq-list summary span{font-size:25px;color:#a99fff;transition:transform .2s}
 .site .faq-list details[open] summary span{transform:rotate(45deg)}
-.site .faq-list details p{max-width:680px;font-size:14px;line-height:1.9;margin-bottom:25px}
+.site .faq-list details p{max-width:700px;font-size:14px;line-height:1.9;margin:0 0 25px;padding-inline:20px}
 .site .contact-section{padding:105px 0;background:radial-gradient(ellipse at 10% 0,#27224e,#121727 55%,#0d1320);border-top:1px solid var(--line)}
 .site .contact-grid{display:grid;grid-template-columns:.85fr 1.15fr;gap:100px}
 .site .contact-copy h2{margin:20px 0}
@@ -283,7 +283,7 @@ html:has(.site){scroll-behavior:smooth;scroll-padding-top:90px}
 .site .brand small{display:none}
 .site .nav-links{display:none;position:absolute;top:70px;left:0;right:0;background:#101522;padding:20px 24px;flex-direction:column;gap:20px;border-bottom:1px solid var(--line)}
 .site .nav-links.open{display:flex}
-.site .nav-cta{margin-left:auto;padding:8px 12px;font-size:11px}
+.site .nav-actions{margin-left:auto}
 .site .menu-toggle{display:block}
 .site .hero{grid-template-columns:1fr;min-height:unset;padding:75px 0 75px}
 .site .hero h1{font-size:clamp(48px,11vw,75px);letter-spacing:-3.5px}
@@ -292,6 +292,7 @@ html:has(.site){scroll-behavior:smooth;scroll-padding-top:90px}
 .site .hero-proof{margin-top:35px}
 .site .hero-bottom{bottom:20px}
 .site .section{padding-block:80px}
+.site .faq-section{padding-top:72px}
 .site .section-top{display:block}
 .site .section-top h2,.site .about-copy h2,.site .contact-copy h2{font-size:clamp(36px,8vw,52px)}
 .site .section-top>p{margin-top:22px}
@@ -388,10 +389,12 @@ html:has(.site){scroll-behavior:smooth;scroll-padding-top:90px}
 .site[data-theme="light"] .contact-section{background:#edf2ff}
 .site[data-theme="light"] .contact-form{background:#fff;border-color:#dce4f6;box-shadow:0 24px 80px #405aa51a}
 .site[data-theme="light"] .contact-form input,.site[data-theme="light"] .contact-form select,.site[data-theme="light"] .contact-form textarea{background:#f7f9ff;color:#17233e;border-color:#d7e0f2}
+.site[data-theme="light"] .contact-form option{background:#fff;color:#17233e}
 .site[data-theme="light"] .contact-form input::placeholder,.site[data-theme="light"] .contact-form textarea::placeholder{color:#8190aa}
-.site[data-theme="light"] .footer{background:#f0f4fd}
-.site[data-theme="light"] .footer-links strong{color:#6253c7}
-.site[data-theme="light"] .footer-bottom{color:#667691}
+/* The footer stays dark on the light site so the bottom of the page stands out. */
+.site[data-theme="light"] .footer{--text:#f5f5fa;--muted:#aeb6c8;--line:rgba(255,255,255,.12);--violet:#b3a8ff;background:linear-gradient(180deg,#141a2e,#0b0f1c);color:var(--text)}
+.site[data-theme="light"] .footer-links strong{color:#b3a8ff}
+.site[data-theme="light"] .footer-bottom{color:#8a91a8}
 .site[data-theme="light"] .insight-card,.site[data-theme="light"] .work-card{background:#fff;border-color:#dfe5f3;box-shadow:var(--card-shadow)}
 .site[data-theme="light"] .tech-grid,.site[data-theme="light"] .process-grid{background:#fff;border-color:var(--line)}
 .site[data-theme="light"] .about-visual{background:linear-gradient(145deg,#dce5ff,#f1eaff)}
@@ -405,9 +408,9 @@ html:has(.site){scroll-behavior:smooth;scroll-padding-top:90px}
 .site .theme-toggle{padding:8px 10px}
 .site .theme-label{display:none}
 .site .nav-links{background:var(--surface);border-color:var(--line)}
-.site .nav-cta{margin-left:auto}}
+}
 @media(max-width:380px){.site .brand{font-size:21px}
-.site .nav-cta{font-size:10px;padding:7px 9px}}
+}
 
 /* ---- Chonryong: our fonts (next/font, served from this site), logo, and the sections our content needs ---- */
 .site{--font:var(--font-dm-sans),'DM Sans',Arial,sans-serif;--display:var(--font-space-grotesk),'Space Grotesk',Arial,sans-serif;min-height:100dvh}
@@ -463,7 +466,6 @@ body:has(.site[data-theme="dark"]){background:#080b15}
 /* The template's light theme leaves these two bands dark, which hides their headings. */
 .site[data-theme="light"] .work-section{background:#eef2ff}
 .site[data-theme="light"] .about-section{background:#f5f7fe}
-.site .nav-cta{white-space:nowrap}
 .site[data-theme="light"] .contact-form label{color:#3d4b66}
 /* "Trusted by": customer logos flowing across (components/site/logo-marquee.tsx) */
 .site .logos-section{padding:34px 0 30px;overflow:hidden}
@@ -471,16 +473,16 @@ body:has(.site[data-theme="dark"]){background:#080b15}
 .site .logos-viewport{overflow:hidden;-webkit-mask-image:linear-gradient(90deg,transparent,#000 8%,#000 92%,transparent);mask-image:linear-gradient(90deg,transparent,#000 8%,#000 92%,transparent)}
 .site .logos-track{display:flex;align-items:center;gap:64px;width:max-content;list-style:none;margin:0;padding:0;animation:site-marquee 40s linear infinite}
 .site .logos-viewport:hover .logos-track{animation-play-state:paused}
-.site .logo-item{display:grid;place-items:center;height:80px;flex-shrink:0}
+.site .logo-item{display:grid;place-items:center;height:112px;flex-shrink:0}
 .site .logo-word{font:700 19px var(--display);letter-spacing:-.5px;color:var(--muted);white-space:nowrap;opacity:.85}
 @media(prefers-reduced-motion:reduce){.site .logos-track{animation:none;flex-wrap:wrap;justify-content:center;width:auto;row-gap:18px}.site .logo-item[aria-hidden="true"]{display:none}.site .logos-viewport{-webkit-mask-image:none;mask-image:none}}
 /* Logos in their own colours. In dark mode each sits on a small white card so dark lettering stays visible. */
-.site .logo-item img{height:56px;width:auto;max-width:210px;object-fit:contain}
-.site[data-theme="dark"] .logo-item:has(img){background:#fff;border-radius:12px;padding:10px 18px;height:80px}
+.site .logo-item img{height:80px;width:auto;max-width:300px;object-fit:contain}
+.site[data-theme="dark"] .logo-item:has(img){background:#fff;border-radius:12px;padding:12px 22px;height:112px}
 .site .logos-preview{padding:22px 0 18px}
 /* Every second row runs the other way. */
 .site .logos-reverse .logos-track{animation-direction:reverse}
-@media(max-width:760px){.site .logo-item{height:64px}.site .logo-item img{height:44px;max-width:160px}.site .logos-track{gap:40px}}
+@media(max-width:760px){.site .logo-item{height:84px}.site .logo-item img{height:60px;max-width:220px}.site .logos-track{gap:40px}}
 /* Services carousel (components/site/service-carousel.tsx): a coloured band with a sliding row of photo cards. */
 .site .svc-band{padding:90px 0 70px;background:linear-gradient(135deg,#2a2466,#14183a 55%,#0c2a3a);position:relative;overflow:hidden}
 .site[data-theme="light"] .svc-band{background:linear-gradient(135deg,#5b4fd6,#4338b8 55%,#1f6f8b)}

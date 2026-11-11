@@ -19,15 +19,9 @@ test("visitors see the company page without signing in; the ERP still needs sign
   await page.waitForLoadState("networkidle");
   await page.screenshot({ path: "test-results/site-desktop.png", fullPage: true });
 
-  // Light by default; the switch turns it dark and the choice survives a reload.
-  const site = page.locator(".site");
-  await expect(site).toHaveAttribute("data-theme", "light");
-  await page.getByRole("button", { name: "Switch to dark theme" }).click();
-  await expect(site).toHaveAttribute("data-theme", "dark");
-  await page.reload();
-  await expect(site).toHaveAttribute("data-theme", "dark");
-  await page.screenshot({ path: "test-results/site-desktop-dark.png", fullPage: true });
-  await page.getByRole("button", { name: "Switch to light theme" }).click();
+  // Light only: there is no dark-theme switch on the public site.
+  await expect(page.locator(".site")).toHaveAttribute("data-theme", "light");
+  await expect(page.getByRole("button", { name: /dark theme/i })).toHaveCount(0);
 
   // The template's styles stay on the public page: the sign-in page keeps the ERP's own look.
   await page.goto("/login");

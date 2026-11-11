@@ -173,34 +173,6 @@ const COLLAB = [
 /** Shown under both cards: what every customer and partner can count on. */
 const PROMISES = ["Written agreements", "Clear pricing", "Regular demos", "Decisions made together", "Long-term support"];
 
-const STEPS = [
-  { symbol: "◎", title: "Discover", text: "We learn your goals, users and constraints, and agree what success looks like." },
-  { symbol: "◇", title: "Plan", text: "A clear scope, timeline and price, with the riskiest questions answered first." },
-  { symbol: "⌘", title: "Build in short cycles", text: "Working software every one to two weeks, so you see progress and steer early." },
-  { symbol: "↗", title: "Launch and support", text: "We release carefully, monitor, and keep improving once real users arrive." },
-];
-
-const MODELS = [
-  { title: "Fixed-scope project", text: "A defined result for an agreed price. Best when the requirements are clear." },
-  { title: "Time and materials", text: "Pay for the work done, and change direction as you learn. Best for evolving products." },
-  { title: "Dedicated team", text: "Engineers who work as part of your team for as long as you need them." },
-];
-
-const WHY = [
-  { title: "AI-first", text: "We look for where AI genuinely helps, and build it in from the start rather than bolting it on." },
-  { title: "Your requirements, not a template", text: "Every project starts from what your business needs, and is built to fit it." },
-  { title: "Clear communication", text: "Regular demos and plain-language updates: you always know where things stand." },
-  { title: "Built to last", text: "Tested, documented and secure, so the software keeps working after launch." },
-];
-
-const TECH = [
-  { area: "AI", items: ["LLMs", "RAG", "AI agents", "PyTorch"] },
-  { area: "DATA", items: ["Python", "SQL", "PostgreSQL", "Pipelines"] },
-  { area: "BACKEND", items: ["FastAPI", "Node.js", "TypeScript", "REST APIs"] },
-  { area: "FRONTEND", items: ["React", "Next.js", "Tailwind CSS", "Mobile"] },
-  { area: "CLOUD", items: ["Docker", "AWS", "Google Cloud", "CI/CD"] },
-];
-
 const FAQ = [
   {
     q: "What kinds of projects do you take on?",
@@ -371,70 +343,6 @@ export default function HomePage() {
             {PROMISES.map((t) => <span key={t}>{t}</span>)}
           </div>
           <Testimonials items={testimonials} />
-        </div>
-      </section>
-
-      <section className="section shell" id="process">
-        <SectionTop
-          title={<>A clear process,<br />and <span className="gradient-text">progress you can see.</span></>}
-          intro="Short cycles and regular demos keep risk low and decisions in your hands."
-        />
-        <div className="process-grid">
-          {STEPS.map((s, i) => (
-            <article key={s.title} className="process-step reveal">
-              <span className="step-number">{String(i + 1).padStart(2, "0")}</span>
-              <div className="step-symbol" aria-hidden="true">{s.symbol}</div>
-              <h3>{s.title}</h3>
-              <p>{s.text}</p>
-            </article>
-          ))}
-        </div>
-        <p className="models-title reveal">WAYS TO WORK WITH US</p>
-        <div className="models">
-          {MODELS.map((m) => (
-            <div key={m.title} className="model reveal">
-              <h3>{m.title}</h3>
-              <p>{m.text}</p>
-            </div>
-          ))}
-        </div>
-      </section>
-
-      <section className="about-section section" id="about">
-        <div className="shell about-grid">
-          <div className="about-visual reveal" aria-hidden="true">
-            <div className="about-ring ring-one" />
-            <div className="about-ring ring-two" />
-            <div className="about-center">BUILD<br /><span>BEYOND</span><span className="about-star">✳</span></div>
-            {COMPANY.location && <span className="about-coordinate">{COMPANY.location.toUpperCase()}</span>}
-          </div>
-          <div className="about-copy reveal">
-            <h2>Small enough to care.<br /><span className="gradient-text">Built to deliver.</span></h2>
-            <p>We believe the best technology feels effortless. Behind that simplicity is careful engineering, close collaboration, and a focus on solving the right problem for each customer.</p>
-            <div className="about-values">
-              {WHY.map((w, i) => (
-                <div key={w.title}>
-                  <span>{String(i + 1).padStart(2, "0")}</span>
-                  <div><h3>{w.title}</h3><p>{w.text}</p></div>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <section className="section shell tech-section" id="technology">
-        <SectionTop
-          title={<>Technology is the tool.<br /><span className="gradient-text">Impact is the goal.</span></>}
-          intro="We choose proven tools for the problem, not for fashion, and favour ones your team can maintain."
-        />
-        <div className="tech-grid reveal">
-          {TECH.map((t) => (
-            <div key={t.area}>
-              <small>{t.area}</small>
-              {t.items.map((i) => <strong key={i}>{i}</strong>)}
-            </div>
-          ))}
         </div>
       </section>
 
