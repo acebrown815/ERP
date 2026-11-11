@@ -26,6 +26,8 @@ class MeOut(BaseModel):
     restricted_access: bool = False  # a hired manager, contractor or freelancer
     can_select_hire: bool = False
     csrf_token: str
+    # They sign in with their company mailbox password (ERP_MAIL_LOGIN_DOMAIN): it is changed in the mailbox.
+    password_from_mailbox: bool = False
 
 
 class ChangePasswordIn(BaseModel):

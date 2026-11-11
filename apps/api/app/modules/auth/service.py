@@ -1,6 +1,8 @@
 import uuid
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from typing import Literal
 
 import structlog
 from sqlalchemy import func, or_, select, update
@@ -32,6 +34,25 @@ _window = get_settings().login_lockout_minutes * 60
 _pair_failures = FailureLimiter(_window)
 _ip_failures = FailureLimiter(_window)
 _confirm_failures = FailureLimiter(_window)
+
+
+# Signing in with the company mailbox password (the mail module registers the check at startup). The check says
+# "accepted" (the mail server took the password), "rejected" (it refused it, and it is this person's sign-in), or
+# "skip" (not for this person, or the mail server can't be reached: the ERP's own password decides).
+MailboxVerdict = Literal["accepted", "rejected", "skip"]
+MailboxCheck = Callable[[AsyncSession, "User", str], Awaitable[MailboxVerdict]]
+_mailbox_check: MailboxCheck | None = None
+
+
+def use_mailbox_sign_in(check: MailboxCheck) -> None:
+    global _mailbox_check
+    _mailbox_check = check
+
+
+def password_from_mailbox(email: str) -> bool:
+    """This address signs in with its mailbox password (ERP_MAIL_LOGIN_DOMAIN)."""
+    domain = get_settings().mail_login_domain.strip().lower().lstrip("@")
+    return bool(domain) and _mailbox_check is not None and email.strip().lower().endswith(f"@{domain}")
 
 
 @dataclass
@@ -97,7 +118,20 @@ async def login(
         await session.commit()
         raise TooManyRequests(TOO_MANY_ATTEMPTS)
 
-    ok = verify_password(user.password_hash if user else None, password)
+    verdict: MailboxVerdict = "skip"
+    if user is not None and user.is_active and _mailbox_check is not None and password_from_mailbox(user.email):
+        verdict = await _mailbox_check(session, user, password)
+    if verdict == "accepted":
+        ok = True
+        assert user is not None
+        if not verify_password(user.password_hash, password):
+            # Kept in step with the mailbox, so sign-in still works while the mail server can't be reached.
+            user.password_hash = hash_password(password)
+            user.password_changed_at = now
+    elif verdict == "rejected":
+        ok = False
+    else:
+        ok = verify_password(user.password_hash if user else None, password)
     if not ok or user is None or not user.is_active:
         _pair_failures.hit(pair)
         _ip_failures.hit(address)
@@ -179,6 +213,17 @@ async def change_password(
     session: AsyncSession, *, user_id: uuid.UUID, session_id: uuid.UUID, current: str, new: str
 ) -> None:
     user = await get_user(session, user_id)
+    if password_from_mailbox(user.email):
+        raise ValidationFailed(
+            "Your password is your mailbox password",
+            errors=[
+                field_error(
+                    "new_password",
+                    "Change it in your company mailbox (Namecheap Private Email), then sign in with the new one",
+                    "managed_by_mailbox",
+                )
+            ],
+        )
     if not confirm_password(user, current):
         raise ValidationFailed(
             "Current password is wrong",

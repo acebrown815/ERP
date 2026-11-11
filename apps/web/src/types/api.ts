@@ -7796,6 +7796,11 @@ export interface components {
             can_select_hire: boolean;
             /** Csrf Token */
             csrf_token: string;
+            /**
+             * Password From Mailbox
+             * @default false
+             */
+            password_from_mailbox: boolean;
         };
         /** MemberIn */
         MemberIn: {

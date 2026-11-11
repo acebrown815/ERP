@@ -21,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import get_settings
 from app.core.db import SessionLocal
 from app.core.errors import Conflict, NotFound, ValidationFailed, field_error
+from app.modules.auth import api as auth
 from app.modules.calendar import api as calendar
 from app.modules.mail import crypto, parse, transport
 from app.modules.mail.models import MailAccount, MailFolder, MailMessage
@@ -68,6 +69,14 @@ async def connect_account(
         raise ValidationFailed(str(exc), errors=[field_error("password", "Wrong address or password")]) from exc
     except transport.MailServerError as exc:
         raise ValidationFailed(str(exc), errors=[field_error("email", "Couldn't reach the mail server")]) from exc
+    return await _save_account(
+        session, user_id=user_id, email=email, password=password, display_name=display_name, login=login
+    )
+
+
+async def _save_account(
+    session: AsyncSession, *, user_id: uuid.UUID, email: str, password: str, display_name: str, login: str
+) -> MailAccount:
     account = await account_for(session, user_id)
     if account is not None and account.email.lower() != email.lower():
         # A different mailbox: start again, nothing of the old one is kept.
@@ -79,9 +88,52 @@ async def connect_account(
         session.add(account)
     account.email, account.display_name, account.username = email, display_name, login
     account.password_encrypted = crypto.encrypt(password)
-    account.status, account.last_error = "syncing", None
+    if account.last_synced_at is None or account.status == "error":
+        account.status, account.last_error = "syncing", None
     await session.flush()
     return account
+
+
+# ---- signing in to the ERP with the mailbox password ------------------------------------------------
+
+
+def signs_in_with_mailbox(account: MailAccount, user_email: str) -> bool:
+    """This mailbox is the person's ERP sign-in: it connects (and its password is refreshed) at every sign-in."""
+    return auth.password_from_mailbox(user_email) and account.username.lower() == user_email.strip().lower()
+
+
+def _imap_sign_in(username: str, password: str) -> None:
+    transport.connect(username, password).close()
+
+
+async def sign_in_check(session: AsyncSession, user: Any, password: str) -> auth.MailboxVerdict:
+    """At ERP sign-in, for addresses at ERP_MAIL_LOGIN_DOMAIN: the mail server checks the password, and when it
+    accepts it the mailbox is connected (or its saved password refreshed), so Mail works with nothing to set up.
+
+    Once someone has signed in with their mailbox, the mail server decides: a password it refuses is refused here
+    too, even one the ERP knew. Before that (no mailbox yet), their ERP password still works. While the mail
+    server can't be reached, the password of their last successful sign-in works."""
+    account = await account_for(session, user.id)
+    linked = account is not None and signs_in_with_mailbox(account, user.email)
+    try:
+        await _blocking(_imap_sign_in, user.email, password)
+    except transport.LoginFailed:
+        return "rejected" if linked else "skip"
+    except (transport.MailServerError, OSError):
+        log.warning("mail.sign_in_server_unreachable", user=str(user.id))
+        return "skip"
+    try:
+        await _save_account(
+            session,
+            user_id=user.id,
+            email=user.email,
+            password=password,
+            display_name=account.display_name if account and linked else user.full_name,
+            login=user.email,
+        )
+    except ValidationFailed:  # ERP_MAIL_SECRET_KEY not set: sign in, but the mailbox can't be saved
+        log.warning("mail.sign_in_not_saved", user=str(user.id))
+    return "accepted"
 
 
 async def disconnect(session: AsyncSession, user_id: uuid.UUID) -> None:

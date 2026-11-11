@@ -62,6 +62,7 @@ async def _me(session: AsyncSession, user_id: uuid.UUID, csrf: str) -> MeOut:
         can_select_hire="projects.manage" in grants
         or ("projects.create_own" in grants and bool(own and await employees.is_full_time(session, own))),
         csrf_token=csrf,
+        password_from_mailbox=service.password_from_mailbox(user.email),
     )
 
 

@@ -35,6 +35,7 @@ from app.modules.dev_search.router import router as dev_search_router
 from app.modules.employees import setup as employees_setup
 from app.modules.employees.router import router as employees_router
 from app.modules.imports.router import router as imports_router
+from app.modules.mail import setup as mail_setup
 from app.modules.mail.router import router as mail_router
 from app.modules.parties import setup as parties_setup
 from app.modules.parties.router import router as parties_router
@@ -88,6 +89,7 @@ SETUPS = (
     tasks_setup,
     backups_setup,
     platform_bids_setup,
+    mail_setup,
 )
 ROUTERS = (
     auth_router,

@@ -50,6 +50,9 @@ class Settings(BaseSettings):
     mail_sync_seconds: int = 120
     mail_initial_messages: int = 200  # per folder, when a mailbox is first connected
     mail_max_send_bytes: int = 20 * 1024 * 1024
+    # Staff with an address at this domain sign in to the ERP with their mailbox password, checked by the mail
+    # server, and their mailbox connects by itself. Empty: off (set it once everyone's mailbox exists).
+    mail_login_domain: str = ""
 
     log_json: bool = False
     log_level: str = "INFO"

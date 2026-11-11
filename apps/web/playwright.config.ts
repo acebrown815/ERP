@@ -35,6 +35,7 @@ export default defineConfig({
         ERP_DATABASE_URL: databaseUrl,
         ERP_ENV: "test",
         ERP_MAIL_BACKEND: "fake",
+        ERP_MAIL_LOGIN_DOMAIN: "chonryong.com", // staff @chonryong.com sign in with their mailbox password
         ERP_FAST_PASSWORD_HASHING: "true",
         ERP_ATTACHMENTS_DIR: path.join(__dirname, "..", "api", "var", "e2e", "attachments"),
         ERP_BACKUPS_DIR: path.join(__dirname, "..", "api", "var", "e2e", "backups"),

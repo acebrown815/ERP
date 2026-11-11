@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { api, ApiError } from "@/lib/api";
+import { useMe } from "@/lib/session";
 
 const schema = z
   .object({
@@ -22,6 +23,7 @@ const schema = z
 type Values = z.infer<typeof schema>;
 
 export function ChangePasswordDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
+  const me = useMe();
   const form = useForm<Values>({ resolver: zodResolver(schema), defaultValues: { current_password: "", new_password: "", confirm: "" } });
   const { errors, isSubmitting } = form.formState;
 
@@ -43,6 +45,23 @@ export function ChangePasswordDialog({ open, onOpenChange }: { open: boolean; on
       }
     }
   });
+
+  if (me.password_from_mailbox) {
+    return (
+      <Dialog open={open} onOpenChange={onOpenChange}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Change password</DialogTitle>
+            <DialogDescription>
+              You sign in with your company mailbox password. Change it in your mailbox (Namecheap Private Email webmail), then sign in
+              here with the new one. Your mail in the ERP keeps working.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter><Button onClick={() => onOpenChange(false)}>OK</Button></DialogFooter>
+        </DialogContent>
+      </Dialog>
+    );
+  }
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
