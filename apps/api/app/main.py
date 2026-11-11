@@ -33,6 +33,7 @@ from app.modules.compensation.router import router as compensation_router
 from app.modules.employees import setup as employees_setup
 from app.modules.employees.router import router as employees_router
 from app.modules.imports.router import router as imports_router
+from app.modules.mail import setup as mail_setup
 from app.modules.mail.router import router as mail_router
 from app.modules.parties import setup as parties_setup
 from app.modules.parties.router import router as parties_router
@@ -82,6 +83,7 @@ SETUPS = (
     salary_setup,
     tasks_setup,
     backups_setup,
+    mail_setup,
 )
 ROUTERS = (
     auth_router,

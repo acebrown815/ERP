@@ -139,10 +139,17 @@ function MailSettings({ mailbox, onClose }: { mailbox: Mailbox; onClose: () => v
           <div className="flex flex-col gap-4">
             <FormField id="ms_name" label="Your name, as recipients see it"><Input id="ms_name" value={name} onChange={(e) => setName(e.target.value)} /></FormField>
             <FormField id="ms_sig" label="Signature" hint="Added below new emails and replies."><Textarea id="ms_sig" rows={4} value={signature} onChange={(e) => setSignature(e.target.value)} /></FormField>
-            <div className="flex flex-wrap gap-2">
-              <Button variant="outline" size="sm" onClick={() => setReconnect(true)}>Change password</Button>
-              <Button variant="outline" size="sm" className="text-destructive" onClick={() => setConfirm(true)}>Remove mailbox</Button>
-            </div>
+            {account.signs_in_with_erp ? (
+              <p className="flex items-start gap-2 rounded-md border bg-muted/40 p-3 text-xs text-muted-foreground">
+                <Lock className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+                <span>This mailbox connects when you sign in to the ERP, with the same password. To change the password, change it in your mailbox (Namecheap Private Email webmail), then sign in here with the new one.</span>
+              </p>
+            ) : (
+              <div className="flex flex-wrap gap-2">
+                <Button variant="outline" size="sm" onClick={() => setReconnect(true)}>Change password</Button>
+                <Button variant="outline" size="sm" className="text-destructive" onClick={() => setConfirm(true)}>Remove mailbox</Button>
+              </div>
+            )}
             <DialogFooter>
               <Button variant="outline" onClick={onClose}>Cancel</Button>
               <Button loading={save.isPending} onClick={() => save.mutate()}>Save</Button>
@@ -272,6 +279,11 @@ function MailboxView({ mailbox }: { mailbox: Mailbox }) {
   const [compose, setCompose] = useState<ComposeMode | null>(null);
   const [settings, setSettings] = useState(false);
   const folders = useQuery({ queryKey: ["mail", "folders"], queryFn: () => api.get<MailFolder[]>("/mail/folders"), refetchInterval: 60_000 });
+  // A mailbox connected at sign-in is copied the first time Mail is opened (the worker would within 2 minutes).
+  const firstCopy = account.status === "syncing" && !account.last_synced_at;
+  useEffect(() => {
+    if (firstCopy) api.post("/mail/sync").then(() => qc.invalidateQueries({ queryKey: ["mail"] })).catch(() => {});
+  }, [firstCopy, qc]);
   // Each time the mailbox finishes updating (the first copy, the worker, Refresh), show what it brought.
   useEffect(() => {
     if (account.last_synced_at) {
@@ -410,6 +422,7 @@ function MailboxView({ mailbox }: { mailbox: Mailbox }) {
 }
 
 export default function MailPage() {
+  const me = useMe();
   const q = useQuery({ queryKey: ["mail", "account"], queryFn: () => api.get<Mailbox>("/mail/account"), refetchInterval: (query) => (query.state.data?.account?.status === "syncing" ? 3000 : 60_000) });
   if (q.isError) return <ErrorState error={q.error} onRetry={() => q.refetch()} />;
   if (!q.data) return <TableSkeleton />;
@@ -420,7 +433,11 @@ export default function MailPage() {
         <Card className="max-w-xl">
           <CardHeader>
             <CardTitle>Connect your mailbox</CardTitle>
-            <CardDescription>Use your @chonryong.com address and its mailbox password. Your email stays on the mail server; the ERP keeps a copy to show and search it.</CardDescription>
+            <CardDescription>
+              {me.password_from_mailbox
+                ? "Your mailbox connects by itself when you sign in to the ERP with your mailbox password. Sign out and in again, or connect it here."
+                : "Use your @chonryong.com address and its mailbox password. Your email stays on the mail server; the ERP keeps a copy to show and search it."}
+            </CardDescription>
           </CardHeader>
           <CardContent><ConnectForm mailbox={q.data} /></CardContent>
         </Card>

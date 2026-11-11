@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { signIn } from "./helpers";
+import { PASSWORD, signIn } from "./helpers";
 
 // The API runs with ERP_MAIL_BACKEND=fake (playwright.config.ts): an in-memory mail server where any address can
 // sign in, and mail sent to an address that has signed in lands in its inbox.
@@ -78,4 +78,36 @@ test("employees read, send and reply to email in the ERP, and nobody else sees t
   await admin.goto("/mail");
   await expect(admin.getByRole("heading", { name: "Connect your mailbox" })).toBeVisible();
   for (const p of [alice, bob, admin]) await p.close();
+});
+
+test("staff at the company domain sign in with their mailbox password, and Mail is ready", async ({ browser, playwright }) => {
+  // An administrator creates the ERP user, with an ERP password the person never needs.
+  const api = await playwright.request.newContext({ baseURL: test.info().project.use.baseURL });
+  const res = await api.post("/api/v1/auth/login", { data: { email: "admin@example.com", password: PASSWORD } });
+  const csrf = ((await res.json()) as { csrf_token: string }).csrf_token;
+  const roles = (await (await api.get("/api/v1/roles")).json()) as { id: string; key: string }[];
+  const created = await api.post("/api/v1/users", {
+    headers: { "X-CSRF-Token": csrf },
+    data: { email: "dana@chonryong.com", full_name: "Dana Mailbox", password: "erp-password-unused-1", role_ids: [roles.find((r) => r.key === "employee")!.id] },
+  });
+  expect(created.ok()).toBe(true);
+  await api.dispose();
+
+  // Dana signs in with her mailbox password (the pretend mail server accepts it as her mailbox's).
+  const page = await browser.newPage();
+  await page.goto("/login");
+  await page.getByLabel("Email").fill("dana@chonryong.com");
+  await page.getByLabel("Password").fill("dana-mailbox-pass-1");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page).toHaveURL(/\/dashboard/);
+
+  // Mail is connected already: no form, her inbox is there.
+  await page.getByRole("link", { name: "Mail", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Connect your mailbox" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /Welcome to your mailbox/ })).toBeVisible({ timeout: 15_000 });
+  await page.getByRole("button", { name: "Mail settings" }).click();
+  await expect(page.getByText("This mailbox connects when you sign in to the ERP")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Remove mailbox" })).toHaveCount(0);
+  await page.screenshot({ path: "test-results/mail-sign-in.png", fullPage: true });
+  await page.close();
 });

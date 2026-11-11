@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.core.db import SessionLocal, get_session
-from app.core.errors import NotFound, ValidationFailed, field_error
+from app.core.errors import Conflict, NotFound, ValidationFailed, field_error
 from app.core.pagination import Page, PageParams, page_params, paginate
 from app.modules.auth.api import CurrentUser, current_user
 from app.modules.employees import api as employees
@@ -39,6 +39,7 @@ class MailAccountOut(BaseModel):
     last_error: str | None
     last_synced_at: datetime | None
     signature: str
+    signs_in_with_erp: bool = False  # connected at ERP sign-in: no password or removal here
 
 
 class MailboxOut(BaseModel):
@@ -140,6 +141,12 @@ def _row(m: MailMessage) -> MailMessageRow:
     return row
 
 
+def _account_out(account: MailAccount, user: CurrentUser) -> MailAccountOut:
+    out = MailAccountOut.model_validate(account)
+    out.signs_in_with_erp = service.signs_in_with_mailbox(account, user.email)
+    return out
+
+
 async def _sync_later(account_id: uuid.UUID) -> None:
     async with SessionLocal() as session:
         await service.sync_account(session, account_id)
@@ -152,7 +159,7 @@ async def _sync_later(account_id: uuid.UUID) -> None:
 @router.get("/mail/account", response_model=MailboxOut)
 async def get_mailbox(user: CurrentUser = Depends(current_user), session: AsyncSession = Depends(get_session)) -> Any:
     account = await service.account_for(session, user.id)
-    return MailboxOut(account=MailAccountOut.model_validate(account) if account else None, server=_server())
+    return MailboxOut(account=_account_out(account, user) if account else None, server=_server())
 
 
 @router.put("/mail/account", response_model=MailAccountOut)
@@ -161,7 +168,7 @@ async def connect_mailbox(
     background: BackgroundTasks,
     user: CurrentUser = Depends(current_user),
     session: AsyncSession = Depends(get_session),
-) -> MailAccount:
+) -> MailAccountOut:
     """Connect your mailbox (or change its password). The mail is copied in the background."""
     account = await service.connect_account(
         session,
@@ -174,17 +181,17 @@ async def connect_mailbox(
     account.signature = body.signature
     await session.commit()
     background.add_task(_sync_later, account.id)
-    return account
+    return _account_out(account, user)
 
 
 @router.patch("/mail/account", response_model=MailAccountOut)
 async def update_mailbox(
     body: MailSettingsIn, user: CurrentUser = Depends(current_user), session: AsyncSession = Depends(get_session)
-) -> MailAccount:
+) -> MailAccountOut:
     account = await service.require_account(session, user.id)
     account.display_name, account.signature = body.display_name.strip(), body.signature
     await session.commit()
-    return account
+    return _account_out(account, user)
 
 
 @router.delete("/mail/account", status_code=204)
@@ -192,6 +199,9 @@ async def disconnect_mailbox(
     user: CurrentUser = Depends(current_user), session: AsyncSession = Depends(get_session)
 ) -> None:
     """Remove the mailbox from the ERP. The mail stays on the mail server."""
+    account = await service.require_account(session, user.id)
+    if service.signs_in_with_mailbox(account, user.email):
+        raise Conflict("This mailbox is your ERP sign-in: it connects again every time you sign in")
     await service.disconnect(session, user.id)
     await session.commit()
 
@@ -199,12 +209,12 @@ async def disconnect_mailbox(
 @router.post("/mail/sync", response_model=MailAccountOut)
 async def sync_now(
     user: CurrentUser = Depends(current_user), session: AsyncSession = Depends(get_session)
-) -> MailAccount:
+) -> MailAccountOut:
     account = await service.require_account(session, user.id)
     await service.sync_account(session, account.id)
     await session.commit()
     await session.refresh(account)
-    return account
+    return _account_out(account, user)
 
 
 @router.get("/mail/folders", response_model=list[MailFolderOut])

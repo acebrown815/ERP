@@ -6264,6 +6264,11 @@ export interface components {
             last_synced_at: string | null;
             /** Signature */
             signature: string;
+            /**
+             * Signs In With Erp
+             * @default false
+             */
+            signs_in_with_erp: boolean;
         };
         /** MailAddressOut */
         MailAddressOut: {
@@ -6480,6 +6485,11 @@ export interface components {
             can_select_hire: boolean;
             /** Csrf Token */
             csrf_token: string;
+            /**
+             * Password From Mailbox
+             * @default false
+             */
+            password_from_mailbox: boolean;
         };
         /** MemberIn */
         MemberIn: {
