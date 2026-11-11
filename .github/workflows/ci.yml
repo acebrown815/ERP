@@ -93,7 +93,20 @@ jobs:
       - run: pip install -e .
         working-directory: apps/api
       - run: npm ci
-      - run: npx playwright install --with-deps chromium
+      # The browser itself: downloaded from Playwright's CDN, no Ubuntu packages needed.
+      - run: npx playwright install chromium
+      - name: Browser system packages (best effort)
+        # Extra fonts and libraries from Ubuntu. The runner's default mirror (azure.archive.ubuntu.com) is sometimes
+        # unreachable for hours, so use Ubuntu's main archive, retry, and never fail the run over it: the runner
+        # image already has what headless Chromium needs to run the tests.
+        continue-on-error: true
+        run: |
+          sudo sed -i 's|azure\.archive\.ubuntu\.com|archive.ubuntu.com|g' /etc/apt/sources.list.d/*.sources /etc/apt/sources.list 2>/dev/null || true
+          for attempt in 1 2 3; do
+            npx playwright install-deps chromium && exit 0
+            echo "Attempt $attempt failed; retrying in 20s"; sleep 20
+          done
+          echo "::warning::Could not install Playwright's Ubuntu packages; running the tests with what the runner has."
       - run: npm run test:e2e
       - uses: actions/upload-artifact@v4
         if: failure()
