@@ -14,7 +14,7 @@ const NAV = [
 ];
 
 /** The public site's header: navigation (a menu on phones) and staff sign-in. */
-export function SiteHeader() {
+export function SiteHeader({ name }: { name: string }) {
   const [open, setOpen] = useState(false);
 
   useEffect(() => {
@@ -26,11 +26,11 @@ export function SiteHeader() {
   return (
     <header className="site-header" id="top">
       <div className="shell nav">
-        <Link className="brand" href="/" aria-label={`${COMPANY.name} home`}>
+        <Link className="brand" href="/" aria-label={`${name} home`}>
           {/* eslint-disable-next-line @next/next/no-img-element -- small static logo */}
           <img className="brand-logo" src={LOGO} alt="" width={40} height={40} />
           <span>
-            {COMPANY.name}
+            {name}
             <small>{COMPANY.tagline.toUpperCase()}</small>
           </span>
         </Link>

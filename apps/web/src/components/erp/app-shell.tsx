@@ -17,6 +17,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Badge } from "@/components/ui/misc";
+import { useCompany } from "@/lib/queries";
 import { useLogout, useMe } from "@/lib/session";
 import { LOGO, SITE_NAME } from "@/lib/site";
 import { cn } from "@/lib/utils";
@@ -96,12 +97,14 @@ function UserMenu() {
 const COLLAPSED_KEY = "nav.collapsed";
 
 function Brand({ compact = false }: { compact?: boolean }) {
+  // The display name from Settings → Company; the built-in name until it loads. Saving there updates this at once.
+  const name = useCompany().data?.name || SITE_NAME;
   return (
-    <Link href="/dashboard" title={SITE_NAME}
+    <Link href="/dashboard" title={name}
       className={cn("flex h-14 shrink-0 items-center gap-2 font-semibold text-white", compact ? "justify-center" : "px-5")}>
       {/* eslint-disable-next-line @next/next/no-img-element -- small static logo, no optimisation needed */}
       <img src={LOGO} alt="" width={28} height={28} className="size-7 shrink-0 rounded-full bg-white" />
-      {!compact && <span className="truncate">{SITE_NAME}</span>}
+      {!compact && <span className="truncate">{name}</span>}
     </Link>
   );
 }

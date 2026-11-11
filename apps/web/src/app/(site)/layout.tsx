@@ -6,6 +6,7 @@ import { AccountLink } from "@/components/site/account-link";
 import { SiteEffects } from "@/components/site/site-effects";
 import { SiteHeader } from "@/components/site/site-header";
 import { COMPANY } from "@/lib/company";
+import { companyName } from "@/lib/company-name";
 import { servicesPreview } from "@/lib/services-preview";
 import { LOGO } from "@/lib/site";
 
@@ -16,7 +17,8 @@ import "./site.css";
 const dmSans = DM_Sans({ subsets: ["latin"], variable: "--font-dm-sans", display: "swap" });
 const spaceGrotesk = Space_Grotesk({ subsets: ["latin"], variable: "--font-space-grotesk", display: "swap" });
 
-export default function SiteLayout({ children }: { children: ReactNode }) {
+export default async function SiteLayout({ children }: { children: ReactNode }) {
+  const name = await companyName();
   const year = new Date().getFullYear();
   const details = [COMPANY.legalName, COMPANY.registrationNumber && `Reg. no. ${COMPANY.registrationNumber}`].filter(Boolean);
   // The footer lists the same services the home page shows, so the two never disagree.
@@ -26,7 +28,7 @@ export default function SiteLayout({ children }: { children: ReactNode }) {
       <a className="skip-link" href="#main">Skip to content</a>
       <div className="cursor-glow" aria-hidden="true" />
       <div className="noise" aria-hidden="true" />
-      <SiteHeader />
+      <SiteHeader name={name} />
       <main id="main">{children}</main>
       <footer className="footer">
         <div className="shell">
@@ -35,7 +37,7 @@ export default function SiteLayout({ children }: { children: ReactNode }) {
               <Link className="brand" href="/">
                 {/* eslint-disable-next-line @next/next/no-img-element -- small static logo */}
                 <img className="brand-logo" src={LOGO} alt="" width={40} height={40} />
-                <span>{COMPANY.name}</span>
+                <span>{name}</span>
               </Link>
               <p>
                 {COMPANY.tagline}. We build software, AI and data products for companies, and work as the engineering
@@ -69,7 +71,7 @@ export default function SiteLayout({ children }: { children: ReactNode }) {
             </div>
           </div>
           <div className="footer-bottom">
-            <span>© {year} {COMPANY.name.toUpperCase()}. ALL RIGHTS RESERVED.</span>
+            <span>© {year} {name.toUpperCase()}. ALL RIGHTS RESERVED.</span>
             {details.map((d) => <span key={d}>{d}</span>)}
             <a href="#top">BACK TO TOP ↑</a>
           </div>

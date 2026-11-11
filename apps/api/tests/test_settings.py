@@ -163,3 +163,16 @@ async def test_attachments(admin, client_as: ClientFactory) -> None:  # type: ig
         files={"file": ("a.txt", io.BytesIO(b"hi"), "text/plain")},
     )
     assert unknown.status_code == 422
+
+
+async def test_public_company_shows_only_the_display_name(admin) -> None:  # type: ignore[no-untyped-def]
+    from tests.conftest import new_client
+
+    company = (await admin.get("/api/v1/settings/company")).json()
+    res = await admin.patch("/api/v1/settings/company", json={"version": company["version"], "name": "Acme Software"})
+    assert res.status_code == 200, res.text
+
+    async with new_client() as anonymous:
+        public = await anonymous.get("/api/v1/public/company")
+    assert public.status_code == 200, public.text
+    assert public.json() == {"name": "Acme Software"}

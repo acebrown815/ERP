@@ -12,7 +12,8 @@ test("visitors see the company page without signing in; the ERP still needs sign
   await expect(page.getByRole("heading", { name: "Our Services" })).toBeVisible();
   await expect(page.locator("article.svc-card")).toHaveCount(10);
   await expect(page.locator('img[src*="customers-preview"]').first()).toBeAttached();
-  await expect(page.getByRole("link", { name: "Chonryong home" })).toBeVisible(); // our logo and name, not the template's
+  // Our logo and the display name from Settings → Company (lib/company-name.ts), not the template's.
+  await expect(page.locator(".site-header .brand")).toHaveAttribute("aria-label", / home$/);
   await expect(page.getByText(/novaforge|example.com/i)).toHaveCount(0);
   await expect(page.getByText("Local preview only")).toHaveCount(0);
   await expect(page.getByText("[Placeholder until")).toHaveCount(0); // lib/testimonials-preview.ts

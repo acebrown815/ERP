@@ -7,6 +7,7 @@ import { ServiceCarousel } from "@/components/site/service-carousel";
 import { Testimonials } from "@/components/site/testimonials";
 import { Typewriter } from "@/components/site/typewriter";
 import { COMPANY } from "@/lib/company";
+import { companyDescription, companyName } from "@/lib/company-name";
 import { CUSTOMERS, CUSTOMERS_TITLE } from "@/lib/customers";
 import { previewRows } from "@/lib/customers-preview";
 import { heroPreview } from "@/lib/hero-preview";
@@ -15,20 +16,26 @@ import { TESTIMONIALS } from "@/lib/testimonials";
 import { testimonialsPreview } from "@/lib/testimonials-preview";
 import { LOGO } from "@/lib/site";
 
-export const metadata: Metadata = {
-  title: { absolute: `${COMPANY.name}: ${COMPANY.tagline}` },
-  description: COMPANY.description,
-  alternates: { canonical: "/" },
-  openGraph: {
-    title: `${COMPANY.name}: ${COMPANY.tagline}`,
-    description: COMPANY.description,
-    url: "/",
-    siteName: COMPANY.name,
-    type: "website",
-    images: [{ url: "/images/share.jpg", width: 1200, height: 630, alt: `${COMPANY.name}: ${COMPANY.tagline}` }],
-  },
-  twitter: { card: "summary_large_image", title: `${COMPANY.name}: ${COMPANY.tagline}`, description: COMPANY.description, images: ["/images/share.jpg"] },
-};
+// The name comes from Settings → Company (lib/company-name.ts), read fresh on every request.
+export async function generateMetadata(): Promise<Metadata> {
+  const name = await companyName();
+  const title = `${name}: ${COMPANY.tagline}`;
+  const description = companyDescription(name);
+  return {
+    title: { absolute: title },
+    description,
+    alternates: { canonical: "/" },
+    openGraph: {
+      title,
+      description,
+      url: "/",
+      siteName: name,
+      type: "website",
+      images: [{ url: "/images/share.jpg", width: 1200, height: 630, alt: title }],
+    },
+    twitter: { card: "summary_large_image", title, description, images: ["/images/share.jpg"] },
+  };
+}
 
 // ---- the illustrations on the service cards (pure CSS/SVG, from the template; two drawn for our data services) ----
 
@@ -209,7 +216,9 @@ function SectionTop({ title, intro }: { title: ReactNode; intro?: string }) {
   );
 }
 
-export default function HomePage() {
+export default async function HomePage() {
+  const name = await companyName();
+  const description = companyDescription(name);
   const hero = heroPreview();
   const svcPreview = servicesPreview();
   // Real testimonials once there are some; until then, the dev server shows the git-ignored samples.
@@ -217,9 +226,9 @@ export default function HomePage() {
   const organization = {
     "@context": "https://schema.org",
     "@type": "Organization",
-    name: COMPANY.name,
+    name,
     url: COMPANY.url,
-    description: COMPANY.description,
+    description,
     logo: `${COMPANY.url}${LOGO}`,
     ...(COMPANY.email ? { email: COMPANY.email } : {}),
     ...(COMPANY.phone ? { telephone: COMPANY.phone } : {}),
@@ -249,7 +258,7 @@ export default function HomePage() {
           <div className="hero-copy">
             <div className="eyebrow"><span className="pulse" /> {COMPANY.tagline.toUpperCase()} <span className="eyebrow-line" /> BUILT TO YOUR REQUIREMENTS</div>
             <h1>Software &amp; AI<br /><em>built around</em> <span className="outline-word">your business.</span></h1>
-            <p className="hero-lede">{COMPANY.description}</p>
+            <p className="hero-lede">{description}</p>
             <div className="hero-actions">
               <a className="button button-primary" href="#contact">Start a project <span aria-hidden="true">↗</span></a>
               <a className="text-link" href="#services">Explore what we do <span aria-hidden="true">↘</span></a>

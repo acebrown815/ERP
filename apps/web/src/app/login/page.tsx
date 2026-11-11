@@ -1,7 +1,7 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
 import { useForm } from "react-hook-form";
@@ -73,13 +73,16 @@ function LoginForm() {
 }
 
 export default function LoginPage() {
+  // The display name from Settings → Company; this endpoint needs no sign-in.
+  const company = useQuery({ queryKey: ["public-company"], queryFn: () => api.get<{ name: string }>("/public/company") });
+  const name = company.data?.name || SITE_NAME;
   return (
     <div className="flex min-h-dvh items-center justify-center bg-muted/40 px-4">
       <div className="w-full max-w-sm">
         <div className="mb-6 text-center">
           {/* eslint-disable-next-line @next/next/no-img-element -- small static logo, no optimisation needed */}
           <img src={LOGO} alt="" width={64} height={64} className="mx-auto mb-3 size-16 rounded-full bg-white" />
-          <p className="mb-1 text-sm font-medium text-muted-foreground">{SITE_NAME}</p>
+          <p className="mb-1 text-sm font-medium text-muted-foreground">{name}</p>
           <h1 className="text-xl font-semibold">Sign in</h1>
           <p className="mt-1 text-sm text-muted-foreground">Use the account your administrator created for you.</p>
         </div>

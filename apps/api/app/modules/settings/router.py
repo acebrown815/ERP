@@ -106,6 +106,17 @@ class RateLookupOut(BaseModel):
     method: str
 
 
+class PublicCompanyOut(BaseModel):
+    name: str
+
+
+@router.get("/public/company", response_model=PublicCompanyOut)
+async def get_public_company(session: AsyncSession = Depends(get_session)) -> Any:
+    """No sign-in: the public website shows the display name from Settings → Company. Only the name, nothing else."""
+    company = await service.get_company(session)
+    return PublicCompanyOut(name=company.name)
+
+
 @router.get("/settings/company", response_model=CompanyOut)
 async def get_company(user: CurrentUser = Depends(current_user), session: AsyncSession = Depends(get_session)) -> Any:
     company = await service.get_company(session)
