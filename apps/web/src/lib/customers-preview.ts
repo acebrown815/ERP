@@ -32,6 +32,5 @@ function row(folder: string, title: string): PreviewRow | null {
 }
 
 export function previewRows(): PreviewRow[] {
-  if (process.env.NODE_ENV !== "development") return [];
   return [row("clients", "Clients"), row("partners", "Partners")].filter((r): r is PreviewRow => r !== null);
 }

@@ -15,7 +15,6 @@ export type ServicesPreview = { title: string; intro: string; services: PreviewS
 const DIR = path.join(process.cwd(), "public", "images", "services-preview");
 
 export function servicesPreview(): ServicesPreview | null {
-  if (process.env.NODE_ENV !== "development") return null;
   try {
     const data = JSON.parse(readFileSync(path.join(DIR, "services.json"), "utf8")) as ServicesPreview;
     if (!data.services?.length) return null;
