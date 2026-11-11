@@ -11,7 +11,6 @@ import path from "node:path";
 export type HeroPreview = { video: string; line1: string; line2: string; words: string[]; sub?: string };
 
 export function heroPreview(): HeroPreview | null {
-  if (process.env.NODE_ENV !== "development") return null;
   try {
     const dir = path.join(process.cwd(), "public", "images", "hero-preview");
     const data = JSON.parse(readFileSync(path.join(dir, "hero.json"), "utf8")) as HeroPreview;

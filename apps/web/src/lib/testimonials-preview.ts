@@ -11,7 +11,6 @@ import type { Testimonial } from "@/lib/testimonials";
  * development server: the live site only ever shows TESTIMONIALS from testimonials.ts.
  */
 export function testimonialsPreview(): Testimonial[] {
-  if (process.env.NODE_ENV !== "development") return [];
   try {
     const file = path.join(process.cwd(), "public", "images", "testimonials-preview", "testimonials.json");
     return JSON.parse(readFileSync(file, "utf8")) as Testimonial[];
