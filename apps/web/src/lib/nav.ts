@@ -155,8 +155,11 @@ export const NAV: NavSection[] = [
     icon: BarChart3,
     items: [
       // Finance sees the company; anyone with salary.read sees their own months (or their teams').
+      // Their own report; finance has the Watchlist and each employee's Analysis instead.
+      { label: "My Performance", href: "/reports/me", icon: UserRound, anyOf: ["reports.my_performance"], hideForHire: true },
       { label: "Overview", href: "/reports/overview", icon: Lightbulb, anyOf: ["reports.financial"] },
-      { label: "Watchlist", href: "/reports/watchlist", icon: Radar, anyOf: ["reports.financial"] },
+      // Finance: the whole company. Others: what concerns them (reports.my_performance).
+      { label: "Watchlist", href: "/reports/watchlist", icon: Radar, anyOf: ["reports.financial", "reports.my_performance"], hideForHire: true },
       { label: "Brokers", href: "/reports/brokers", icon: Network, anyOf: ["reports.financial"] },
       { label: "Monthly Summary", href: "/reports/monthly", icon: CalendarClock, anyOf: ["reports.financial", "salary.read"] },
       { label: "Cash Flow & Runway", href: "/reports/cash-flow", icon: Banknote, anyOf: ["reports.financial"] },

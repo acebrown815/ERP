@@ -109,3 +109,4 @@ export type WeeklyTeamRow = S["TeamRow"];
 export type WeeklyDetail = S["DetailOut"];
 export type WeeklyComment = S["WeeklyCommentOut"];
 export type WeeklyTrend = S["TrendOut"];
+export type MyPerformance = S["MyPerformanceOut"];

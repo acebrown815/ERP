@@ -57,6 +57,7 @@ DEFAULT_ROLES: list[dict] = [
         "name": "Project Manager",
         "description": "Projects, tasks, milestones and team scheduling.",
         "grants": {
+            "reports.my_performance": OWN,
             "categories.manage.delivery": A,
             "parties.read": P,
             "employees.read": P,
@@ -75,6 +76,7 @@ DEFAULT_ROLES: list[dict] = [
         "name": "Employee",
         "description": "Own profile, tasks, calendar, revenue and salary (read-only).",
         "grants": {
+            "reports.my_performance": OWN,
             "employees.read": OWN,
             "employees.read_compensation": OWN,
             "revenue.read": OWN,

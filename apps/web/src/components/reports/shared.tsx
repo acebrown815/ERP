@@ -69,3 +69,17 @@ export function ChangeText({ pct, value, goodWhenUp = true }: { pct?: string | n
     </span>
   );
 }
+
+/** A customer's payment pattern (Watchlist → Customers), as a badge. */
+export const CUSTOMER_STATUS: Record<string, { label: string; variant: "destructive" | "warning" | "muted" | "success" | "outline" }> = {
+  gone: { label: "Stopped paying", variant: "destructive" },
+  late: { label: "Late", variant: "destructive" },
+  slowing: { label: "Paying less often", variant: "warning" },
+  dropping: { label: "Paying less", variant: "warning" },
+  smaller: { label: "Smaller payments", variant: "warning" },
+  small_payment: { label: "Small last payment", variant: "muted" },
+  larger: { label: "Larger payments", variant: "muted" },
+  faster: { label: "Paying more often", variant: "muted" },
+  new: { label: "New", variant: "outline" },
+  steady: { label: "Steady", variant: "success" },
+};
