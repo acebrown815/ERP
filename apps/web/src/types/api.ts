@@ -2281,6 +2281,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/reports/me/performance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * My Performance
+         * @description Your own performance: your months, the projects and customers your revenue comes from, and what to watch.
+         *     Only your own money; customers and projects are described by their state, never the company's totals.
+         */
+        get: operations["my_performance_api_v1_reports_me_performance_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/reports/brokers": {
         parameters: {
             query?: never;
@@ -4644,6 +4665,11 @@ export interface components {
             customer: string | null;
             /** Customer Status */
             customer_status: string | null;
+            /**
+             * Lapsed
+             * @default false
+             */
+            lapsed: boolean;
             /** Last 90 */
             last_90: string;
             /** Previous 90 */
@@ -6289,6 +6315,44 @@ export interface components {
             /** Full Name */
             full_name: string;
         };
+        /** MyPerformanceOut */
+        MyPerformanceOut: {
+            /**
+             * Employee Id
+             * Format: uuid
+             */
+            employee_id: string;
+            /** Name */
+            name: string;
+            /** Base Currency */
+            base_currency: string;
+            /** Shows Salary */
+            shows_salary: boolean;
+            /** Months */
+            months: components["schemas"]["EmployeeMonth"][];
+            /** Revenue 12 */
+            revenue_12: string;
+            /** Expenses 12 */
+            expenses_12: string;
+            /** Salary 12 */
+            salary_12: string | null;
+            /** Contribution 12 */
+            contribution_12: string | null;
+            /** Last 90 */
+            last_90: string;
+            /** Previous 90 */
+            previous_90: string;
+            /** Change Pct */
+            change_pct: string | null;
+            /** Projects */
+            projects: components["schemas"]["EmployeeProject"][];
+            /** Customers */
+            customers: number;
+            /** Signals */
+            signals: components["schemas"]["Signal"][];
+            /** History */
+            history: components["schemas"]["OwnFinding"][];
+        };
         /** MyProjectRow */
         MyProjectRow: {
             /**
@@ -6416,6 +6480,32 @@ export interface components {
             plan_id: string;
             /** Outcome */
             outcome: ("done" | "partly" | "not_done") | null;
+        };
+        /**
+         * OwnFinding
+         * @description A Watchlist finding about yourself, as you see it: what it said and when, not what finance did about it.
+         */
+        OwnFinding: {
+            /** Code */
+            code: string;
+            /** Severity */
+            severity: string;
+            /** Title */
+            title: string;
+            /** Detail */
+            detail: string;
+            /**
+             * First Seen
+             * Format: date
+             */
+            first_seen: string;
+            /**
+             * Last Seen
+             * Format: date
+             */
+            last_seen: string;
+            /** Resolved On */
+            resolved_on: string | null;
         };
         /** Page[AuditLogOut] */
         Page_AuditLogOut_: {
@@ -7946,6 +8036,19 @@ export interface components {
             cache_seconds: number;
             /** Version */
             version: number;
+        };
+        /** Signal */
+        Signal: {
+            /** Severity */
+            severity: string;
+            /** Kind */
+            kind: string;
+            /** Title */
+            title: string;
+            /** Detail */
+            detail?: string | null;
+            /** Since */
+            since?: string | null;
         };
         /** SourceOut */
         SourceOut: {
@@ -14137,6 +14240,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    my_performance_api_v1_reports_me_performance_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyPerformanceOut"];
                 };
             };
         };

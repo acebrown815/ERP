@@ -9,7 +9,7 @@ import { Delta, num, PeriodChart, SERIES, StatTile } from "@/components/charts/c
 import { PageHeader } from "@/components/erp/page-header";
 import { EmptyState, ErrorState, TableSkeleton } from "@/components/erp/states";
 import { FindingHistory } from "@/components/reports/finding-history";
-import { shortLabel } from "@/components/reports/shared";
+import { CUSTOMER_STATUS, shortLabel } from "@/components/reports/shared";
 import { Button } from "@/components/ui/button";
 import { Badge, Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/misc";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
@@ -17,19 +17,6 @@ import { api } from "@/lib/api";
 import { formatAmount, sign } from "@/lib/money";
 import type { EmployeeAnalysis } from "@/lib/types";
 import { cn } from "@/lib/utils";
-
-const CUSTOMER_STATUS: Record<string, { label: string; variant: "destructive" | "warning" | "muted" | "success" | "outline" }> = {
-  gone: { label: "Stopped paying", variant: "destructive" },
-  late: { label: "Late", variant: "destructive" },
-  slowing: { label: "Paying less often", variant: "warning" },
-  dropping: { label: "Paying less", variant: "warning" },
-  smaller: { label: "Smaller payments", variant: "warning" },
-  small_payment: { label: "Small last payment", variant: "muted" },
-  larger: { label: "Larger payments", variant: "muted" },
-  faster: { label: "Paying more often", variant: "muted" },
-  new: { label: "New", variant: "outline" },
-  steady: { label: "Steady", variant: "success" },
-};
 
 export default function EmployeeAnalysisPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);

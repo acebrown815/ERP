@@ -63,6 +63,8 @@ _DEFINITIONS: list[Permission] = [
     Permission("parties.read", "View parties", "Parties", PROJECT_OR_ALL),
     Permission("parties.manage", "Manage parties", "Parties"),
     Permission("reports.financial", "View financial reports", "Reports"),
+    # Their own revenue, customers, projects and Watchlist findings, without colleagues' or company totals.
+    Permission("reports.my_performance", "View their own performance report", "Reports", (Scope.OWN,)),
     # People (Phase 2-3)
     Permission("employees.read", "View employees", "People", SCOPED),
     Permission("employees.manage", "Manage employees", "People"),

@@ -9,6 +9,7 @@ import { toast } from "sonner";
 import { StatTile } from "@/components/charts/charts";
 import { FormField } from "@/components/erp/form-field";
 import { FindingHistory, STATE_LABEL } from "@/components/reports/finding-history";
+import { MyWatchlist } from "@/components/reports/my-watchlist";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { PageHeader } from "@/components/erp/page-header";
@@ -18,6 +19,7 @@ import { Badge, Card, CardContent, Label } from "@/components/ui/misc";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { api, ApiError } from "@/lib/api";
 import { formatAmount } from "@/lib/money";
+import { useCan } from "@/lib/session";
 import type { Watchlist, WatchFlag, WatchHistory } from "@/lib/types";
 
 type Pattern = Watchlist["customers"][number];
@@ -38,7 +40,13 @@ const SEVERITY = {
   low: { label: "Minor", variant: "muted" },
 } as const;
 
+/** Finance sees the whole company; anyone else with reports.my_performance sees their own (Settings → Roles). */
 export default function WatchlistPage() {
+  const can = useCan();
+  return can("reports.financial") ? <CompanyWatchlist /> : <MyWatchlist />;
+}
+
+function CompanyWatchlist() {
   const q = useQuery({ queryKey: ["report-watchlist"], queryFn: () => api.get<Watchlist>("/reports/watchlist") });
   const [kind, setKind] = useState<Kind | null>(null);
   const [seriousOnly, setSeriousOnly] = useState(false);

@@ -137,6 +137,12 @@ async def history(session: AsyncSession, *, subject_id: uuid.UUID | None = None)
     return list((await session.execute(stmt.limit(HISTORY_LIMIT))).scalars())
 
 
+async def current(session: AsyncSession, *, code: str) -> list[WatchlistFinding]:
+    """Findings of one kind that are still there."""
+    stmt = select(WatchlistFinding).where(WatchlistFinding.code == code, WatchlistFinding.resolved_on.is_(None))
+    return list((await session.execute(stmt)).scalars())
+
+
 async def to_notify(session: AsyncSession) -> list[WatchlistFinding]:
     """Serious current findings nobody has been told about yet, and not set aside."""
     stmt = select(WatchlistFinding).where(
