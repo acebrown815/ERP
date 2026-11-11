@@ -6,6 +6,7 @@ import { AccountLink } from "@/components/site/account-link";
 import { SiteEffects } from "@/components/site/site-effects";
 import { SiteHeader } from "@/components/site/site-header";
 import { COMPANY } from "@/lib/company";
+import { servicesPreview } from "@/lib/services-preview";
 import { LOGO } from "@/lib/site";
 
 import "./site.css";
@@ -15,10 +16,11 @@ import "./site.css";
 const dmSans = DM_Sans({ subsets: ["latin"], variable: "--font-dm-sans", display: "swap" });
 const spaceGrotesk = Space_Grotesk({ subsets: ["latin"], variable: "--font-space-grotesk", display: "swap" });
 
-
 export default function SiteLayout({ children }: { children: ReactNode }) {
   const year = new Date().getFullYear();
   const details = [COMPANY.legalName, COMPANY.registrationNumber && `Reg. no. ${COMPANY.registrationNumber}`].filter(Boolean);
+  // The footer lists the same services the home page shows, so the two never disagree.
+  const services = (servicesPreview()?.services ?? []).map((s) => s.title);
   return (
     <div className={`site ${dmSans.variable} ${spaceGrotesk.variable}`} data-theme="light">
       <a className="skip-link" href="#main">Skip to content</a>
@@ -29,30 +31,39 @@ export default function SiteLayout({ children }: { children: ReactNode }) {
       <footer className="footer">
         <div className="shell">
           <div className="footer-top">
-            <div>
+            <div className="footer-about">
               <Link className="brand" href="/">
                 {/* eslint-disable-next-line @next/next/no-img-element -- small static logo */}
                 <img className="brand-logo" src={LOGO} alt="" width={40} height={40} />
                 <span>{COMPANY.name}</span>
               </Link>
-              <p>{COMPANY.tagline}: software, AI and data products, built to each customer&apos;s requirements.</p>
-              {COMPANY.address && <p className="footer-address">{COMPANY.address}</p>}
+              <p>
+                {COMPANY.tagline}. We build software, AI and data products for companies, and work as the engineering
+                team behind agencies and consultants.
+              </p>
+              <div className="footer-cta">
+                <a className="button button-primary button-small" href="#contact">Start a project <span aria-hidden="true">↗</span></a>
+                <a className="button button-small footer-partner" href="#partner">Become a partner <span aria-hidden="true">→</span></a>
+              </div>
             </div>
             <div className="footer-links">
+              {services.length > 0 && (
+                <div>
+                  <strong>SERVICES</strong>
+                  {services.map((s) => <a key={s} href="#services">{s}</a>)}
+                </div>
+              )}
               <div>
-                <strong>EXPLORE</strong>
-                <a href="#services">Services</a>
-                <a href="#work">Work with us</a>
-              </div>
-              <div>
-                <strong>COMPANY</strong>
+                <strong>WORK WITH US</strong>
+                <a href="#hire">Hire a complete team</a>
+                <a href="#partner">Partner with us</a>
                 <a href="#faq">FAQ</a>
-                <a href="#contact">Contact</a>
               </div>
               <div>
-                <strong>CONNECT</strong>
-                {COMPANY.email && <a href={`mailto:${COMPANY.email}`}>Email us ↗</a>}
+                <strong>CONTACT</strong>
+                {COMPANY.email && <a href={`mailto:${COMPANY.email}`}>{COMPANY.email}</a>}
                 {COMPANY.phone && <a href={`tel:${COMPANY.phone.replace(/[^\d+]/g, "")}`}>{COMPANY.phone}</a>}
+                {COMPANY.address && <span className="footer-address">{COMPANY.address}</span>}
                 <AccountLink />
               </div>
             </div>

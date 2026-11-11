@@ -9,6 +9,7 @@ const SERVICES = [
   "Data engineering",
   "Cloud & DevOps",
   "Web & mobile apps",
+  "Partnership (agencies & consultants)",
   "Not sure yet",
 ];
 const BUDGETS = ["Under $10k", "$10k–$25k", "$25k–$50k", "$50k–$100k", "$100k+", "Let's discuss"];
@@ -30,7 +31,7 @@ export function ContactForm({ email }: { email: string }) {
       setStatus("Please add a few more details about your project.");
       return;
     }
-    const subject = `Project inquiry: ${v("service")}`;
+    const subject = v("service").startsWith("Partnership") ? "Partnership inquiry" : `Project inquiry: ${v("service")}`;
     const body = `Name: ${v("name")}\nEmail: ${v("email")}\nService: ${v("service")}\nBudget: ${v("budget") || "Not specified"}\n\nProject details:\n${v("message")}`;
     setStatus("Your email app will open with a prepared message. Please press Send there to complete your inquiry.");
     window.location.href = `mailto:${email}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;

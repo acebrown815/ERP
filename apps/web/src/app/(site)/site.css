@@ -394,7 +394,7 @@ html:has(.site){scroll-behavior:smooth;scroll-padding-top:90px}
 /* The footer stays dark on the light site so the bottom of the page stands out. */
 .site[data-theme="light"] .footer{--text:#f5f5fa;--muted:#aeb6c8;--line:rgba(255,255,255,.12);--violet:#b3a8ff;background:linear-gradient(180deg,#141a2e,#0b0f1c);color:var(--text)}
 .site[data-theme="light"] .footer-links strong{color:#b3a8ff}
-.site[data-theme="light"] .footer-bottom{color:#8a91a8}
+.site[data-theme="light"] .footer-bottom{color:#9aa1b6}
 .site[data-theme="light"] .insight-card,.site[data-theme="light"] .work-card{background:#fff;border-color:#dfe5f3;box-shadow:var(--card-shadow)}
 .site[data-theme="light"] .tech-grid,.site[data-theme="light"] .process-grid{background:#fff;border-color:var(--line)}
 .site[data-theme="light"] .about-visual{background:linear-gradient(145deg,#dce5ff,#f1eaff)}
@@ -554,3 +554,21 @@ body:has(.site[data-theme="dark"]){background:#080b15}
 @keyframes site-caret{50%{opacity:0}}
 @media(prefers-reduced-motion:reduce){.site .video-hero-word::after{animation:none}}
 .site .video-hero-sub{color:#ffffffd9;font-size:clamp(15px,1.4vw,19px);line-height:1.8;max-width:640px;margin:22px 0 0}
+
+/* ---- Footer: larger, brighter text; who we work with, and a way in for partners ---- */
+.site .footer{padding:80px 0 28px}
+.site .footer-top{gap:64px;padding-bottom:56px}
+.site .footer-about{max-width:380px}
+.site .footer-top .footer-about p{font-size:15px;line-height:1.7;max-width:none;margin:20px 0 0;color:var(--muted)}
+.site .footer-cta{display:flex;flex-wrap:wrap;gap:12px;margin-top:26px}
+.site .footer-cta .button{gap:12px;font-size:13px}
+.site[data-theme="light"] .footer .footer-partner{border-color:rgba(255,255,255,.3);color:#fff}
+.site .footer-links{gap:56px}
+.site .footer-links>div{gap:12px;min-width:0}
+.site .footer-links strong{font-size:12px;letter-spacing:1.6px;margin-bottom:8px}
+.site .footer-links a,.site .footer-links .footer-address{font-size:14px;line-height:1.5;color:#c3c9d9;overflow-wrap:anywhere}
+.site .footer-links .footer-address{max-width:220px;margin:0}
+.site .footer-links a:hover{color:#fff}
+.site .footer-bottom{font-size:12px;letter-spacing:.8px}
+@media(max-width:1050px){.site .footer-links{gap:36px}}
+@media(max-width:760px){.site .footer-links{flex-wrap:wrap;gap:32px 28px}.site .footer-links>div{flex:1 1 140px}.site .footer-about{max-width:none}}

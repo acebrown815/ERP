@@ -143,6 +143,7 @@ const SERVICES: Service[] = [
 
 const COLLAB = [
   {
+    id: "hire",
     label: "FOR COMPANIES",
     title: "Hire a complete team",
     lead: "Get a product built without hiring, managing and keeping a full development team yourself.",
@@ -156,6 +157,7 @@ const COLLAB = [
     ],
   },
   {
+    id: "partner",
     label: "FOR AGENCIES AND CONSULTANTS",
     title: "Partner with us",
     lead: "You bring the client relationships. We bring the engineering team. Grow your own software business without building a development team first.",
@@ -326,7 +328,7 @@ export default function HomePage() {
           />
           <div className="collab-grid">
             {COLLAB.map((c) => (
-              <article key={c.title} className={`collab-card reveal${c.featured ? " featured" : ""}`}>
+              <article key={c.title} id={c.id} className={`collab-card reveal${c.featured ? " featured" : ""}`}>
                 <span className="collab-label">{c.label}</span>
                 <h3>{c.title}</h3>
                 <p className="collab-lead">{c.lead}</p>
