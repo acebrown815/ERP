@@ -3,9 +3,14 @@ import type { ReactNode } from "react";
 
 import { ContactForm } from "@/components/site/contact-form";
 import { LogoMarquee } from "@/components/site/logo-marquee";
+import { ServiceCarousel } from "@/components/site/service-carousel";
+import { Testimonials } from "@/components/site/testimonials";
 import { COMPANY } from "@/lib/company";
 import { CUSTOMERS, CUSTOMERS_TITLE } from "@/lib/customers";
 import { previewRows } from "@/lib/customers-preview";
+import { servicesPreview } from "@/lib/services-preview";
+import { TESTIMONIALS } from "@/lib/testimonials";
+import { testimonialsPreview } from "@/lib/testimonials-preview";
 import { LOGO } from "@/lib/site";
 
 export const metadata: Metadata = {
@@ -134,6 +139,38 @@ const SERVICES: Service[] = [
   },
 ];
 
+const COLLAB = [
+  {
+    label: "FOR COMPANIES",
+    title: "Hire a complete team",
+    lead: "Get a product built without hiring, managing and keeping a full development team yourself.",
+    cta: "Start a project",
+    featured: true,
+    points: [
+      { title: "One team, start to finish", text: "Planning, design, full-stack development, cloud and AI, testing, launch and support, all from one accountable partner." },
+      { title: "Senior engineers", text: "Your project is led by engineers with 15 years of experience delivering production software." },
+      { title: "You see everything", text: "A shared project board, demos every one to two weeks, and direct access to the people building your software." },
+      { title: "You own the result", text: "The code, designs, documentation and accounts are yours, handed over in full." },
+    ],
+  },
+  {
+    label: "FOR AGENCIES AND CONSULTANTS",
+    title: "Partner with us",
+    lead: "You bring the client relationships. We bring the engineering team. Grow your own software business without building a development team first.",
+    cta: "Become a partner",
+    featured: false,
+    points: [
+      { title: "Delivery capacity on demand", text: "Architecture, frontend and backend, cloud and DevOps, AI and automation: we take on the build and the technical work." },
+      { title: "Involvement on your terms", text: "Focus on sales and client relationships, or join planning and technical meetings. Your choice, project by project." },
+      { title: "No upfront cost", text: "A revenue share or referral fee for each project, agreed in writing before work starts." },
+      { title: "Open and above board", text: "We work as a named subcontractor under a written agreement, from our own accounts and equipment." },
+    ],
+  },
+];
+
+/** Shown under both cards: what every customer and partner can count on. */
+const PROMISES = ["Written agreements", "Clear pricing", "Regular demos", "Decisions made together", "Long-term support"];
+
 const STEPS = [
   { symbol: "◎", title: "Discover", text: "We learn your goals, users and constraints, and agree what success looks like." },
   { symbol: "◇", title: "Plan", text: "A clear scope, timeline and price, with the riskiest questions answered first." },
@@ -185,11 +222,10 @@ const FAQ = [
   },
 ];
 
-function SectionTop({ kicker, title, intro }: { kicker: string; title: ReactNode; intro?: string }) {
+function SectionTop({ title, intro }: { title: ReactNode; intro?: string }) {
   return (
     <div className="section-top reveal">
       <div>
-        <div className="kicker">{kicker}</div>
         <h2>{title}</h2>
       </div>
       {intro && <p>{intro}</p>}
@@ -198,6 +234,9 @@ function SectionTop({ kicker, title, intro }: { kicker: string; title: ReactNode
 }
 
 export default function HomePage() {
+  const svcPreview = servicesPreview();
+  // Real testimonials once there are some; until then, the dev server shows the git-ignored samples.
+  const testimonials = TESTIMONIALS.length ? TESTIMONIALS : testimonialsPreview();
   const organization = {
     "@context": "https://schema.org",
     "@type": "Organization",
@@ -248,7 +287,7 @@ export default function HomePage() {
           <span className="star star-a">✦</span>
           <span className="star star-b">✳</span>
         </div>
-        <div className="hero-bottom"><span>SCROLL TO EXPLORE <b>↓</b></span><span>01 / INTRODUCTION</span></div>
+        <div className="hero-bottom"><span>SCROLL TO EXPLORE <b>↓</b></span></div>
       </section>
 
       <LogoMarquee title={CUSTOMERS_TITLE} customers={CUSTOMERS} />
@@ -257,9 +296,20 @@ export default function HomePage() {
         <LogoMarquee key={r.title} title={r.title} customers={r.customers} preview reverse={i % 2 === 1} />
       ))}
 
+      {svcPreview ? (
+        // Development server only: the services carousel filled from the git-ignored preview folder (lib/services-preview.ts).
+        <section className="svc-band" id="services">
+          <div className="shell">
+            <div className="svc-head">
+              <h2>{svcPreview.title}</h2>
+              <p>{svcPreview.intro}</p>
+            </div>
+            <ServiceCarousel services={svcPreview.services} />
+          </div>
+        </section>
+      ) : (
       <section className="section shell" id="services">
         <SectionTop
-          kicker="01 / WHAT WE DO"
           title={<>From idea to<br /><span className="gradient-text">running product.</span></>}
           intro="We work as an extension of your team: one partner for the software, the AI inside it, and the data it runs on."
         />
@@ -275,93 +325,38 @@ export default function HomePage() {
           ))}
         </div>
       </section>
+      )}
 
       <section className="section work-section" id="work">
         <div className="shell">
           <SectionTop
-            kicker="02 / WHAT WE BUILD"
-            title={<>Ideas made <span className="gradient-text">real.</span></>}
-            intro="Examples of the kinds of products we build. These are illustrations, not client results."
+            title={<>Two ways to<br /><span className="gradient-text">build with us.</span></>}
+            intro="Hire us to build your product, or partner with us to deliver for your own clients. Either way, you get the same senior team and the same open way of working."
           />
-          <div className="work-grid">
-            <article className="work-card work-card-large reveal">
-              <div className="work-art work-art-one" aria-hidden="true">
-                <div className="mock-browser">
-                  <div className="mock-top"><span>● ● ●</span><span>ops / overview</span><span>◉</span></div>
-                  <div className="mock-body">
-                    <aside><span className="mock-logo">✳</span><i /><i /><i /><i /></aside>
-                    <div className="mock-content">
-                      <small>OPERATIONS OVERVIEW</small>
-                      <h4>Intelligence at work.</h4>
-                      <div className="mock-metrics">
-                        <div><small>WORKFLOWS</small><b>128</b></div>
-                        <div><small>SUCCESS RATE</small><b>99.2%</b></div>
-                        <div><small>ACTIVE AGENTS</small><b>24</b></div>
-                      </div>
-                      <div className="mock-chart">
-                        <svg viewBox="0 0 500 130" preserveAspectRatio="none">
-                          <defs>
-                            <linearGradient id="chartfill" x1="0" y1="0" x2="0" y2="1"><stop stopColor="#7b8cff" stopOpacity=".4" /><stop offset="1" stopColor="#7b8cff" stopOpacity="0" /></linearGradient>
-                          </defs>
-                          <path d="M0 110 L45 95 L90 102 L140 60 L180 75 L230 35 L280 50 L330 20 L380 40 L430 8 L500 15 L500 130 L0 130Z" fill="url(#chartfill)" />
-                          <path d="M0 110 L45 95 L90 102 L140 60 L180 75 L230 35 L280 50 L330 20 L380 40 L430 8 L500 15" stroke="#a5b2ff" strokeWidth="3" fill="none" />
-                        </svg>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-              <div className="work-info">
-                <div>
-                  <span className="work-label">EXAMPLE / AI AUTOMATION</span>
-                  <h3>Operations platforms</h3>
-                  <p>Dashboards that run and watch automated workflows and AI agents, so a team sees what is happening at a glance.</p>
-                </div>
-              </div>
-            </article>
-            <article className="work-card reveal">
-              <div className="work-art work-art-two" aria-hidden="true">
-                <div className="phone-frame">
-                  <div className="phone-pill" />
-                  <small>FINANCIAL OVERVIEW</small>
-                  <h4>Good morning, Alex.</h4>
-                  <div className="balance-card"><small>TOTAL BALANCE</small><strong>$48,920.50</strong><div className="mini-bars"><i /><i /><i /><i /><i /><i /><i /></div></div>
-                  <div className="phone-row"><span>↗ &nbsp; Revenue</span><b>+$12,400</b></div>
-                  <div className="phone-row"><span>↘ &nbsp; Expenses</span><b>−$3,280</b></div>
-                </div>
-              </div>
-              <div className="work-info">
-                <div>
-                  <span className="work-label">EXAMPLE / BUSINESS APPS</span>
-                  <h3>Financial and business apps</h3>
-                  <p>Web and mobile apps that make money, stock and operations easy to follow.</p>
-                </div>
-              </div>
-            </article>
-            <article className="work-card reveal">
-              <div className="work-art work-art-three" aria-hidden="true">
-                <div className="chat-window">
-                  <div className="chat-head"><span className="chat-icon">✦</span><div><strong>Knowledge AI</strong><small>Grounded in your documents</small></div><span className="online" /></div>
-                  <div className="chat-bubble question">Summarize the latest project updates.</div>
-                  <div className="chat-bubble answer"><span>✦</span><p>Here are the key updates from your workspace, with linked sources and next steps.</p></div>
-                  <div className="chat-input">Ask anything about your knowledge… <b>↑</b></div>
-                </div>
-              </div>
-              <div className="work-info">
-                <div>
-                  <span className="work-label">EXAMPLE / GENERATIVE AI</span>
-                  <h3>Knowledge assistants</h3>
-                  <p>Secure AI assistants that answer from your own documents and data, with sources.</p>
-                </div>
-              </div>
-            </article>
+          <div className="collab-grid">
+            {COLLAB.map((c) => (
+              <article key={c.title} className={`collab-card reveal${c.featured ? " featured" : ""}`}>
+                <span className="collab-label">{c.label}</span>
+                <h3>{c.title}</h3>
+                <p className="collab-lead">{c.lead}</p>
+                <ul className="collab-points">
+                  {c.points.map((pt) => (
+                    <li key={pt.title}><span aria-hidden="true">✓</span><div><strong>{pt.title}</strong><p>{pt.text}</p></div></li>
+                  ))}
+                </ul>
+                <a className={`button${c.featured ? " button-primary" : ""}`} href="#contact">{c.cta} <span aria-hidden="true">→</span></a>
+              </article>
+            ))}
           </div>
+          <div className="collab-promise reveal">
+            {PROMISES.map((t) => <span key={t}>{t}</span>)}
+          </div>
+          <Testimonials items={testimonials} />
         </div>
       </section>
 
       <section className="section shell" id="process">
         <SectionTop
-          kicker="03 / HOW WE WORK"
           title={<>A clear process,<br />and <span className="gradient-text">progress you can see.</span></>}
           intro="Short cycles and regular demos keep risk low and decisions in your hands."
         />
@@ -395,7 +390,6 @@ export default function HomePage() {
             {COMPANY.location && <span className="about-coordinate">{COMPANY.location.toUpperCase()}</span>}
           </div>
           <div className="about-copy reveal">
-            <div className="kicker">04 / WHY {COMPANY.name.toUpperCase()}</div>
             <h2>Small enough to care.<br /><span className="gradient-text">Built to deliver.</span></h2>
             <p>We believe the best technology feels effortless. Behind that simplicity is careful engineering, close collaboration, and a focus on solving the right problem for each customer.</p>
             <div className="about-values">
@@ -412,7 +406,6 @@ export default function HomePage() {
 
       <section className="section shell tech-section" id="technology">
         <SectionTop
-          kicker="05 / OUR TOOLKIT"
           title={<>Technology is the tool.<br /><span className="gradient-text">Impact is the goal.</span></>}
           intro="We choose proven tools for the problem, not for fashion, and favour ones your team can maintain."
         />
@@ -427,7 +420,7 @@ export default function HomePage() {
       </section>
 
       <section className="faq-section section shell" id="faq">
-        <SectionTop kicker="06 / FAQ" title={<>Good questions.<br /><span className="gradient-text">Straight answers.</span></>} />
+        <SectionTop title={<>Good questions.<br /><span className="gradient-text">Straight answers.</span></>} />
         <div className="faq-list">
           {FAQ.map((f) => (
             <details key={f.q} className="reveal">
@@ -441,7 +434,6 @@ export default function HomePage() {
       <section className="contact-section" id="contact">
         <div className="shell contact-grid">
           <div className="contact-copy reveal">
-            <div className="kicker">07 / START SOMETHING</div>
             <h2>Have a big idea?<br /><span className="gradient-text">Let&apos;s build it.</span></h2>
             <p>Describe your idea or problem. We&apos;ll come back with questions, a suggested approach, and an estimate.</p>
             {COMPANY.email && <a className="email-link" href={`mailto:${COMPANY.email}`}>{COMPANY.email} <span aria-hidden="true">↗</span></a>}

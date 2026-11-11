@@ -45,7 +45,7 @@ export default function SiteLayout({ children }: { children: ReactNode }) {
               <div>
                 <strong>EXPLORE</strong>
                 <a href="#services">Services</a>
-                <a href="#work">What we build</a>
+                <a href="#work">Work with us</a>
                 <a href="#process">Process</a>
               </div>
               <div>

@@ -9,7 +9,7 @@ import { LOGO, SITE_THEME_KEY } from "@/lib/site";
 
 const NAV = [
   { href: "#services", label: "Services" },
-  { href: "#work", label: "What we build" },
+  { href: "#work", label: "Work with us" },
   { href: "#process", label: "Process" },
   { href: "#about", label: "About" },
   { href: "#faq", label: "FAQ" },

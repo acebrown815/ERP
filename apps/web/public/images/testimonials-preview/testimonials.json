@@ -1,0 +1,25 @@
+[
+  {
+    "kind": "Customer",
+    "quote": "Working with this team has been a great experience. They understand our business goals, communicate clearly, and turn complex requirements into practical software solutions. Their technical expertise and commitment to quality make them a reliable long-term technology partner.",
+    "name": "Sarah Tamilarasan",
+    "role": "CEO",
+    "company": "Sotaog",
+    "photo": "/images/testimonials-preview/sarah_tamilarasan.webp"
+  },
+  {
+    "kind": "Customer",
+    "quote": "What sets this team apart is their ability to take ownership of complex technical challenges and deliver high-quality results. Their senior engineers bring strong architectural thinking, attention to detail, and a genuine commitment to building scalable, reliable software.",
+    "name": "Girish Jashnani",
+    "role": "Founder and CEO",
+    "company": "Flosum",
+    "photo": "/images/testimonials-preview/girish_jashnani.webp"
+  },
+  {
+    "kind": "Partner",
+    "quote": "Having a dependable engineering partner makes a real difference. This team brings the technical depth, flexibility, and communication needed to deliver projects efficiently. They integrate smoothly into existing workflows and consistently focus on building solutions that work.",
+    "name": "Jason Clark",
+    "role": "Engineering Manager",
+    "company": "Shopmonkey"
+  }
+]
