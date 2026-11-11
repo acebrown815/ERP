@@ -1,0 +1,64 @@
+{
+  "title": "Our Services",
+  "intro": "Solutions that go beyond mere execution and focuses on sustainability and outcome. Our team of dedicated seasoned professionals ensure that the services we provide are tailored to your organization, are relevant and are in line with the ever changing technology landscape.",
+  "services": [
+    {
+      "title": "AI Automation",
+      "image": "ai-automation.svg",
+      "text": "AI Automation puts intelligent agents to work on the repetitive, multi-step tasks that slow your teams down: reading documents and emails, moving data between systems, drafting replies and reports, and routing exceptions to the right person. We design, build and monitor automations around the tools you already use, so work gets done faster, with fewer errors and a clear record of every step."
+    },
+    {
+      "title": "AI Training",
+      "image": "ai-training.svg",
+      "text": "AI Training helps your people use AI confidently, productively and safely. Our hands-on workshops and programs are tailored to each team and role, covering practical prompting, everyday AI tools, building simple assistants and automations, and the data privacy and governance practices that keep your organization protected. Teams leave with skills they can apply the very next day."
+    },
+    {
+      "title": "Databricks",
+      "image": "databricks.jpg",
+      "href": "https://collaboratesolutions.com/services/databricks",
+      "text": "Databricks provides a unified platform for massive-scale data engineering, collaborative data science, full-lifecycle machine learning, and business analytics. Built on Apache Spark, it integrates with existing data architectures and offers advanced capabilities for data processing and AI-driven analytics. This platform is designed to enhance collaboration between data scientists, engineers, and business analysts to foster a culture of innovation and data-driven decision-making."
+    },
+    {
+      "title": "SAP",
+      "image": "sap.jpg",
+      "href": "https://collaboratesolutions.com/services/sap",
+      "text": "SAP's suite of ERP and CRM solutions is a cornerstone for modern business operations, providing comprehensive tools for financial management, human resources, operations, and customer relations. These systems integrate disparate business processes into a streamlined, unified workflow, enhancing visibility and control across the organization. SAP’s adaptive and scalable solutions cater to businesses of all sizes, ensuring flexibility and growth."
+    },
+    {
+      "title": "AI & ML",
+      "image": "ai-ml.jpg",
+      "href": "https://collaboratesolutions.com/services/machine-learning-and-artificial-intelligence",
+      "text": "Machine Learning (ML) and Artificial Intelligence (AI) are redefining the capabilities of businesses to analyze data, predict trends, automate processes, and personalize customer experiences. Our ML & AI services focus on developing intelligent systems that can learn from data, identify patterns, and make decisions with minimal human intervention. These technologies are crucial in gaining a competitive edge through enhanced decision-making, predictive analytics, and customer insights."
+    },
+    {
+      "title": "Cyber Security",
+      "image": "cybersecurity.jpg",
+      "href": "https://collaboratesolutions.com/services/cybersecurity",
+      "text": "In an era where digital threats are constantly evolving, robust cybersecurity is critical to safeguarding your business’s digital assets. Our comprehensive cybersecurity solutions encompass risk management, threat intelligence, and proactive defense strategies. We focus on creating resilient digital environments that protect against a wide array of cyber threats, ensuring data integrity and compliance with global security standards."
+    },
+    {
+      "title": "Cloud Services",
+      "image": "cloud-services.jpg",
+      "href": "https://collaboratesolutions.com/services/cloud-services",
+      "text": "Our Cloud Services encompass a comprehensive range of solutions, including cloud infrastructure setup, migration, management, and optimization. We specialize in developing agile, scalable, and secure cloud environments tailored to each client’s unique needs. Our services enable businesses to leverage the power of cloud computing for improved efficiency, innovation, and scalability."
+    },
+    {
+      "title": "Microsoft Technologies",
+      "image": "microsoft.jpg",
+      "href": "https://collaboratesolutions.com/services/microsoft-technologies",
+      "text": "Microsoft Technologies, including Office 365, Azure, Dynamics 365, and SharePoint, provide integrated solutions to enhance business productivity, collaboration, and data management. These technologies are pivotal in creating a cohesive and efficient digital workplace, offering tools and services that cater to various business functions and processes."
+    },
+    {
+      "title": "Service Now",
+      "image": "service-now.jpg",
+      "href": "https://collaboratesolutions.com/services/service-now",
+      "text": "ServiceNow is a cloud-based platform that offers a variety of enterprise services to help businesses run their operations more effectively. It provides software solutions for a variety of business divisions, including IT service management, human resources, customer service management, security operations, and more."
+    },
+    {
+      "title": "Model N",
+      "image": "model-n.png",
+      "href": "https://collaboratesolutions.com/services/model-n",
+      "text": "In today's dynamic business landscape, optimizing revenue management is crucial for sustained growth and profitability. Collaborate Solutions partners with Model N, a leader in revenue management solutions, to empower businesses across industries to maximize revenue and drive operational efficiency."
+    }
+  ]
+}

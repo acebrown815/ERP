@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 675" width="1200" height="675">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0f3a4c"/><stop offset=".55" stop-color="#252a6e"/><stop offset="1" stop-color="#3a2470"/></linearGradient>
+    <linearGradient id="ln" x1="0" x2="1"><stop offset="0" stop-color="#7de5e2"/><stop offset="1" stop-color="#9a8bff"/></linearGradient>
+    <radialGradient id="glow"><stop offset="0" stop-color="#7de5e2" stop-opacity=".35"/><stop offset="1" stop-color="#7de5e2" stop-opacity="0"/></radialGradient>
+  </defs>
+  <rect width="1200" height="675" fill="url(#bg)"/>
+  <circle cx="600" cy="300" r="300" fill="url(#glow)"/>
+  <rect x="300" y="110" width="600" height="340" rx="22" fill="#11163a" stroke="url(#ln)" stroke-width="4"/>
+  <g stroke="#ffffff" stroke-opacity=".35" stroke-width="3">
+    <path d="M420 200L560 160M420 200L560 280M420 320L560 160M420 320L560 280M560 160L700 220M560 280L700 220M560 160L700 340M560 280L700 340M700 220L800 280M700 340L800 280"/>
+  </g>
+  <g fill="#9a8bff"><circle cx="420" cy="200" r="16"/><circle cx="420" cy="320" r="16"/></g>
+  <g fill="#ffffff"><circle cx="560" cy="160" r="16"/><circle cx="560" cy="280" r="16"/><circle cx="700" cy="220" r="16"/><circle cx="700" cy="340" r="16"/></g>
+  <circle cx="800" cy="280" r="20" fill="#7de5e2"/>
+  <path d="M600 450v60M520 530h160" stroke="#ffffff" stroke-opacity=".4" stroke-width="6" stroke-linecap="round"/>
+  <g fill="#ffffff" fill-opacity=".14" stroke="#ffffff" stroke-opacity=".35" stroke-width="2">
+    <circle cx="250" cy="560" r="38"/><path d="M180 675c0-55 32-80 70-80s70 25 70 80"/>
+    <circle cx="420" cy="590" r="38"/><path d="M350 675c0-40 32-60 70-60s70 20 70 60"/>
+    <circle cx="780" cy="590" r="38"/><path d="M710 675c0-40 32-60 70-60s70 20 70 60"/>
+    <circle cx="950" cy="560" r="38"/><path d="M880 675c0-55 32-80 70-80s70 25 70 80"/>
+  </g>
+  <g transform="translate(905 70)">
+    <path d="M0 40L75 8l75 32-75 32z" fill="#7de5e2"/>
+    <path d="M30 55v32c0 14 90 14 90 0V55L75 72z" fill="#9a8bff"/>
+    <path d="M140 44v40" stroke="#7de5e2" stroke-width="5" stroke-linecap="round"/>
+  </g>
+</svg>

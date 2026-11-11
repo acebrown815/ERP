@@ -13,6 +13,8 @@ test("visitors see the company page without signing in; the ERP still needs sign
   // Logos from the local preview folder never reach a real build (lib/customers-preview.ts).
   await expect(page.getByText("Local preview only")).toHaveCount(0);
   await expect(page.locator('img[src*="customers-preview"]')).toHaveCount(0);
+  await expect(page.locator('img[src*="services-preview"]')).toHaveCount(0); // lib/services-preview.ts
+  await expect(page.getByText("[Placeholder until")).toHaveCount(0); // lib/testimonials-preview.ts
   await page.waitForLoadState("networkidle");
   await page.screenshot({ path: "test-results/site-desktop.png", fullPage: true });
 
