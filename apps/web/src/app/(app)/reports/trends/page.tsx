@@ -14,6 +14,7 @@ import { Basis, ChangeText, DrillAmount, shortLabel } from "@/components/reports
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/misc";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { api } from "@/lib/api";
+import { useCan } from "@/lib/session";
 import { formatAmount } from "@/lib/money";
 import type { TrendRow, Trends } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -101,7 +102,7 @@ function Matrix({ t, rows, kind, by }: { t: Trends; rows: TrendRow[]; kind: Kind
             {t.periods.map((p, i) => (
               <TD key={p.id} className="tabular text-right">
                 {by === "party" && r.party_id ? (
-                  <DrillAmount value={r.by_period[i]!} drill={{ party_id: r.party_id, direction, from: p.start_date, to: p.end_date }} />
+                  <DrillAmount plain={t.scope === "own"} value={r.by_period[i]!} drill={{ party_id: r.party_id, direction, from: p.start_date, to: p.end_date }} />
                 ) : (
                   <span className={cn(num(r.by_period[i]) === 0 && "text-muted-foreground")}>{formatAmount(r.by_period[i])}</span>
                 )}
@@ -127,11 +128,15 @@ export default function TrendsPage() {
   });
   const t = q.data;
   const base = t?.base_currency ?? "";
+  // Without reports.financial the API returns the employee's own share (reporting/own.py).
+  const own = !useCan()("reports.financial");
   return (
     <>
       <PageHeader
         title="Income & expenses"
-        description={<>Month by month per account and category, and per supplier or customer, with what changed most. For cash held and runway, see <Link href="/reports/cash-flow" className="underline">Cash flow &amp; runway</Link>.<Basis kind="periods" /></>}
+        description={own
+          ? <>Your own share, month by month: the revenue credited to you, and the expenses tagged to you or split with you, per account and category and per customer or supplier.<Basis kind="periods" /></>
+          : <>Month by month per account and category, and per supplier or customer, with what changed most. For cash held and runway, see <Link href="/reports/cash-flow" className="underline">Cash flow &amp; runway</Link>.<Basis kind="periods" /></>}
         actions={
           <>
             <DateRange {...range} onChange={setRange} wholePeriods />
@@ -167,7 +172,7 @@ export default function TrendsPage() {
           </Card>
           {t.parties.length > 0 && (
             <Card className="overflow-x-auto">
-              <CardHeader><CardTitle>{kind === "expense" ? "By supplier" : "By customer"}</CardTitle><CardDescription>Payments made or received; click an amount to see them.</CardDescription></CardHeader>
+              <CardHeader><CardTitle>{kind === "expense" ? "By supplier" : "By customer"}</CardTitle><CardDescription>{own ? "Your share of payments made or received." : "Payments made or received; click an amount to see them."}</CardDescription></CardHeader>
               <Matrix t={t} rows={t.parties} kind={kind} by="party" />
             </Card>
           )}

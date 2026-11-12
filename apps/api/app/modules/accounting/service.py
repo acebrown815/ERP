@@ -965,3 +965,49 @@ async def cash_flows(session: AsyncSession, date_from: date, date_to: date) -> l
         # The counter lines' debit-minus-credit, negated, is the money that came in through them.
         out.append((day, {k: -parts.get(k, ZERO) for k in CASH_FLOW_KINDS}))
     return out
+
+
+@dataclass
+class PLLine:
+    """One income or expense line of a payment's posting, in the natural direction."""
+
+    account_id: uuid.UUID
+    code: str
+    name: str
+    category_id: uuid.UUID | None
+    amount: Decimal
+
+
+async def pl_lines_by_payment(
+    session: AsyncSession, payment_ids: list[uuid.UUID], root_type: str
+) -> dict[uuid.UUID, list[PLLine]]:
+    """The income (or expense) lines each payment posted, per account and category. Reports use them to show what
+    one employee's share of a payment was classified as."""
+    if not payment_ids:
+        return {}
+    stmt = (
+        select(
+            JournalEntry.source_id,
+            Account.id,
+            Account.code,
+            Account.name,
+            JournalLine.category_id,
+            func.sum(JournalLine.debit_base),
+            func.sum(JournalLine.credit_base),
+        )
+        .join(Account, Account.id == JournalLine.account_id)
+        .join(JournalEntry, JournalEntry.id == JournalLine.journal_entry_id)
+        .where(
+            JournalEntry.source_type == "payment_entry",
+            JournalEntry.entry_type == "payment",
+            JournalEntry.source_id.in_(payment_ids),
+            Account.root_type == root_type,
+        )
+        .group_by(JournalEntry.source_id, Account.id, Account.code, Account.name, JournalLine.category_id)
+    )
+    out: dict[uuid.UUID, list[PLLine]] = {}
+    for pid, aid, code, name, cat, d, c in (await session.execute(stmt)).all():
+        amount = (c or ZERO) - (d or ZERO) if root_type == "income" else (d or ZERO) - (c or ZERO)
+        if amount and pid is not None:
+            out.setdefault(pid, []).append(PLLine(aid, code, name, cat, amount))
+    return out

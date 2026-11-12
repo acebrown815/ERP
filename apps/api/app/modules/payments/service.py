@@ -843,3 +843,11 @@ async def totals(
             key = {"receive": "received", "pay": "paid"}.get(direction, "transferred")
             out[key] += total or Decimal(0)
     return out
+
+
+async def parties_of(session: AsyncSession, payment_ids: list[uuid.UUID]) -> dict[uuid.UUID, uuid.UUID | None]:
+    """The party (customer, supplier, payee) of each payment; None for payments without one."""
+    if not payment_ids:
+        return {}
+    rows = await session.execute(select(PaymentEntry.id, PaymentEntry.party_id).where(PaymentEntry.id.in_(payment_ids)))
+    return dict(rows.all())

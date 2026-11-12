@@ -163,8 +163,9 @@ export const NAV: NavSection[] = [
       { label: "Brokers", href: "/reports/brokers", icon: Network, anyOf: ["reports.financial"] },
       { label: "Monthly Summary", href: "/reports/monthly", icon: CalendarClock, anyOf: ["reports.financial", "salary.read"] },
       { label: "Cash Flow & Runway", href: "/reports/cash-flow", icon: Banknote, anyOf: ["reports.financial"] },
-      { label: "Customer & Supplier Analysis", href: "/reports/parties", icon: Handshake, anyOf: ["reports.financial"] },
-      { label: "Income & Expenses", href: "/reports/trends", icon: LineChart, anyOf: ["reports.financial"] },
+      // Finance: the whole company. Employees (reports.my_performance): their own share.
+      { label: "Customer & Supplier Analysis", href: "/reports/parties", icon: Handshake, anyOf: ["reports.financial", "reports.my_performance"], hideForHire: true },
+      { label: "Income & Expenses", href: "/reports/trends", icon: LineChart, anyOf: ["reports.financial", "reports.my_performance"], hideForHire: true },
       { label: "Employee Performance", href: "/reports/employee-performance", icon: Gauge, anyOf: ["salary.read"] },
       { label: "Financial Statements", href: "/accounting/statements", icon: Scale, anyOf: ["reports.financial"] },
     ],

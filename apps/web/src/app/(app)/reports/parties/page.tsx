@@ -15,6 +15,7 @@ import { Checkbox } from "@/components/ui/input";
 import { Card, CardContent, Label } from "@/components/ui/misc";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { api } from "@/lib/api";
+import { useCan } from "@/lib/session";
 import { formatAmount, subtract } from "@/lib/money";
 import type { PartyReport } from "@/lib/types";
 import { cn, formatDate } from "@/lib/utils";
@@ -59,7 +60,7 @@ function SupplierPayments() {
                 <Label htmlFor="cmp" className="font-normal">Compare with {prev.label}</Label>
               </div>
             )}
-            <p className="w-full text-xs text-muted-foreground">Submitted payments per supplier or payee, in the base currency, biggest first.<Basis kind="dates" /></p>
+            <p className="w-full text-xs text-muted-foreground">{r?.scope === "own" ? "Expenses tagged to you, and your share of split ones, per supplier, biggest first." : "Submitted payments per supplier or payee, in the base currency, biggest first."}<Basis kind="dates" /></p>
           </div>
           <ExportMenu path="/reports/party-payments" params={{ direction, from: range.from, to: range.to }} />
         </CardContent>
@@ -83,7 +84,7 @@ function SupplierPayments() {
                     </div>
                   </TD>
                   <TD className="tabular text-right">
-                    <DrillAmount value={row.total} drill={{ party_id: row.party_id, direction, from: range.from, to: range.to }} />
+                    <DrillAmount plain={r.scope === "own"} value={row.total} drill={{ party_id: row.party_id, direction, from: range.from, to: range.to }} />
                   </TD>
                   {showPrev && (
                     <>
@@ -108,12 +109,14 @@ function CustomerSupplierAnalysis() {
   const pathname = usePathname();
   // In the address (?view=suppliers), so the old Customer Analysis link and bookmarks open the right view.
   const view: View = params.get("view") === "suppliers" ? "suppliers" : "customers";
+  // Without reports.financial the API returns the employee's own share (reporting/own.py).
+  const own = !useCan()("reports.financial");
   const show = (v: View) => router.replace(v === "customers" ? pathname : `${pathname}?view=${v}`, { scroll: false });
   return (
     <>
       <PageHeader
         title="Customer & supplier analysis"
-        description="Who pays you and how dependable they are; who you pay and how that changes."
+        description={own ? "Your own share: the revenue credited to you per customer, and the expenses tagged to you per supplier." : "Who pays you and how dependable they are; who you pay and how that changes."}
         actions={
           <div className="flex gap-1 rounded-md border p-0.5 text-sm" role="radiogroup" aria-label="Show">
             {VIEWS.map((v) => (

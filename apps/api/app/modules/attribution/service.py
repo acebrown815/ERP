@@ -337,3 +337,21 @@ def payment_ids_for_employee(employee_id: uuid.UUID) -> Any:
     return select(RevenueAllocation.payment_entry_id).where(
         RevenueAllocation.employee_id == employee_id, RevenueAllocation.status != "cancelled"
     )
+
+
+async def employee_allocations(
+    session: AsyncSession, *, employee_id: uuid.UUID, kind: str, date_from: date, date_to: date
+) -> list[tuple[uuid.UUID, date, Decimal]]:
+    """(payment, day, base amount) of one employee's active allocations in the range: revenue credited to them
+    (kind "revenue") or their share of split expenses (kind "expense"). The day is the attribution date."""
+    rows = await session.execute(
+        select(
+            RevenueAllocation.payment_entry_id, RevenueAllocation.attribution_date, RevenueAllocation.amount_base
+        ).where(
+            RevenueAllocation.employee_id == employee_id,
+            RevenueAllocation.kind == kind,
+            RevenueAllocation.status == "active",
+            RevenueAllocation.attribution_date.between(date_from, date_to),
+        )
+    )
+    return [(p, day, amount or Decimal(0)) for p, day, amount in rows.all() if day is not None]

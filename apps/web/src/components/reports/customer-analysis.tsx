@@ -13,7 +13,7 @@ import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { api } from "@/lib/api";
 import { formatAmount } from "@/lib/money";
 import type { CustomerAnalysis } from "@/lib/types";
-import { formatDate } from "@/lib/utils";
+import { cn, formatDate } from "@/lib/utils";
 
 const STATUS = {
   new: { label: "New", variant: "success" },
@@ -57,6 +57,8 @@ export function CustomerAnalysisView() {
   const lastLabel = r ? r.periods.filter((p) => !p.in_progress).at(-1)?.label : undefined;
   const quiet = r?.rows.filter((x) => x.status === "lapsing" || x.status === "lapsed") ?? [];
   const top1 = r?.concentration.top1_pct ? Number(r.concentration.top1_pct) : 0;
+  // An employee without reports.financial gets their own share: the revenue credited to them (API: reporting/own.py).
+  const own = r?.scope === "own";
 
   return (
     <>
@@ -64,7 +66,12 @@ export function CustomerAnalysisView() {
         <CardContent className="flex flex-wrap items-start justify-between gap-3 py-4">
           <div>
             <DateRange {...range} onChange={setRange} wholePeriods />
-            <p className="mt-1 text-xs text-muted-foreground">Who pays you, how much, how regularly, and how dependent you are on your biggest customers.<Basis kind="periods" /></p>
+            <p className="mt-1 text-xs text-muted-foreground">
+              {own
+                ? "Your customers: the revenue credited to you from each, month by month, and who has gone quiet."
+                : "Who pays you, how much, how regularly, and how dependent you are on your biggest customers."}
+              <Basis kind="periods" />
+            </p>
           </div>
           <ExportMenu path="/reports/customers" params={range} />
         </CardContent>
@@ -73,22 +80,24 @@ export function CustomerAnalysisView() {
         <EmptyState title="No customer payments yet" />
       ) : (
         <>
-          <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            <StatTile label={`Received, ${r.periods.length} month${r.periods.length === 1 ? "" : "s"}`} value={formatAmount(r.total)} unit={base} hint={`From ${r.rows.filter((x) => num(x.total) > 0).length} customers`} />
+          <div className={cn("mb-6 grid gap-4 sm:grid-cols-2", own ? "xl:grid-cols-3" : "xl:grid-cols-4")}>
+            <StatTile label={`${own ? "Credited to you" : "Received"}, ${r.periods.length} month${r.periods.length === 1 ? "" : "s"}`} value={formatAmount(r.total)} unit={base} hint={`From ${r.rows.filter((x) => num(x.total) > 0).length} customers`} />
             <StatTile
               label={lastLabel ? `Paying customers · ${lastLabel}` : "Paying customers"}
               value={last ? String(last.paying_customers) : "—"}
               delta={last && <Delta current={last.paying_customers} previous={before?.paying_customers ?? null} />}
               hint={last ? `${last.new_customers} new` : undefined}
             />
-            <StatTile
-              label="Biggest customer's share"
-              value={r.concentration.top1_pct ? `${r.concentration.top1_pct}%` : "—"}
-              tone={top1 > 50 ? "bad" : undefined}
-              hint={`Top 3: ${r.concentration.top3_pct ?? "—"}% · Top 5: ${r.concentration.top5_pct ?? "—"}%`}
-            >
-              {top1 > 50 && <p className="mt-1 text-xs text-destructive">More than half your revenue depends on one customer.</p>}
-            </StatTile>
+            {!own && (
+              <StatTile
+                label="Biggest customer's share"
+                value={r.concentration.top1_pct ? `${r.concentration.top1_pct}%` : "—"}
+                tone={top1 > 50 ? "bad" : undefined}
+                hint={`Top 3: ${r.concentration.top3_pct ?? "—"}% · Top 5: ${r.concentration.top5_pct ?? "—"}%`}
+              >
+                {top1 > 50 && <p className="mt-1 text-xs text-destructive">More than half your revenue depends on one customer.</p>}
+              </StatTile>
+            )}
             <StatTile
               label="Going quiet"
               value={String(quiet.length)}
@@ -127,7 +136,7 @@ export function CustomerAnalysisView() {
           )}
 
           <Card className="overflow-x-auto">
-            <CardHeader><CardTitle>Customer × month</CardTitle><CardDescription>Click an amount to see the payments.</CardDescription></CardHeader>
+            <CardHeader><CardTitle>Customer × month</CardTitle><CardDescription>{own ? "Your share of each customer's payments." : "Click an amount to see the payments."}</CardDescription></CardHeader>
             <Table>
               <THead>
                 <TR>
@@ -145,7 +154,7 @@ export function CustomerAnalysisView() {
                     <TD className="sticky left-0 bg-card"><Link href={`/parties/${x.party_id}`} className="font-medium hover:underline">{x.party_name}</Link></TD>
                     {r.periods.map((p, i) => (
                       <TD key={p.id} className="tabular text-right">
-                        <DrillAmount value={x.by_period[i]!} drill={{ party_id: x.party_id, direction: "receive", from: p.start_date, to: p.end_date }} />
+                        <DrillAmount plain={own} value={x.by_period[i]!} drill={{ party_id: x.party_id, direction: "receive", from: p.start_date, to: p.end_date }} />
                       </TD>
                     ))}
                     <TD className="tabular text-right font-medium">{formatAmount(x.total)}</TD>

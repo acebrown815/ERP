@@ -3,6 +3,7 @@
 from app.modules.salary.service import (
     assert_open,
     balances,
+    employee_expense_items,
     ensure_covering,
     expense_totals,
     has_adjustments,
@@ -22,6 +23,7 @@ from app.modules.salary.service import (
 __all__ = [
     "assert_open",
     "balances",
+    "employee_expense_items",
     "ensure_covering",
     "expense_totals",
     "has_adjustments",

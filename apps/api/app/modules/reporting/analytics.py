@@ -16,17 +16,20 @@ from app.core.db import get_session
 from app.core.exports import Format, export_response
 from app.core.money import quantize
 from app.modules.accounting import api as accounting
-from app.modules.auth.api import CurrentUser, require
+from app.modules.auth.api import CurrentUser, require, require_any
 from app.modules.categories import api as categories
 from app.modules.payments import api as payments
 from app.modules.projects import api as projects
 from app.modules.rbac.api import Scope
+from app.modules.reporting import own
 from app.modules.reporting.periods import ZERO, PeriodCol, bucketer, completed, pct, recent_periods, report_periods
 from app.modules.settings import api as settings
 
 router = APIRouter(tags=["reports"])
 
 Report = Depends(require("reports.financial"))
+# The company with reports.financial; otherwise an employee's own share (reporting/own.py).
+ReportOrOwn = Depends(require_any("reports.financial", "reports.my_performance"))
 Financials = Depends(require("projects.read_financials", Scope.ALL))
 Periods = Annotated[int, Query(ge=2, le=36)]
 # Or a time range: every salary period it touches, in full (reporting/periods.py).
@@ -286,6 +289,7 @@ class CustomersOut(BaseModel):
     concentration: Concentration
     lapsing_days: int
     lapsed_days: int
+    scope: Literal["company", "own"] = "company"  # own: the employee's share only (reporting/own.py)
 
 
 def _customer_status(first: date | None, last: date | None, today: date, current: PeriodCol) -> str:
@@ -303,10 +307,12 @@ async def customer_analysis(
     date_from: FromDate = None,
     date_to: ToDate = None,
     format: Format = "json",
-    _user: CurrentUser = Report,
+    user: CurrentUser = ReportOrOwn,
     session: AsyncSession = Depends(get_session),
 ) -> Any:
-    """Received payments per customer per period, concentration, new and lapsing customers."""
+    """Received payments per customer per period, concentration, new and lapsing customers. Without
+    reports.financial: the employee's own share, the revenue credited to them (reporting/own.py)."""
+    me = await own.viewer(session, user)
     cols, today = await report_periods(session, periods, date_from, date_to)
     at = bucketer(cols)
     n = len(cols)
@@ -315,13 +321,24 @@ async def customer_analysis(
     counts: dict[uuid.UUID, int] = {}
     revenue = [ZERO] * n
     paying: list[set[uuid.UUID]] = [set() for _ in cols]
-    for party, day, k, total in await payments.party_daily_totals(
-        session,
-        direction="receive",
-        date_from=first,
-        date_to=last,
-        exclude_owner=True,  # capital isn't a customer
-    ):
+    if me is None:
+        daily = await payments.party_daily_totals(
+            session,
+            direction="receive",
+            date_from=first,
+            date_to=last,
+            exclude_owner=True,  # capital isn't a customer
+        )
+        first_last = await payments.party_first_last(session, direction="receive")
+    else:
+        mine = await own.items(session, me, "income", own.EARLIEST, max(today, last))
+        daily = [(x.party_id, x.day, 1, x.amount) for x in mine if first <= x.day <= last]
+        first_last = {}
+        for x in mine:
+            if x.party_id is not None:
+                was = first_last.get(x.party_id)
+                first_last[x.party_id] = (min(was[0], x.day), max(was[1], x.day)) if was else (x.day, x.day)
+    for party, day, k, total in daily:
         i = at(day)
         if i is None:
             continue
@@ -331,7 +348,6 @@ async def customer_analysis(
         amounts.setdefault(party, [ZERO] * n)[i] += total
         counts[party] = counts.get(party, 0) + k
         paying[i].add(party)
-    first_last = await payments.party_first_last(session, direction="receive")
     # Customers who paid before this window but not in it are the ones going quiet: keep them in view.
     for party, (_, last_day) in first_last.items():
         if party not in amounts and (today - last_day).days <= 365:
@@ -391,6 +407,7 @@ async def customer_analysis(
         ),
         lapsing_days=LAPSING_DAYS,
         lapsed_days=LAPSED_DAYS,
+        scope="company" if me is None else "own",
     )
 
 
@@ -420,6 +437,7 @@ class TrendsOut(BaseModel):
     categories: list[TrendRow]
     parties: list[TrendRow]  # suppliers (expense) or customers (income)
     totals: list[Decimal]
+    scope: Literal["company", "own"] = "company"  # own: the employee's share only (reporting/own.py)
 
 
 def _change(values: list[Decimal], compare: list[int]) -> tuple[Decimal | None, Decimal | None]:
@@ -436,10 +454,12 @@ async def trends(
     date_from: FromDate = None,
     date_to: ToDate = None,
     format: Format = "json",
-    _user: CurrentUser = Report,
+    user: CurrentUser = ReportOrOwn,
     session: AsyncSession = Depends(get_session),
 ) -> Any:
-    """Income or expenses per account / category and per party, per period, with the latest change."""
+    """Income or expenses per account / category and per party, per period, with the latest change. Without
+    reports.financial: the employee's own share (reporting/own.py)."""
+    me = await own.viewer(session, user)
     cols, _today = await report_periods(session, periods, date_from, date_to)
     at = bucketer(cols)
     n = len(cols)
@@ -447,8 +467,13 @@ async def trends(
     done = completed(cols)
     compare = done[-2:] if len(done) >= 2 else []
 
+    mine = await own.items(session, me, kind, first, last) if me is not None else []
+    if me is None:
+        lines = await accounting.pl_by_day(session, first, last)
+    else:
+        lines = await own.by_category(session, mine, kind)
     by_cat: dict[tuple[uuid.UUID, uuid.UUID | None], TrendRow] = {}
-    for line in await accounting.pl_by_day(session, first, last):
+    for line in lines:
         i = at(line.day)
         if i is None or line.root_type != kind:
             continue
@@ -473,9 +498,14 @@ async def trends(
     by_party: dict[uuid.UUID | None, list[Decimal]] = {}
     direction = "pay" if kind == "expense" else "receive"
     # Owner money (capital in, drawings out) is neither income from a customer nor spending with a supplier.
-    for party, day, _k, total in await payments.party_daily_totals(
-        session, direction=direction, date_from=first, date_to=last, exclude_owner=True
-    ):
+    daily = (
+        await payments.party_daily_totals(
+            session, direction=direction, date_from=first, date_to=last, exclude_owner=True
+        )
+        if me is None
+        else [(x.party_id, x.day, 1, x.amount) for x in mine]
+    )
+    for party, day, _k, total in daily:
         i = at(day)
         if i is not None:
             by_party.setdefault(party, [ZERO] * n)[i] += total
@@ -523,6 +553,7 @@ async def trends(
         categories=cat_rows,
         parties=party_rows,
         totals=totals,
+        scope="company" if me is None else "own",
     )
 
 

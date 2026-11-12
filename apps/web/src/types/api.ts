@@ -2066,7 +2066,8 @@ export interface paths {
         };
         /**
          * Party Payments
-         * @description Money received per customer (receive) or paid per supplier / payee (pay), in the base currency.
+         * @description Money received per customer (receive) or paid per supplier / payee (pay), in the base currency. Without
+         *     reports.financial: the employee's own share, revenue credited to them or expenses tagged to / split with them.
          */
         get: operations["party_payments_api_v1_reports_party_payments_get"];
         put?: never;
@@ -2169,7 +2170,8 @@ export interface paths {
         };
         /**
          * Customer Analysis
-         * @description Received payments per customer per period, concentration, new and lapsing customers.
+         * @description Received payments per customer per period, concentration, new and lapsing customers. Without
+         *     reports.financial: the employee's own share, the revenue credited to them (reporting/own.py).
          */
         get: operations["customer_analysis_api_v1_reports_customers_get"];
         put?: never;
@@ -2189,7 +2191,8 @@ export interface paths {
         };
         /**
          * Trends
-         * @description Income or expenses per account / category and per party, per period, with the latest change.
+         * @description Income or expenses per account / category and per party, per period, with the latest change. Without
+         *     reports.financial: the employee's own share (reporting/own.py).
          */
         get: operations["trends_api_v1_reports_trends_get"];
         put?: never;
@@ -4198,6 +4201,12 @@ export interface components {
             lapsing_days: number;
             /** Lapsed Days */
             lapsed_days: number;
+            /**
+             * Scope
+             * @default company
+             * @enum {string}
+             */
+            scope: "company" | "own";
         };
         /** CycleIn */
         CycleIn: {
@@ -6753,6 +6762,12 @@ export interface components {
             rows: components["schemas"]["PartyRow"][];
             /** Total */
             total: string;
+            /**
+             * Scope
+             * @default company
+             * @enum {string}
+             */
+            scope: "company" | "own";
         };
         /** PartyRow */
         PartyRow: {
@@ -8844,6 +8859,12 @@ export interface components {
             parties: components["schemas"]["TrendRow"][];
             /** Totals */
             totals: string[];
+            /**
+             * Scope
+             * @default company
+             * @enum {string}
+             */
+            scope: "company" | "own";
         };
         /** TrialBalanceOut */
         TrialBalanceOut: {

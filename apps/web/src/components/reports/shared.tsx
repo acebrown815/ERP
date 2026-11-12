@@ -45,10 +45,12 @@ export function paymentsHref(f: Drill): string {
 }
 
 /** An amount that opens the payments behind it. Zero stays plain. */
-export function DrillAmount({ value, drill, className, children }: { value: string; drill: Drill; className?: string; children?: ReactNode }) {
+/** `plain`: no link, for an employee's own share (the payments behind it are whole payments, not their share). */
+export function DrillAmount({ value, drill, className, children, plain }: { value: string; drill: Drill; className?: string; children?: ReactNode; plain?: boolean }) {
   const zero = /^-?0*(\.0*)?$/.test(value);
   const text = children ?? formatAmount(value);
   if (zero) return <span className={cn("text-muted-foreground", className)}>{text}</span>;
+  if (plain) return <span className={className}>{text}</span>;
   return (
     <Link href={paymentsHref(drill)} className={cn("hover:underline", className)} title="Show these payments">
       {text}

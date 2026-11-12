@@ -21,6 +21,7 @@ from app.modules.employees import api as employees
 from app.modules.payments import api as payments
 from app.modules.projects import api as projects
 from app.modules.rbac.api import Scope
+from app.modules.reporting import own
 from app.modules.reporting.periods import PeriodCol, bucketer, pct, report_periods
 from app.modules.salary import api as salary
 from app.modules.settings import api as settings
@@ -293,6 +294,7 @@ class PartyReportOut(BaseModel):
     base_currency: str
     rows: list[PartyRow]
     total: Decimal
+    scope: Literal["company", "own"] = "company"  # own: the employee's share only (reporting/own.py)
 
 
 @router.get("/reports/party-payments", response_model=PartyReportOut)
@@ -301,11 +303,21 @@ async def party_payments(
     date_from: Annotated[date, Query(alias="from")],
     date_to: Annotated[date, Query(alias="to")],
     format: Format = "json",
-    _: CurrentUser = Report,
+    user: CurrentUser = Depends(require_any("reports.financial", "reports.my_performance")),
     session: AsyncSession = Depends(get_session),
 ) -> Any:
-    """Money received per customer (receive) or paid per supplier / payee (pay), in the base currency."""
-    rows = await payments.party_totals_between(session, direction=direction, date_from=date_from, date_to=date_to)
+    """Money received per customer (receive) or paid per supplier / payee (pay), in the base currency. Without
+    reports.financial: the employee's own share, revenue credited to them or expenses tagged to / split with them."""
+    me = await own.viewer(session, user)
+    if me is None:
+        rows = await payments.party_totals_between(session, direction=direction, date_from=date_from, date_to=date_to)
+    else:
+        kind: own.Kind = "income" if direction == "receive" else "expense"
+        grouped: dict[uuid.UUID | None, tuple[int, Decimal, date | None]] = {}
+        for x in await own.items(session, me, kind, date_from, date_to):
+            n, t, last = grouped.get(x.party_id, (0, ZERO, None))
+            grouped[x.party_id] = (n + 1, t + x.amount, max(last, x.day) if last else x.day)
+        rows = [(p, n, t, last) for p, (n, t, last) in grouped.items()]
     names = await lookup.resolve(session, "party", (p for p, *_ in rows))
     total = sum((t for _, _, t, _ in rows), ZERO)
     no_party = "No party (transfers, owner)" if direction == "pay" else "No party"
@@ -338,7 +350,13 @@ async def party_payments(
         )
     base = (await settings.base_currency(session)).code
     return PartyReportOut(
-        direction=direction, date_from=date_from, date_to=date_to, base_currency=base, rows=out, total=total
+        direction=direction,
+        date_from=date_from,
+        date_to=date_to,
+        base_currency=base,
+        rows=out,
+        total=total,
+        scope="company" if me is None else "own",
     )
 
 

@@ -777,3 +777,11 @@ async def recorded_payment_ids(session: AsyncSession) -> set[uuid.UUID]:
 
 async def recorded_expense_ids(session: AsyncSession) -> set[uuid.UUID]:
     return set((await session.execute(select(EmployeeExpense.payment_entry_id))).scalars())
+
+
+async def employee_expense_items(
+    session: AsyncSession, *, employee_id: uuid.UUID, date_from: date, date_to: date
+) -> list[tuple[uuid.UUID, date, Decimal]]:
+    """(payment, day, amount) of the expenses tagged to one employee in the range: the ones that lower their salary."""
+    rows = await expenses_for_employee(session, employee_id=employee_id, date_from=date_from, date_to=date_to)
+    return [(x.payment_entry_id, x.expense_date, x.amount) for x in rows]

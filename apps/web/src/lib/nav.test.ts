@@ -82,3 +82,21 @@ describe("an administrator's menu", () => {
     for (const label of ["My Salary", "My Bidding", "My Performance"]) expect(shown(false)).toContain(label);
   });
 });
+
+describe("an employee's reports", () => {
+  const employee = { "reports.my_performance": "own" };
+  const hrefs = (isHire: boolean) =>
+    NAV.flatMap((s) => s.items)
+      .filter((i) => canSee(i, employee, isHire))
+      .map((i) => i.href);
+
+  it("include Customer & Supplier Analysis and Income & Expenses, with their own share", () => {
+    expect(hrefs(false)).toEqual(expect.arrayContaining(["/reports/parties", "/reports/trends"]));
+    expect(hrefs(false)).not.toContain("/reports/cash-flow"); // company-only reports stay closed
+  });
+
+  it("not for hired managers", () => {
+    expect(hrefs(true)).not.toContain("/reports/parties");
+    expect(hrefs(true)).not.toContain("/reports/trends");
+  });
+});
