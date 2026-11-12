@@ -8,7 +8,7 @@ import { COMPANY } from "@/lib/company";
 import { LOGO } from "@/lib/site";
 
 const NAV = [
-  { href: "/#services", label: "Services" },
+  { href: "/services", label: "Services" },
   { href: "/#work", label: "Work with us" },
   { href: "/partners", label: "Opportunities" },
   { href: "/faq", label: "FAQ" },

@@ -287,6 +287,7 @@ export default async function HomePage() {
               <p>{svcPreview.intro}</p>
             </div>
             <ServiceCarousel services={svcPreview.services} />
+            <Link className="faq-more svc-all" href="/services">See all services in detail <span aria-hidden="true">→</span></Link>
           </div>
         </section>
       ) : (

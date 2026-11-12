@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 
 /** Open to everyone: the company's public pages (src/app/(site)) and the sign-in page. */
-export const PUBLIC_PATHS = new Set(["/", "/partners", "/faq", "/privacy", "/terms", "/login"]);
+export const PUBLIC_PATHS = new Set(["/", "/services", "/partners", "/faq", "/privacy", "/terms", "/login"]);
 
 /** The ERP's top-level sections (the folders in src/app/(app); a unit test keeps this list in step). Visitors who
  * aren't signed in are sent to sign in for these; any other unknown address gets the public 404 page. */

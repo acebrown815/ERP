@@ -7,7 +7,7 @@ import { SiteEffects } from "@/components/site/site-effects";
 import { SiteHeader } from "@/components/site/site-header";
 import { COMPANY } from "@/lib/company";
 import { companyName } from "@/lib/company-name";
-import { servicesPreview } from "@/lib/services-preview";
+import { SERVICES } from "@/lib/services";
 import { LOGO } from "@/lib/site";
 
 import "./site.css";
@@ -21,8 +21,7 @@ export default async function SiteLayout({ children }: { children: ReactNode }) 
   const name = await companyName();
   const year = new Date().getFullYear();
   const details = [COMPANY.legalName, COMPANY.registrationNumber && `Reg. no. ${COMPANY.registrationNumber}`].filter(Boolean);
-  // The footer lists the same services the home page shows, so the two never disagree.
-  const services = (servicesPreview()?.services ?? []).map((s) => s.title);
+  // The footer lists the services on /services (lib/services.ts), each linking to its section there.
   return (
     <div className={`site ${dmSans.variable} ${spaceGrotesk.variable}`} data-theme="light">
       <a className="skip-link" href="#main">Skip to content</a>
@@ -49,10 +48,10 @@ export default async function SiteLayout({ children }: { children: ReactNode }) 
               </div>
             </div>
             <div className="footer-links">
-              {services.length > 0 && (
+              {SERVICES.length > 0 && (
                 <div>
                   <strong>SERVICES</strong>
-                  {services.map((s) => <Link key={s} href="/#services">{s}</Link>)}
+                  {SERVICES.map((s) => <Link key={s.slug} href={`/services#${s.slug}`}>{s.title}</Link>)}
                 </div>
               )}
               <div>

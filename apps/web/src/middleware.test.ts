@@ -33,7 +33,7 @@ describe("who sees what without signing in", () => {
   });
 
   it("leaves public pages and signed-in staff alone", () => {
-    for (const p of ["/", "/partners", "/faq", "/privacy", "/terms", "/login"]) expect(visit(p).headers.get("x-middleware-next")).toBe("1");
+    for (const p of ["/", "/services", "/partners", "/faq", "/privacy", "/terms", "/login"]) expect(visit(p).headers.get("x-middleware-next")).toBe("1");
     expect(visit("/projects", true).headers.get("x-middleware-next")).toBe("1");
   });
 });
