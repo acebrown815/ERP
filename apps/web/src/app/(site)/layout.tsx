@@ -59,6 +59,7 @@ export default async function SiteLayout({ children }: { children: ReactNode }) 
                 <strong>WORK WITH US</strong>
                 <Link href="/#hire">Hire a complete team</Link>
                 <Link href="/#partner">Partner with us</Link>
+                <Link href="/partners">AI & tech opportunities</Link>
                 <Link href="/faq">FAQ</Link>
               </div>
               <div>
@@ -76,6 +77,10 @@ export default async function SiteLayout({ children }: { children: ReactNode }) 
           <div className="shell footer-bottom-inner">
             <span>© {year} {name.toUpperCase()}. ALL RIGHTS RESERVED.</span>
             {details.map((d) => <span key={d}>{d}</span>)}
+            <span className="footer-legal">
+              <Link href="/privacy">PRIVACY</Link>
+              <Link href="/terms">TERMS</Link>
+            </span>
             <a href="#top">BACK TO TOP ↑</a>
           </div>
         </div>

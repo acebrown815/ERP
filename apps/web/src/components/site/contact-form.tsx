@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { type FormEvent, useState } from "react";
 
 const SERVICES = [
@@ -61,7 +62,7 @@ export function ContactForm({ email }: { email: string }) {
       </label>
       <label>Project details <textarea name="message" required rows={4} minLength={10} maxLength={3000} placeholder="What are you trying to build or improve?" /></label>
       <div className="form-footer">
-        <p>Opens your email app with your message ready to send. Nothing is stored on this site.</p>
+        <p>Opens your email app with your message ready to send. Nothing is stored on this site. See our <Link href="/privacy">privacy policy</Link>.</p>
         <button type="submit" className="button button-primary">Prepare email <span aria-hidden="true">↗</span></button>
       </div>
       <p className="form-status" role="status" aria-live="polite">{status}</p>

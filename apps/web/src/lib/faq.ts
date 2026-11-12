@@ -14,11 +14,11 @@ export const FAQ = [
   },
   {
     q: "What exactly would you do as my business partner?",
-    a: "I would contribute AI and technical expertise, opportunity research, project coordination, workflow management, documentation, and other agreed operational responsibilities. Our responsibilities would be clearly defined for each project.",
+    a: "We work together on real projects for clients, found on Upwork or directly: AI development and integration, web applications, automation, APIs and technical consulting. We contribute technical expertise, planning, implementation and coordination; you contribute your own expertise, client relationships or other agreed responsibilities. Who does what is defined in writing for each project.",
   },
   {
     q: "How do we share the income?",
-    a: "We establish a mutually agreed compensation or revenue-sharing arrangement before starting. The arrangement reflects each person's responsibilities, time, expertise, and contributions.",
+    a: "For each client project, we agree in writing before starting how the client's payment is shared. The split reflects each person's responsibilities, time, expertise and contribution to that project. Income you earn on AI training platforms is yours alone: we don't take a share of it.",
   },
   {
     q: "Who owns the platform accounts?",
@@ -26,7 +26,7 @@ export const FAQ = [
   },
   {
     q: "Will you complete assessments or identity verification on my behalf?",
-    a: "No. Assessments, interviews, identity verification, and other personal qualification requirements must be completed by the account owner. I can help you understand requirements and prepare appropriately.",
+    a: "No. Assessments, interviews, identity verification, and other personal qualification requirements must be completed by the account owner. We can help you understand requirements and prepare appropriately.",
   },
   {
     q: "Which AI training platforms can we explore?",

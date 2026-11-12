@@ -34,6 +34,13 @@ test("visitors see the company page without signing in; the ERP still needs sign
   // (toBeVisible ignores opacity, so check the class that shows it.)
   await expect(page.locator(".faq-list details").first()).toHaveClass(/\bvisible\b/);
 
+  // The legal pages are public and linked from the footer.
+  for (const [link, heading] of [["PRIVACY", "Privacy policy"], ["TERMS", "Terms of use"]] as const) {
+    await page.locator("footer").getByRole("link", { name: link, exact: true }).click();
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(heading);
+    await expect(page.locator(".legal-section").first()).toBeVisible();
+  }
+
   // The template's styles stay on the public page: the sign-in page keeps the ERP's own look.
   await page.goto("/login");
   expect(await page.evaluate(() => getComputedStyle(document.body).fontFamily)).not.toContain("DM Sans");
