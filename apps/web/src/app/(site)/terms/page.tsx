@@ -178,9 +178,9 @@ export default async function TermsPage() {
       intro={<>The rules for using the {name} website, and what it does and doesn&apos;t promise. Written to be read, not skimmed past.</>}
       updated={UPDATED}
       glance={[
-        { title: "Information, not offers", text: "Real work starts with a separate written agreement. That agreement is what counts." },
-        { title: "No income guarantees", text: "Opportunities depend on platforms, clients and your results. Nothing here promises earnings." },
-        { title: "Your accounts are yours", text: "You keep ownership and do everything that needs you personally. We never do it for you." },
+        { title: "Information, not offers", text: "Any actual work will begin only after we both agree to and sign a separate written agreement, which will define the official terms of our collaboration." },
+        { title: "Realistic about income", text: "Your earnings depend on your performance and results, and we're here to help you build a steady, sustainable income." },
+        { title: "Your accounts are yours", text: "You always maintain full ownership and control of your accounts and handle anything that requires your personal involvement." },
       ]}
       sections={sections}
       related={{ href: "/privacy", label: "Privacy policy" }}

@@ -188,7 +188,7 @@ export default async function PartnersPage() {
             <span className="pt-kicker">05</span>
             <h2>About {name}</h2>
             <p>
-              {name} is an AI-first software company. Our work is led by a senior AI and full-stack engineer with more
+              {name} is an AI-first software company, led by a team of senior AI and full-stack engineers with more
               than 12 years of professional experience in software development and technology.
             </p>
             <p>
