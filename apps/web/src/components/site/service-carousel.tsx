@@ -33,11 +33,6 @@ export function ServiceCarousel({ services }: { services: CarouselService[] }) {
               <div className="svc-body">
                 <h3>{s.title}</h3>
                 <p>{s.text}</p>
-                {s.href && (
-                  <a className="svc-more" href={s.href} target="_blank" rel="noreferrer">
-                    Read more <span aria-hidden="true">→</span>
-                  </a>
-                )}
               </div>
             </article>
           </li>

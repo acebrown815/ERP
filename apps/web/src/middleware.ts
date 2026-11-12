@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 
 /** Open to everyone: the company's public pages (src/app/(site)) and the sign-in page. */
-export const PUBLIC_PATHS = new Set(["/", "/login"]);
+export const PUBLIC_PATHS = new Set(["/", "/faq", "/login"]);
 
 // Cheap pre-check only: real session validation happens in the API on every request.
 export function middleware(request: NextRequest) {

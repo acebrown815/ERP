@@ -44,22 +44,22 @@ export default async function SiteLayout({ children }: { children: ReactNode }) 
                 team behind agencies and consultants.
               </p>
               <div className="footer-cta">
-                <a className="button button-primary button-small" href="#contact">Start a project <span aria-hidden="true">↗</span></a>
-                <a className="button button-small footer-partner" href="#partner">Become a partner <span aria-hidden="true">→</span></a>
+                <Link className="button button-primary button-small" href="/#contact">Start a project <span aria-hidden="true">↗</span></Link>
+                <Link className="button button-small footer-partner" href="/#partner">Become a partner <span aria-hidden="true">→</span></Link>
               </div>
             </div>
             <div className="footer-links">
               {services.length > 0 && (
                 <div>
                   <strong>SERVICES</strong>
-                  {services.map((s) => <a key={s} href="#services">{s}</a>)}
+                  {services.map((s) => <Link key={s} href="/#services">{s}</Link>)}
                 </div>
               )}
               <div>
                 <strong>WORK WITH US</strong>
-                <a href="#hire">Hire a complete team</a>
-                <a href="#partner">Partner with us</a>
-                <a href="#faq">FAQ</a>
+                <Link href="/#hire">Hire a complete team</Link>
+                <Link href="/#partner">Partner with us</Link>
+                <Link href="/faq">FAQ</Link>
               </div>
               <div>
                 <strong>CONTACT</strong>
@@ -70,7 +70,10 @@ export default async function SiteLayout({ children }: { children: ReactNode }) 
               </div>
             </div>
           </div>
-          <div className="footer-bottom">
+        </div>
+        {/* Outside the shell, so its top border runs the full width; the shell inside keeps the text aligned. */}
+        <div className="footer-bottom">
+          <div className="shell footer-bottom-inner">
             <span>© {year} {name.toUpperCase()}. ALL RIGHTS RESERVED.</span>
             {details.map((d) => <span key={d}>{d}</span>)}
             <a href="#top">BACK TO TOP ↑</a>

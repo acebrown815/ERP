@@ -8,9 +8,9 @@ import { COMPANY } from "@/lib/company";
 import { LOGO } from "@/lib/site";
 
 const NAV = [
-  { href: "#services", label: "Services" },
-  { href: "#work", label: "Work with us" },
-  { href: "#faq", label: "FAQ" },
+  { href: "/#services", label: "Services" },
+  { href: "/#work", label: "Work with us" },
+  { href: "/faq", label: "FAQ" },
 ];
 
 /** The public site's header: navigation (a menu on phones) and staff sign-in. */

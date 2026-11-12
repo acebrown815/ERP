@@ -24,6 +24,16 @@ test("visitors see the company page without signing in; the ERP still needs sign
   await expect(page.locator(".site")).toHaveAttribute("data-theme", "light");
   await expect(page.getByRole("button", { name: /dark theme/i })).toHaveCount(0);
 
+  // The home page shows the first five questions and links to all of them on /faq, which is public too.
+  await expect(page.locator("#faq details")).toHaveCount(5);
+  await page.getByRole("link", { name: /See all \d+ questions/ }).click();
+  await expect(page).toHaveURL(/\/faq$/);
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("Straight answers");
+  expect(await page.locator(".faq-list details").count()).toBeGreaterThan(5);
+  // Opened by a link (no reload), the fade-in content still appears: lib site-effects tracks new page content.
+  // (toBeVisible ignores opacity, so check the class that shows it.)
+  await expect(page.locator(".faq-list details").first()).toHaveClass(/\bvisible\b/);
+
   // The template's styles stay on the public page: the sign-in page keeps the ERP's own look.
   await page.goto("/login");
   expect(await page.evaluate(() => getComputedStyle(document.body).fontFamily)).not.toContain("DM Sans");

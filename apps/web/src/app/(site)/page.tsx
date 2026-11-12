@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import type { ReactNode } from "react";
 
 import { ContactForm } from "@/components/site/contact-form";
@@ -10,6 +11,7 @@ import { COMPANY } from "@/lib/company";
 import { companyDescription, companyName } from "@/lib/company-name";
 import { CUSTOMERS, CUSTOMERS_TITLE } from "@/lib/customers";
 import { previewRows } from "@/lib/customers-preview";
+import { FAQ, HOME_FAQ_COUNT } from "@/lib/faq";
 import { heroPreview } from "@/lib/hero-preview";
 import { servicesPreview } from "@/lib/services-preview";
 import { TESTIMONIALS } from "@/lib/testimonials";
@@ -182,28 +184,6 @@ const COLLAB = [
 /** Shown under both cards: what every customer and partner can count on. */
 const PROMISES = ["Written agreements", "Clear pricing", "Regular demos", "Decisions made together", "Long-term support"];
 
-const FAQ = [
-  {
-    q: "What kinds of projects do you take on?",
-    a: "Custom software, AI assistants and automation, data science, data engineering, cloud work, and web and mobile apps. We can start from an idea or join a product that already exists.",
-  },
-  {
-    q: "Can you improve a system we already have?",
-    a: "Yes. We look at its architecture, performance, security and usability, then suggest improvements in steps, so the system keeps working while it gets better.",
-  },
-  {
-    q: "How does a project start?",
-    a: "With a conversation about your goals, constraints and timeline. We come back with questions, a suggested approach and an estimate, often starting with a short discovery phase.",
-  },
-  {
-    q: "How do you price the work?",
-    a: "As a fixed-scope project when the requirements are clear, as time and materials when they are still evolving, or as a dedicated team working alongside yours.",
-  },
-  {
-    q: "Do you support software after launch?",
-    a: "Yes. We can keep monitoring, maintaining and improving it, and add features as your needs change.",
-  },
-];
 
 function SectionTop({ title, intro }: { title: ReactNode; intro?: string }) {
   return (
@@ -360,12 +340,15 @@ export default async function HomePage() {
       <section className="faq-section section shell" id="faq">
         <SectionTop title={<>Good questions.<br /><span className="gradient-text">Straight answers.</span></>} />
         <div className="faq-list">
-          {FAQ.map((f) => (
+          {FAQ.slice(0, HOME_FAQ_COUNT).map((f) => (
             <details key={f.q} className="reveal">
               <summary>{f.q}<span aria-hidden="true">+</span></summary>
               <p>{f.a}</p>
             </details>
           ))}
+          {FAQ.length > HOME_FAQ_COUNT && (
+            <Link className="faq-more" href="/faq">See all {FAQ.length} questions <span aria-hidden="true">→</span></Link>
+          )}
         </div>
       </section>
 
