@@ -229,6 +229,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/public/company": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Public Company
+         * @description No sign-in: the public website shows the display name from Settings → Company. Only the name, nothing else.
+         */
+        get: operations["get_public_company_api_v1_public_company_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/settings/company": {
         parameters: {
             query?: never;
@@ -6987,6 +7007,16 @@ export interface components {
             /** Salary */
             salary: string;
             /**
+             * Paid
+             * @default 0
+             */
+            paid: string;
+            /**
+             * Balance
+             * @default 0
+             */
+            balance: string;
+            /**
              * Shared Expenses
              * @default 0
              */
@@ -7460,6 +7490,11 @@ export interface components {
             currency?: string | null;
             /** Status */
             status?: ("planned" | "active" | "on_hold" | "completed" | "cancelled") | null;
+        };
+        /** PublicCompanyOut */
+        PublicCompanyOut: {
+            /** Name */
+            name: string;
         };
         /** RateIn */
         RateIn: {
@@ -9543,6 +9578,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ChainStatus"];
+                };
+            };
+        };
+    };
+    get_public_company_api_v1_public_company_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicCompanyOut"];
                 };
             };
         };

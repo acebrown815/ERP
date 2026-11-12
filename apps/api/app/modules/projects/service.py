@@ -148,7 +148,10 @@ def list_stmt(
         stmt = stmt.where(Project.manager_employee_id == manager_employee_id)
     if q:
         like = f"%{q.strip()}%"
-        stmt = stmt.where(or_(Project.name.ilike(like), Project.number.ilike(like)))
+        managers = select(employees.Employee.id).where(employees.Employee.full_name.ilike(like))
+        stmt = stmt.where(
+            or_(Project.name.ilike(like), Project.number.ilike(like), Project.manager_employee_id.in_(managers))
+        )
     if status:
         stmt = stmt.where(Project.status == status)
     if customer_party_id:

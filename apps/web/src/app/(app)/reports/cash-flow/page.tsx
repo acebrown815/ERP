@@ -49,7 +49,7 @@ export default function CashFlowPage() {
     <>
       <PageHeader
         title="Cash flow & runway"
-        description={<>Where money came from and went each month: income, expenses, salary and the owners&apos; money. Transfers between your own accounts are left out. Also what you hold at each month end, and how long it lasts.<Basis kind="periods" /></>}
+        description={<>Where money came from and went each month: income, expenses, salary and the owners&apos; money. Transfers between your own accounts are left out. Also what you hold at each month end, and how long it lasts. For income and expenses per category, see <Link href="/reports/trends" className="underline">Income &amp; expenses</Link>.<Basis kind="periods" /></>}
         actions={
           <>
             <DateRange {...range} onChange={setRange} wholePeriods />

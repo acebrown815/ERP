@@ -16,7 +16,6 @@ import {
   Coins,
   DatabaseBackup,
   Columns3,
-  FileSpreadsheet,
   FolderKanban,
   Gauge,
   Handshake,
@@ -33,7 +32,6 @@ import {
   ListTree,
   NotebookPen,
   PieChart,
-  ReceiptText,
   Scale,
   Search,
   Send,
@@ -65,6 +63,8 @@ export type NavItem = {
   phase?: number;
   /** Not in a hired manager's menu, for pages open to every signed-in user that don't concern them. */
   hideForHire?: boolean;
+  /** Not in an administrator's menu: their own pages (My Salary, My Bidding, My Performance), which an admin doesn't use. */
+  hideForAdmin?: boolean;
   /** The label a hired manager sees, where the usual one would mislead. */
   hireLabel?: string;
 };
@@ -84,7 +84,7 @@ export const NAV: NavSection[] = [
     flat: true,
     items: [
       { label: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
-      { label: "My Salary", href: "/me", icon: Wallet, anyOf: ["salary.read"] },
+      { label: "My Salary", href: "/me", icon: Wallet, anyOf: ["salary.read"], hideForAdmin: true },
       { label: "Weekly Report", href: "/weekly-report", icon: ClipboardList, hideForHire: true },
     ],
   },
@@ -103,7 +103,7 @@ export const NAV: NavSection[] = [
     label: "Bidding",
     icon: Target,
     items: [
-      { label: "My Bidding", href: "/bidding/me", icon: Target, anyOf: ["bidding.read"] },
+      { label: "My Bidding", href: "/bidding/me", icon: Target, anyOf: ["bidding.read"], hideForAdmin: true },
       { label: "Team Overview", href: "/bidding", icon: Gauge, allScope: "bidding.read" },
       { label: "Daily Report", href: "/bidding/daily", icon: CalendarCheck, allScope: "bidding.read" },
       { label: "All Bids", href: "/bidding/bids", icon: Send, allScope: "bidding.read" },
@@ -156,20 +156,17 @@ export const NAV: NavSection[] = [
     items: [
       // Finance sees the company; anyone with salary.read sees their own months (or their teams').
       // Their own report; finance has the Watchlist and each employee's Analysis instead.
-      { label: "My Performance", href: "/reports/me", icon: UserRound, anyOf: ["reports.my_performance"], hideForHire: true },
+      { label: "My Performance", href: "/reports/me", icon: UserRound, anyOf: ["reports.my_performance"], hideForHire: true, hideForAdmin: true },
       { label: "Overview", href: "/reports/overview", icon: Lightbulb, anyOf: ["reports.financial"] },
       // Finance: the whole company. Others: what concerns them (reports.my_performance).
       { label: "Watchlist", href: "/reports/watchlist", icon: Radar, anyOf: ["reports.financial", "reports.my_performance"], hideForHire: true },
       { label: "Brokers", href: "/reports/brokers", icon: Network, anyOf: ["reports.financial"] },
       { label: "Monthly Summary", href: "/reports/monthly", icon: CalendarClock, anyOf: ["reports.financial", "salary.read"] },
       { label: "Cash Flow & Runway", href: "/reports/cash-flow", icon: Banknote, anyOf: ["reports.financial"] },
-      { label: "Customer Analysis", href: "/reports/customers", icon: Handshake, anyOf: ["reports.financial"] },
-      { label: "Income & Expense Trends", href: "/reports/trends", icon: LineChart, anyOf: ["reports.financial"] },
+      { label: "Customer & Supplier Analysis", href: "/reports/parties", icon: Handshake, anyOf: ["reports.financial"] },
+      { label: "Income & Expenses", href: "/reports/trends", icon: LineChart, anyOf: ["reports.financial"] },
       { label: "Employee Performance", href: "/reports/employee-performance", icon: Gauge, anyOf: ["salary.read"] },
       { label: "Financial Statements", href: "/accounting/statements", icon: Scale, anyOf: ["reports.financial"] },
-      { label: "By Category", href: "/reports/categories", icon: Tags, anyOf: ["reports.financial"] },
-      { label: "Customer & Supplier Payments", href: "/reports/parties", icon: ReceiptText, anyOf: ["reports.financial"] },
-      { label: "Employee Salary Report", href: "/reports/employees", icon: FileSpreadsheet, anyOf: ["salary.read"] },
     ],
   },
   {
@@ -193,7 +190,8 @@ export const NAV: NavSection[] = [
   },
 ];
 
-export function canSee(item: NavItem, permissions: Record<string, string>, isHire = false): boolean {
+export function canSee(item: NavItem, permissions: Record<string, string>, isHire = false, isAdmin = false): boolean {
+  if (isAdmin && item.hideForAdmin) return false;
   if (isHire && item.hideForHire) return false;
   if (item.allScope && permissions[item.allScope] !== "all") return false;
   // "payments.create:all" means granted for every record, not only one's own.

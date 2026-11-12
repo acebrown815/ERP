@@ -430,8 +430,9 @@ async def brokers(_: CurrentUser = Report, session: AsyncSession = Depends(get_s
     monthly: dict[uuid.UUID, list[Decimal]] = {}
     at = bucketer(cols)
     received_90 = ZERO
+    # Owner capital is left out: a broker's share is of what customers paid, not of money the owners put in.
     for party, day, _n, total in await payments.party_daily_totals(
-        session, direction="receive", date_from=date(2000, 1, 1), date_to=today
+        session, direction="receive", date_from=date(2000, 1, 1), date_to=today, exclude_owner=True
     ):
         age = (today - day).days
         if age < 90:

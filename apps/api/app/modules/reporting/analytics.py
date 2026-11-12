@@ -316,7 +316,11 @@ async def customer_analysis(
     revenue = [ZERO] * n
     paying: list[set[uuid.UUID]] = [set() for _ in cols]
     for party, day, k, total in await payments.party_daily_totals(
-        session, direction="receive", date_from=first, date_to=last
+        session,
+        direction="receive",
+        date_from=first,
+        date_to=last,
+        exclude_owner=True,  # capital isn't a customer
     ):
         i = at(day)
         if i is None:
@@ -468,8 +472,9 @@ async def trends(
 
     by_party: dict[uuid.UUID | None, list[Decimal]] = {}
     direction = "pay" if kind == "expense" else "receive"
+    # Owner money (capital in, drawings out) is neither income from a customer nor spending with a supplier.
     for party, day, _k, total in await payments.party_daily_totals(
-        session, direction=direction, date_from=first, date_to=last
+        session, direction=direction, date_from=first, date_to=last, exclude_owner=True
     ):
         i = at(day)
         if i is not None:

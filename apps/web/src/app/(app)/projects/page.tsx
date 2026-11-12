@@ -190,7 +190,7 @@ function ProjectsList() {
         <div className="flex flex-col gap-2 border-b p-3 sm:flex-row">
           <div className="relative w-full max-w-sm">
             <Search className="pointer-events-none absolute left-2.5 top-2.5 size-4 text-muted-foreground" aria-hidden />
-            <Input aria-label="Search" placeholder="Name or number" className="pl-8" value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} />
+            <Input aria-label="Search" placeholder="Name, number or manager" className="pl-8" value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} />
           </div>
           <Select aria-label="Status" className="sm:w-40" value={status} onChange={(e) => { setStatus(e.target.value); setPage(1); }}>
             <option value="">All statuses</option>

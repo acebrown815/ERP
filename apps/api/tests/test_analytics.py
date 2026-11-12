@@ -217,3 +217,27 @@ async def test_a_date_range_gives_the_same_figures_as_the_months(books) -> None:
     by_count = (await finance.get(f"{API}/reports/cash-flow", params={"periods": 3})).json()
     by_dates = (await finance.get(f"{API}/reports/cash-flow", params={"from": "2026-10-01", "to": "2026-11-30"})).json()
     assert by_dates["rows"] == by_count["rows"]
+
+
+async def test_owner_capital_is_not_a_customer(books) -> None:  # type: ignore[no-untyped-def]
+    finance = books["finance"]
+    before = (await finance.get(f"{API}/reports/customers", params={"periods": 3})).json()
+    await create_and_submit(
+        finance,
+        {
+            "posting_date": "2026-11-09",
+            "direction": "receive",
+            "amount": "3000",
+            "method_category_id": await category_id("payment_method", "bank_transfer"),
+            "purpose_category_id": await category_id("payment_purpose", "owner_capital"),
+            "paid_to_payment_account_id": await payment_account_id("Company Checking"),
+        },
+    )
+    income = (await finance.get(f"{API}/reports/trends", params={"kind": "income", "periods": 3})).json()
+    assert [r["party_name"] for r in income["parties"]] == ["Customer ABC", "Old Co"]  # no "No party" row
+    after = (await finance.get(f"{API}/reports/customers", params={"periods": 3})).json()
+    assert after["total"] == before["total"]
+    assert [p["revenue"] for p in after["by_period"]] == [p["revenue"] for p in before["by_period"]]
+    # Cash flow still shows it, as owner money.
+    nov = (await finance.get(f"{API}/reports/cash-flow", params={"periods": 3})).json()["rows"][-1]
+    assert D(nov["owner_in"]) == 3000

@@ -797,6 +797,8 @@ class PerformanceRow(BaseModel):
     expenses: Decimal  # expenses tagged to them
     net_revenue: Decimal
     salary: Decimal  # calculated (earned), paid or not
+    paid: Decimal = Decimal(0)  # salary paid toward the periods shown
+    balance: Decimal = Decimal(0)  # still owed to them: all periods to date, not only the ones shown
     shared_expenses: Decimal = Decimal(0)  # their share of split expenses (reports only, not in salary)
     contribution: Decimal  # net revenue - salary - shared expenses: what they leave the company
     salary_pct: Decimal | None  # salary / net revenue
@@ -847,7 +849,7 @@ async def performance_report(
     zero = Decimal(0)
     rows = []
     for emp, b in bal.items():
-        gross = expenses = zero
+        gross = expenses = paid = zero
         net, pay = [zero] * n, [zero] * n
         for line in b.lines:
             i = index.get(line.period.id)
@@ -855,12 +857,14 @@ async def performance_report(
                 continue
             gross += line.gross_revenue
             expenses += line.expenses
+            paid += line.paid
             # Net revenue can go below zero (expenses larger than revenue); the formula never pays on that.
             net[i] = line.gross_revenue - line.expenses
             pay[i] = line.calculated
         worked = hours.get(emp, zero) if visible is None or emp in visible else zero
         shared = [s.get(emp, zero) for s in shared_by_period]
-        if not any(net) and not any(pay) and not gross and not worked and not any(shared):
+        # Someone still owed salary stays listed even with nothing in these periods.
+        if not any(net) and not any(pay) and not gross and not worked and not any(shared) and not b.balance:
             continue
         net_total, salary_total, shared_total = sum(net, zero), sum(pay, zero), sum(shared, zero)
         rows.append(
@@ -871,6 +875,8 @@ async def performance_report(
                 expenses=expenses,
                 net_revenue=net_total,
                 salary=salary_total,
+                paid=paid,
+                balance=b.balance,
                 shared_expenses=shared_total,
                 contribution=net_total - salary_total - shared_total,
                 salary_pct=_pct(salary_total, net_total),
@@ -895,6 +901,8 @@ async def performance_report(
             expenses=sum((r.expenses for r in rows), zero),
             net_revenue=net_t,
             salary=sal_t,
+            paid=sum((r.paid for r in rows), zero),
+            balance=sum((r.balance for r in rows), zero),
             shared_expenses=shared_t,
             contribution=net_t - sal_t - shared_t,
             salary_pct=_pct(sal_t, net_t),
@@ -914,6 +922,8 @@ async def performance_report(
                 "expenses",
                 "net revenue",
                 "salary",
+                "paid",
+                "balance owed",
                 "shared expenses",
                 "contribution",
                 "salary % of revenue",
@@ -927,6 +937,8 @@ async def performance_report(
                     r.expenses,
                     r.net_revenue,
                     r.salary,
+                    r.paid,
+                    r.balance,
                     r.shared_expenses,
                     r.contribution,
                     r.salary_pct,

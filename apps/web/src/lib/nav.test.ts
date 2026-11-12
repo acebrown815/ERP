@@ -65,3 +65,20 @@ describe("payment permissions for own records", () => {
     expect(visible({ "payments.create": "all" }, false)).toContain("/settings/payment-accounts");
   });
 });
+
+describe("an administrator's menu", () => {
+  const all = { "salary.read": "all", "bidding.read": "all", "reports.my_performance": "all", "reports.financial": "all" };
+  const shown = (isAdmin: boolean) =>
+    NAV.flatMap((s) => s.items)
+      .filter((i) => canSee(i, all, false, isAdmin))
+      .map((i) => i.label);
+
+  it("leaves out their own pages", () => {
+    for (const label of ["My Salary", "My Bidding", "My Performance"]) expect(shown(true)).not.toContain(label);
+    expect(shown(true)).toContain("Overview"); // company reports stay
+  });
+
+  it("keeps them for everyone else with the same permissions", () => {
+    for (const label of ["My Salary", "My Bidding", "My Performance"]) expect(shown(false)).toContain(label);
+  });
+});

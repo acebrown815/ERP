@@ -41,11 +41,13 @@ export default function EmployeePerformancePage() {
     <>
       <PageHeader
         title="Employee performance"
-        description={<>What each person brings in, what they cost, and their contribution: what they leave the company ({base}). Net revenue is revenue less expenses tagged to them; salary is what they earned, paid or not; shared expenses are their part of split expenses (reports only).<Basis kind="periods" /></>}
+        description={<>What each person brings in, what they cost, and their contribution: what they leave the company ({base}). Net revenue is revenue less expenses tagged to them; salary is what they earned, paid or not; balance owed is salary still unpaid across all periods to date; shared expenses are their part of split expenses (reports only).<Basis kind="periods" /></>}
         actions={
           <>
             <DateRange {...range} onChange={setRange} wholePeriods />
             <ExportMenu path="/reports/employee-performance" params={range} />
+            {/* One row per person per salary period, with each period's status: for reconciling salary. */}
+            <ExportMenu path="/reports/employee-salary" params={range} label="Salary by period" formats={["csv", "xlsx"]} />
           </>
         }
       />
@@ -97,6 +99,8 @@ export default function EmployeePerformancePage() {
                   <TH className="text-right">Expenses</TH>
                   <TH className="text-right">Net revenue</TH>
                   <TH className="text-right">Salary</TH>
+                  <TH className="text-right" title="Salary paid toward these periods">Paid</TH>
+                  <TH className="text-right" title="Salary still owed to them: all periods to date, not only the ones shown. Negative means paid in advance.">Balance owed</TH>
                   <TH className="text-right" title="Their share of expenses split between employees (not in salary)">Shared expenses</TH>
                   <TH className="text-right" title="Net revenue − salary earned: what they leave the company">Contribution</TH>
                   <TH className="text-right" title="Salary earned as a share of net revenue">Salary %</TH>
@@ -116,6 +120,8 @@ export default function EmployeePerformancePage() {
                       <TD className="tabular text-right text-muted-foreground">{formatAmount(x.expenses)}</TD>
                       <TD className={cn("tabular text-right", sign(x.net_revenue) < 0 && "text-destructive")}>{formatAmount(x.net_revenue)}</TD>
                       <TD className="tabular text-right">{formatAmount(x.salary)}</TD>
+                      <TD className="tabular text-right">{formatAmount(x.paid)}</TD>
+                      <TD className={cn("tabular text-right", sign(x.balance) > 0 ? "font-semibold" : "text-muted-foreground")}>{formatAmount(x.balance)}</TD>
                       <TD className="tabular text-right text-muted-foreground">{formatAmount(x.shared_expenses)}</TD>
                       <TD className={cn("tabular text-right font-medium", sign(x.contribution) < 0 && "text-destructive")}>{formatAmount(x.contribution)}</TD>
                       <TD className={cn("tabular text-right", high && "font-medium text-destructive")} title={high ? `Above ${HIGH_SALARY_PCT}% of what they bring in` : undefined}>
@@ -140,6 +146,8 @@ export default function EmployeePerformancePage() {
                   <TD className="tabular text-right">{formatAmount(t.expenses)}</TD>
                   <TD className="tabular text-right">{formatAmount(t.net_revenue)}</TD>
                   <TD className="tabular text-right">{formatAmount(t.salary)}</TD>
+                  <TD className="tabular text-right">{formatAmount(t.paid)}</TD>
+                  <TD className="tabular text-right">{formatAmount(t.balance)}</TD>
                   <TD className="tabular text-right">{formatAmount(t.shared_expenses)}</TD>
                   <TD className={cn("tabular text-right", sign(t.contribution) < 0 && "text-destructive")}>{formatAmount(t.contribution)}</TD>
                   <TD className="tabular text-right">{t.salary_pct ? `${t.salary_pct}%` : "—"}</TD>

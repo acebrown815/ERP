@@ -692,18 +692,31 @@ async def party_totals_between(
 
 
 async def party_daily_totals(
-    session: AsyncSession, *, direction: str, date_from: date, date_to: date
+    session: AsyncSession, *, direction: str, date_from: date, date_to: date, exclude_owner: bool = False
 ) -> list[tuple[uuid.UUID | None, date, int, Decimal]]:
-    """(party, day, payments, base total) for submitted payments in the range, for bucketing into periods."""
-    rows = await session.execute(
-        select(PaymentEntry.party_id, PaymentEntry.posting_date, func.count(), func.sum(PaymentEntry.base_amount))
-        .where(
-            PaymentEntry.status == "submitted",
-            PaymentEntry.direction == direction,
-            PaymentEntry.posting_date.between(date_from, date_to),
-        )
-        .group_by(PaymentEntry.party_id, PaymentEntry.posting_date)
+    """(party, day, payments, base total) for submitted payments in the range, for bucketing into periods.
+
+    `exclude_owner` leaves out owner money: the Owner Capital and Owner Drawings purposes (posted to equity by a
+    fixed rule, so they carry no counter account), and anything else booked to an equity account. That is money
+    from or to the owners, not from customers or to suppliers."""
+    stmt = select(
+        PaymentEntry.party_id, PaymentEntry.posting_date, func.count(), func.sum(PaymentEntry.base_amount)
+    ).where(
+        PaymentEntry.status == "submitted",
+        PaymentEntry.direction == direction,
+        PaymentEntry.posting_date.between(date_from, date_to),
     )
+    if exclude_owner:
+        owner_purposes = [
+            (await categories.by_system_key(session, "payment_purpose", key)).id
+            for key in ("owner_capital", "owner_drawings")
+        ]
+        equity = select(accounting.Account.id).where(accounting.Account.root_type == "equity")
+        stmt = stmt.where(
+            or_(PaymentEntry.purpose_category_id.is_(None), PaymentEntry.purpose_category_id.not_in(owner_purposes)),
+            or_(PaymentEntry.counter_account_id.is_(None), PaymentEntry.counter_account_id.not_in(equity)),
+        )
+    rows = await session.execute(stmt.group_by(PaymentEntry.party_id, PaymentEntry.posting_date))
     return [(p, day, n, t or Decimal(0)) for p, day, n, t in rows.all()]
 
 

@@ -117,10 +117,11 @@ export function Sidebar({ collapsed = false, onNavigate }: { collapsed?: boolean
       return next;
     });
 
+  const isAdmin = me.roles.some((r) => r.key === "admin");
   const sections = NAV.map((s) => ({
     section: s,
     items: s.items
-      .filter((i) => canSee(i, me.permissions, me.restricted_access))
+      .filter((i) => canSee(i, me.permissions, me.restricted_access, isAdmin))
       .map((i) => (me.restricted_access && i.hireLabel ? { ...i, label: i.hireLabel } : i)),
   })).filter((s) => s.items.length);
 

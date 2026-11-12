@@ -195,6 +195,12 @@ async def test_payments_pay_the_oldest_period_first_unless_targeted(finance, sce
     report = (await finance.get(f"{API}/reports/employee-salary")).json()
     a_row = next(r for r in report["rows"] if r["employee_name"] == "Employee A")
     assert a_row["balance"] == "-73.33"
+    # Employee Performance shows the same paid and balance figures (it replaced the salary report's screen).
+    perf = (await finance.get(f"{API}/reports/employee-performance")).json()
+    for row in report["rows"]:
+        same = next(r for r in perf["rows"] if r["employee_id"] == row["employee_id"])
+        assert (D(same["paid"]), D(same["balance"])) == (D(row["paid"]), D(row["balance"]))
+    assert D(perf["totals"]["balance"]) == sum(D(r["balance"]) for r in report["rows"])
 
 
 async def test_adjustments(admin, finance, scenario) -> None:  # type: ignore[no-untyped-def]

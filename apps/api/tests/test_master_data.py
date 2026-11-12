@@ -182,3 +182,21 @@ async def test_import_requires_permission(client_as: ClientFactory) -> None:
     fm = await client_as("finance_manager")
     files = {"file": ("p.csv", io.BytesIO(b"kind,name\ncustomer,X\n"), "text/csv")}
     assert (await fm.post("/api/v1/imports/parties", data={"dry_run": "true"}, files=files)).status_code == 403
+
+
+async def test_project_search_matches_name_number_or_manager(admin) -> None:  # type: ignore[no-untyped-def]
+    ada = await employee("Ada Lovelace")
+    grace = await employee("Grace Hopper")
+    await project("Billing Portal", None, [], manager_id=ada)
+    await project("Data Warehouse", None, [], manager_id=grace)
+    await project("Unmanaged Site", None, [])
+
+    async def names(q: str) -> list[str]:
+        res = await admin.get("/api/v1/projects", params={"q": q})
+        assert res.status_code == 200, res.text
+        return sorted(p["name"] for p in res.json()["items"])
+
+    assert await names("lovelace") == ["Billing Portal"]  # manager's name, any case, part of it
+    assert await names("Grace") == ["Data Warehouse"]
+    assert await names("Warehouse") == ["Data Warehouse"]  # project names still match
+    assert await names("Nobody") == []

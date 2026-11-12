@@ -130,8 +130,8 @@ export default function TrendsPage() {
   return (
     <>
       <PageHeader
-        title={kind === "expense" ? "Expense trends" : "Income trends"}
-        description={<>Month by month per account and category, and per supplier or customer, with what changed most.<Basis kind="periods" /></>}
+        title="Income & expenses"
+        description={<>Month by month per account and category, and per supplier or customer, with what changed most. For cash held and runway, see <Link href="/reports/cash-flow" className="underline">Cash flow &amp; runway</Link>.<Basis kind="periods" /></>}
         actions={
           <>
             <DateRange {...range} onChange={setRange} wholePeriods />

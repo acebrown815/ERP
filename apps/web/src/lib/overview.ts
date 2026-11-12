@@ -107,7 +107,7 @@ export function overviewFindings(d: OverviewInput): Finding[] {
         out.push({
           tone: moved.diff > 0 ? "good" : "bad",
           text: `Biggest change in income: ${moved.name} paid ${money(Math.abs(moved.diff), d.base)} ${moved.diff > 0 ? "more" : "less"} in ${b.p.label} than in ${a.p.label}.`,
-          href: "/reports/customers",
+          href: "/reports/parties",
           link: "Customer analysis",
         });
       }
@@ -165,7 +165,7 @@ export function overviewFindings(d: OverviewInput): Finding[] {
       out.push({
         tone: top > 50 ? "bad" : "info",
         text: `${c.concentration.top1_pct}% of your income comes from one customer${top > 50 ? ": losing them would hurt" : ""}.`,
-        href: "/reports/customers",
+        href: "/reports/parties",
         link: "Customer analysis",
       });
     }
@@ -174,7 +174,7 @@ export function overviewFindings(d: OverviewInput): Finding[] {
       out.push({
         tone: "bad",
         text: `${quiet.length === 1 ? "1 customer hasn't" : `${quiet.length} customers haven't`} paid in ${c.lapsing_days}+ days: ${names(quiet.map((x) => x.party_name))}.`,
-        href: "/reports/customers",
+        href: "/reports/parties",
         link: "Customer analysis",
       });
     }

@@ -2,12 +2,14 @@
 
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import Link from "next/link";
-import { useState } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useState } from "react";
 
 import { ALL_TIME_FROM, DateRange, usePreviousRange, useReportRange } from "@/components/accounting/report-controls";
 import { ExportMenu } from "@/components/erp/export-menu";
 import { PageHeader } from "@/components/erp/page-header";
 import { EmptyState, ErrorState, TableSkeleton } from "@/components/erp/states";
+import { CustomerAnalysisView } from "@/components/reports/customer-analysis";
 import { Basis, ChangeText, DrillAmount } from "@/components/reports/shared";
 import { Checkbox } from "@/components/ui/input";
 import { Card, CardContent, Label } from "@/components/ui/misc";
@@ -17,9 +19,16 @@ import { formatAmount, subtract } from "@/lib/money";
 import type { PartyReport } from "@/lib/types";
 import { cn, formatDate } from "@/lib/utils";
 
-export default function PartyPaymentsPage() {
+type View = "customers" | "suppliers";
+const VIEWS: { key: View; label: string }[] = [
+  { key: "customers", label: "Customers (received)" },
+  { key: "suppliers", label: "Suppliers (paid)" },
+];
+
+/** Money paid out per supplier or payee, with the same range before it for comparison. */
+function SupplierPayments() {
+  const direction = "pay";
   const { range, setRange, ready } = useReportRange("this_year");
-  const [direction, setDirection] = useState<"receive" | "pay">("receive");
   const q = useQuery({
     queryKey: ["report-party-payments", direction, range],
     queryFn: () => api.get<PartyReport>("/reports/party-payments", { direction, from: range.from, to: range.to }),
@@ -40,28 +49,19 @@ export default function PartyPaymentsPage() {
   const change = (now: string, then: string | undefined) => subtract(now, then ?? "0");
   return (
     <>
-      <PageHeader
-        title={direction === "receive" ? "Customer payments" : "Supplier payments"}
-        description={<>Submitted payments per party, in the base currency, biggest first.<Basis kind="dates" /></>}
-        actions={<ExportMenu path="/reports/party-payments" params={{ direction, from: range.from, to: range.to }} />}
-      />
       <Card className="mb-4">
-        <CardContent className="flex flex-wrap items-center gap-3 py-4">
-          <div className="flex gap-1 rounded-md border p-0.5 text-sm" role="radiogroup" aria-label="Direction">
-            {(["receive", "pay"] as const).map((d) => (
-              <button key={d} type="button" role="radio" aria-checked={direction === d} onClick={() => setDirection(d)}
-                className={cn("rounded px-3 py-1", direction === d ? "bg-accent font-medium text-accent-foreground" : "text-muted-foreground")}>
-                {d === "receive" ? "Customers (received)" : "Suppliers (paid)"}
-              </button>
-            ))}
+        <CardContent className="flex flex-wrap items-start justify-between gap-3 py-4">
+          <div className="flex flex-wrap items-center gap-3">
+            <DateRange {...range} onChange={setRange} />
+            {comparable && (
+              <div className="flex items-center gap-2">
+                <Checkbox id="cmp" checked={compare} onChange={(e) => setCompare(e.target.checked)} />
+                <Label htmlFor="cmp" className="font-normal">Compare with {prev.label}</Label>
+              </div>
+            )}
+            <p className="w-full text-xs text-muted-foreground">Submitted payments per supplier or payee, in the base currency, biggest first.<Basis kind="dates" /></p>
           </div>
-          <DateRange {...range} onChange={setRange} />
-          {comparable && (
-            <div className="flex items-center gap-2">
-              <Checkbox id="cmp" checked={compare} onChange={(e) => setCompare(e.target.checked)} />
-              <Label htmlFor="cmp" className="font-normal">Compare with {prev.label}</Label>
-            </div>
-          )}
+          <ExportMenu path="/reports/party-payments" params={{ direction, from: range.from, to: range.to }} />
         </CardContent>
       </Card>
       <Card>
@@ -69,7 +69,7 @@ export default function PartyPaymentsPage() {
           <EmptyState title="No payments in this range" />
         ) : (
           <Table>
-            <THead><TR><TH>Party</TH><TH className="text-right">Payments</TH><TH className="text-right">Last</TH><TH className="w-1/4">Share</TH><TH className="text-right">Total ({r.base_currency})</TH>{showPrev && <><TH className="text-right">{prev.label}</TH><TH className="text-right">Change</TH></>}</TR></THead>
+            <THead><TR><TH>Supplier</TH><TH className="text-right">Payments</TH><TH className="text-right">Last</TH><TH className="w-1/4">Share</TH><TH className="text-right">Total ({r.base_currency})</TH>{showPrev && <><TH className="text-right">{prev.label}</TH><TH className="text-right">Change</TH></>}</TR></THead>
             <TBody>
               {r.rows.map((row, i) => (
                 <TR key={row.party_id ?? i}>
@@ -88,16 +88,52 @@ export default function PartyPaymentsPage() {
                   {showPrev && (
                     <>
                       <TD className="tabular text-right text-muted-foreground">{formatAmount(before.get(row.party_id ?? "") ?? "0")}</TD>
-                      <TD className="whitespace-nowrap text-right"><ChangeText value={change(row.total, before.get(row.party_id ?? ""))} goodWhenUp={direction === "receive"} /></TD>
+                      <TD className="whitespace-nowrap text-right"><ChangeText value={change(row.total, before.get(row.party_id ?? ""))} goodWhenUp={false} /></TD>
                     </>
                   )}
                 </TR>
               ))}
-              <TR className="font-medium"><TD>Total</TD><TD className="tabular text-right">{r.rows.reduce((n, x) => n + x.payments, 0)}</TD><TD /><TD /><TD className="tabular text-right">{formatAmount(r.total)}</TD>{showPrev && <><TD className="tabular text-right">{formatAmount(pq.data!.total)}</TD><TD className="whitespace-nowrap text-right"><ChangeText value={change(r.total, pq.data!.total)} goodWhenUp={direction === "receive"} /></TD></>}</TR>
+              <TR className="font-medium"><TD>Total</TD><TD className="tabular text-right">{r.rows.reduce((n, x) => n + x.payments, 0)}</TD><TD /><TD /><TD className="tabular text-right">{formatAmount(r.total)}</TD>{showPrev && <><TD className="tabular text-right">{formatAmount(pq.data!.total)}</TD><TD className="whitespace-nowrap text-right"><ChangeText value={change(r.total, pq.data!.total)} goodWhenUp={false} /></TD></>}</TR>
             </TBody>
           </Table>
         )}
       </Card>
     </>
+  );
+}
+
+function CustomerSupplierAnalysis() {
+  const params = useSearchParams();
+  const router = useRouter();
+  const pathname = usePathname();
+  // In the address (?view=suppliers), so the old Customer Analysis link and bookmarks open the right view.
+  const view: View = params.get("view") === "suppliers" ? "suppliers" : "customers";
+  const show = (v: View) => router.replace(v === "customers" ? pathname : `${pathname}?view=${v}`, { scroll: false });
+  return (
+    <>
+      <PageHeader
+        title="Customer & supplier analysis"
+        description="Who pays you and how dependable they are; who you pay and how that changes."
+        actions={
+          <div className="flex gap-1 rounded-md border p-0.5 text-sm" role="radiogroup" aria-label="Show">
+            {VIEWS.map((v) => (
+              <button key={v.key} type="button" role="radio" aria-checked={view === v.key} onClick={() => show(v.key)}
+                className={cn("rounded px-3 py-1", view === v.key ? "bg-accent font-medium text-accent-foreground" : "text-muted-foreground")}>
+                {v.label}
+              </button>
+            ))}
+          </div>
+        }
+      />
+      {view === "customers" ? <CustomerAnalysisView /> : <SupplierPayments />}
+    </>
+  );
+}
+
+export default function CustomerSupplierAnalysisPage() {
+  return (
+    <Suspense>
+      <CustomerSupplierAnalysis />
+    </Suspense>
   );
 }
