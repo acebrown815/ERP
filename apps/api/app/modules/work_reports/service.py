@@ -36,7 +36,6 @@ DUE_WEEKDAY = 4  # Friday
 DUE_HOUR = 18  # "Friday evening", company time
 REMIND_HOUR = 14  # the reminder to anyone who hasn't submitted yet, the afternoon it is due
 MISSED_HOUR = 9  # Monday morning: last week's missing reports are reported to their reviewers
-MAX_PLANS = 15
 PLAN_TEXT_LIMIT = 2000  # a plan line's stored HTML (models.py)
 COMPLETION = {"done": Decimal(1), "partly": Decimal("0.5"), "not_done": Decimal(0)}
 
@@ -252,8 +251,6 @@ def _validate(draft: Draft, allowed_projects: set[uuid.UUID], submit: bool) -> N
         seen.add(line.project_id)
     if sum(line.share or 0 for line in draft.projects) > 100:
         errors.append(field_error("projects", "The shares of time add up to more than 100%"))
-    if len([p for p in draft.plans if rich_text.text_of(p.text)]) > MAX_PLANS:
-        errors.append(field_error("plans", f"At most {MAX_PLANS} lines"))
     if submit and not rich_text.text_of(draft.done):
         errors.append(field_error("done", "Describe what you did this week", "required"))
     if errors:
@@ -559,7 +556,7 @@ async def send_reminders(session: AsyncSession, now: datetime) -> int:
                 kind="work_report_missed",
                 title=f"{e.full_name} didn't submit last week's report",
                 body=_week_label(last).capitalize(),
-                link="/weekly-report/team?week=" + last.isoformat(),
+                link="/weekly-report?view=team&week=" + last.isoformat(),
                 key=f"work_report_missed:{last}:{e.id}",
             )
             await _notify(

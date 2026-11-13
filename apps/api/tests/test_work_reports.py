@@ -137,6 +137,14 @@ async def test_rich_text_is_kept_as_written_and_cleaned(team: Team) -> None:
     assert again.json()["plan_html"] == "" and again.json()["plans"] == []
 
 
+async def test_a_plan_can_have_as_many_lines_as_needed(team: Team) -> None:
+    week = await this_week(team.me)
+    lines = [{"text": f"Task {i}"} for i in range(1, 41)]
+    saved = await team.me.put(f"{WR}/mine/{week}", json=body(team.project, plans=lines))
+    assert saved.status_code == 200, saved.text
+    assert len(saved.json()["plans"]) == 40
+
+
 async def test_reports_are_private_to_the_author_and_their_reviewers(team: Team, client_as: ClientFactory) -> None:
     week = await this_week(team.me)
     report = (await team.me.put(f"{WR}/mine/{week}", json=body(team.project, submit=True))).json()
@@ -236,6 +244,24 @@ async def test_need_help_reaches_the_manager_straight_away(team: Team) -> None:
     # Saving again with it still on doesn't repeat it.
     await team.me.put(f"{WR}/mine/{week}", json=body(team.project, need_help=True, blockers="Still waiting"))
     assert len([n for n in await notes_for(team.manager) if n["kind"] == "work_report_help"]) == 1
+
+    # Still a draft, yet counted the same everywhere, with what they need help with.
+    row = (await team.manager.get(f"{WR}/team")).json()["rows"][0]
+    assert row["state"] in ("draft", "not_due") and row["report_id"] is None
+    assert row["need_help"] is True and row["help_note"] == "Still waiting"
+    trend = (await team.manager.get(f"{WR}/people/{team.me_id}/trend")).json()
+    assert trend["weeks"][-1]["need_help"] is True
+    # Switched off again: no longer asking, and a draft's blocker text stays private.
+    draft = await team.me.put(f"{WR}/mine/{week}", json=body(team.project, need_help=False, blockers="Sorted"))
+    row = (await team.manager.get(f"{WR}/team")).json()["rows"][0]
+    assert row["need_help"] is False and row["help_note"] is None
+    # Submitted with a blocker written but the box not ticked: the reviewer sees the blocker.
+    await team.me.put(
+        f"{WR}/mine/{week}",
+        json=body(team.project, blockers="Payment not confirmed", submit=True, version=draft.json()["version"]),
+    )
+    row = (await team.manager.get(f"{WR}/team")).json()["rows"][0]
+    assert row["need_help"] is False and row["help_note"] == "Payment not confirmed"
 
 
 async def test_without_a_manager_administrators_review(team: Team, client_as: ClientFactory) -> None:

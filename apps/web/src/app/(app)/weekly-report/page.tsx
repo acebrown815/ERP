@@ -1,12 +1,26 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChartLine, HandHelping, MessageSquare, Send, Trash2, UsersRound } from "lucide-react";
+import {
+  ArrowLeft,
+  ArrowRight,
+  CalendarClock,
+  ChartLine,
+  HandHelping,
+  MessageSquare,
+  Pencil,
+  Plus,
+  Send,
+  Trash2,
+  UserRound,
+  UsersRound,
+} from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
 import { toast } from "sonner";
 
+import { Delta, StatTile } from "@/components/charts/charts";
 import { FormField } from "@/components/erp/form-field";
 import { PageHeader } from "@/components/erp/page-header";
 import { EmptyState, ErrorState, TableSkeleton } from "@/components/erp/states";
@@ -14,10 +28,9 @@ import { Button } from "@/components/ui/button";
 import { Checkbox, Input, Select, Textarea } from "@/components/ui/input";
 import { Badge, Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/misc";
 import { RichInline, RichTextEditor } from "@/components/ui/rich-text";
-import { itemsToList, listToItems, textOf } from "@/lib/rich-text";
-import { matchPlans, MAX_PLANS } from "@/lib/weekly-plans";
-import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
+import { TeamOverview, teamHref, TeamStrip } from "@/components/weekly/team-overview";
 import {
+  addDays,
   OUTCOME,
   type Outcome,
   PROJECT_STATUS,
@@ -25,14 +38,17 @@ import {
   pct,
   Rating,
   RatingPicker,
-  shortWeek,
+  ShareBar,
   StateBadge,
   WeekNav,
   weekday,
+  weekLabel,
 } from "@/components/weekly/shared";
 import { api, ApiError } from "@/lib/api";
+import { itemsToList, listToItems, textOf } from "@/lib/rich-text";
 import { useCan } from "@/lib/session";
-import type { WeeklyHistoryRow, WeeklyMine } from "@/lib/types";
+import type { WeeklyHistoryRow, WeeklyMine, WeeklyTrend } from "@/lib/types";
+import { matchPlans } from "@/lib/weekly-plans";
 import { cn, formatDateTime } from "@/lib/utils";
 
 type ProjectLine = { project_id: string; status: ProjectStatus; share: string; note: string };
@@ -181,11 +197,10 @@ function ReportForm({ data, week }: { data: WeeklyMine; week: string }) {
             id="w_plans"
             label="Plan for next week"
             error={errors.plans}
-            hint={`One item per line or bullet, up to ${MAX_PLANS}. Next week you'll mark each one as done, partly done or not done.`}
+            hint="One item per line or bullet. Next week you'll mark each one as done, partly done or not done."
           >
             <RichTextEditor id="w_plans" label="Plan for next week" value={planHtml} disabled={locked} aria-invalid={!!errors.plans} onChange={(html) => { setPlanHtml(html); setPlanLines(listToItems(html)); }} />
           </FormField>
-          {planLines.length > MAX_PLANS && <p role="alert" className="-mt-3 text-xs text-destructive">{planLines.length} items: please keep it to {MAX_PLANS}.</p>}
 
           <FormField id="w_blockers" label="Blockers / help needed" hint="Anything slowing you down.">
             <Textarea id="w_blockers" rows={3} value={blockers} disabled={locked} onChange={(e) => setBlockers(e.target.value)} />
@@ -257,75 +272,226 @@ function DailyNotes({ data, week }: { data: WeeklyMine; week: string }) {
   );
 }
 
-function History() {
-  const q = useQuery({ queryKey: ["weekly", "history"], queryFn: () => api.get<WeeklyHistoryRow[]>("/work-reports/mine/history") });
-  if (!q.data?.length) return null;
+
+/** What a week needs from its author, and where to go for it. */
+function weekAction(w: { week_start: string; state: string; report_id?: string | null }): { label: string; href: string } {
+  if (w.report_id && (w.state === "submitted" || w.state === "late")) return { label: "Open", href: `/weekly-report/${w.report_id}` };
+  if (w.state === "draft") return { label: "Continue draft", href: `/weekly-report?week=${w.week_start}` };
+  return { label: "Write it", href: `/weekly-report?week=${w.week_start}` };
+}
+
+function CompletionBar({ value }: { value: string | null | undefined }) {
+  if (value === null || value === undefined) return <span className="text-xs text-muted-foreground">Plan not marked</span>;
+  const p = Math.round(Number(value) * 100);
   return (
-    <Card>
-      <CardHeader><CardTitle>Earlier reports</CardTitle></CardHeader>
-      <CardContent className="overflow-x-auto p-0">
-        <Table>
-          <THead>
-            <TR><TH>Week</TH><TH>Status</TH><TH className="text-right">Plan done</TH><TH className="text-right">My rating</TH><TH className="text-right">Manager</TH><TH className="text-right">Comments</TH></TR>
-          </THead>
-          <TBody>
-            {q.data.map((h) => (
-              <TR key={h.id}>
-                <TD><Link href={`/weekly-report/${h.id}`} className="font-medium hover:underline">Week of {shortWeek(h.week_start)}</Link></TD>
-                <TD>{h.status === "draft" ? <Badge variant="muted">Draft</Badge> : <StateBadge state={h.late ? "late" : "submitted"} />}</TD>
-                <TD className="text-right tabular">{pct(h.completion)}</TD>
-                <TD className="text-right"><Rating value={h.week_rating} /></TD>
-                <TD className="text-right"><Rating value={h.manager_rating} /></TD>
-                <TD className="text-right tabular">{h.comments || "—"}</TD>
-              </TR>
-            ))}
-          </TBody>
-        </Table>
+    <span className="inline-flex items-center gap-2" title="Share of the week's plan marked done (partly counts half)">
+      <span className="h-1.5 w-20 overflow-hidden rounded-full bg-muted" aria-hidden>
+        <span className={cn("block h-full rounded-full", p >= 75 ? "bg-success" : p >= 40 ? "bg-warning" : "bg-destructive")} style={{ width: `${p}%` }} />
+      </span>
+      <span className="tabular text-xs text-muted-foreground">{p}% done</span>
+    </span>
+  );
+}
+
+const WEEK_STATE: Record<string, string> = {
+  submitted: "submitted",
+  late: "submitted late",
+  draft: "draft",
+  missing: "missing",
+  not_due: "not written",
+  before: "not written",
+};
+
+/** Write (or open) the report for an earlier week: the last 12, with where each one stands. */
+function OtherWeek({ thisWeek, states }: { thisWeek: string; states: Map<string, string> }) {
+  const router = useRouter();
+  const weeks = Array.from({ length: 12 }, (_, i) => addDays(thisWeek, -7 * (i + 1)));
+  return (
+    <Select
+      aria-label="Write another week"
+      className="w-auto min-w-56"
+      value=""
+      onChange={(e) => e.target.value && router.push(`/weekly-report?week=${e.target.value}`)}
+    >
+      <option value="">+ Write another week…</option>
+      {weeks.map((w) => (
+        <option key={w} value={w}>{weekLabel(w)} · {WEEK_STATE[states.get(w) ?? "before"] ?? "not written"}</option>
+      ))}
+    </Select>
+  );
+}
+
+/** This week: its state, the deadline, a summary once written, and the one thing to do next. */
+function ThisWeek({ d }: { d: WeeklyMine }) {
+  const r = d.report;
+  const overdue = !r?.submitted_at && new Date(d.due_at) < new Date();
+  const reviewed = !!r?.manager_rating;
+  const state = !r
+    ? overdue ? "Overdue" : "Not started"
+    : r.status === "draft" ? (overdue ? "Overdue · draft" : "Draft") : reviewed ? "Reviewed" : r.late ? "Submitted late" : "Submitted";
+  const tone = state.startsWith("Overdue") ? "destructive" : reviewed || state === "Submitted" ? "success" : r?.late ? "warning" : "muted";
+  const cta = !r ? "Write this week's report" : r.status === "draft" ? "Continue draft" : d.can_edit ? "Edit report" : "View report";
+  const href = reviewed && r ? `/weekly-report/${r.id}` : `/weekly-report?week=${d.this_week}`;
+  const toMark = d.previous_plans.filter((p) => !p.outcome).length;
+  return (
+    <Card className="mb-6 overflow-hidden border-primary/25 bg-gradient-to-br from-primary/[0.06] via-card to-card">
+      <CardContent className="flex flex-col gap-5 p-5 sm:p-6 lg:flex-row lg:items-center lg:justify-between">
+        <div className="flex min-w-0 flex-col gap-2">
+          <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">This week</p>
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-xl font-semibold">{weekLabel(d.this_week)}</h2>
+            <Badge variant={tone}>{state}</Badge>
+          </div>
+          <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
+            <CalendarClock className="size-4" aria-hidden />
+            {r?.submitted_at ? <>Submitted {formatDateTime(r.submitted_at)}</> : <>Due {d.due_text}</>}
+          </p>
+          {toMark > 0 && !r?.submitted_at && (
+            <p className="text-sm text-muted-foreground">
+              Last week&apos;s plan has {toMark} item{toMark === 1 ? "" : "s"} to mark as done, partly done or not done.
+            </p>
+          )}
+        </div>
+        {r && (
+          <dl className="grid grid-cols-2 gap-x-8 gap-y-3 text-sm sm:grid-cols-4 lg:grid-cols-2 xl:grid-cols-4">
+            <div><dt className="text-xs text-muted-foreground">Plan items</dt><dd className="font-medium tabular">{r.plans.length || "—"}</dd></div>
+            <div><dt className="text-xs text-muted-foreground">Projects</dt><dd className="font-medium tabular">{r.projects.length || "—"}</dd></div>
+            <div><dt className="text-xs text-muted-foreground">Your rating</dt><dd><Rating value={r.week_rating} /></dd></div>
+            <div><dt className="text-xs text-muted-foreground">Manager</dt><dd><Rating value={r.manager_rating} /></dd></div>
+          </dl>
+        )}
+        <div className="flex shrink-0 flex-wrap gap-2">
+          <Button asChild size="lg"><Link href={href}>{r ? <Pencil /> : <Plus />} {cta}</Link></Button>
+          {r?.status === "submitted" && !reviewed && (
+            <Button asChild variant="outline" size="lg"><Link href={`/weekly-report/${r.id}`}><MessageSquare /> Comments</Link></Button>
+          )}
+        </div>
       </CardContent>
     </Card>
   );
 }
 
-function WeeklyReport() {
-  const params = useSearchParams();
-  const router = useRouter();
-  const can = useCan();
-  const week = params.get("week") ?? undefined;
-  const q = useQuery({ retry: false, queryKey: ["weekly", "mine", week ?? "current"], queryFn: () => api.get<WeeklyMine>("/work-reports/mine", { week }) });
-  if (q.isError) {
-    if (q.error instanceof ApiError && (q.error.status === 404 || q.error.status === 403)) {
-      return (
-        <>
-          <PageHeader title="Weekly report" />
-          <EmptyState
-            title="No weekly report for you"
-            description={q.error.status === 404 ? "Your sign-in isn't linked to an employee record, so you don't write weekly reports." : q.error.message}
-            action={can("work_reports.review", "all") ? <Button asChild><Link href="/weekly-report/team"><UsersRound /> Team reports</Link></Button> : undefined}
-          />
-        </>
-      );
-    }
-    return <ErrorState error={q.error} onRetry={() => q.refetch()} />;
-  }
-  const d = q.data;
-  if (!d) return <TableSkeleton />;
-  const r = d.report;
-  const due = new Date(d.due_at);
-  const overdue = !r?.submitted_at && due < new Date();
+/** The landing page: this week, the headline numbers, and the weeks before, each one click from its report. */
+function Overview({ d }: { d: WeeklyMine }) {
+  const trend = useQuery({
+    queryKey: ["weekly", "trend", d.employee_id, 12],
+    queryFn: () => api.get<WeeklyTrend>(`/work-reports/people/${d.employee_id}/trend`, { weeks: 12 }),
+  });
+  const history = useQuery({ queryKey: ["weekly", "history"], queryFn: () => api.get<WeeklyHistoryRow[]>("/work-reports/mine/history") });
+  const t = trend.data;
+  const comments = new Map((history.data ?? []).map((h) => [h.id, h.comments]));
+  // Earlier weeks, newest first; weeks from before weekly reports were used aren't shown.
+  const weeks = (t?.weeks ?? []).filter((w) => w.state !== "before" && w.week_start < d.this_week).reverse();
+  const n = (v: string | null | undefined) => (v === null || v === undefined ? null : Number(v));
+  const recent = n(t?.completion_recent);
+  const before = n(t?.completion_before);
+  const avg = (v: string | null | undefined) => (v ? `${Number(v).toFixed(1)}/5` : "—");
+
   return (
     <>
-      <PageHeader
-        title="Weekly report"
-        description={<>Due {d.due_text}. You can change it until your manager reviews it.</>}
-        actions={
-          <>
-            {d.reviews_others && <Button variant="outline" asChild><Link href="/weekly-report/team"><UsersRound /> Team reports</Link></Button>}
-            <Button variant="outline" asChild><Link href={`/weekly-report/people/${d.employee_id}`}><ChartLine /> My progress</Link></Button>
-          </>
-        }
-      />
+      <ThisWeek d={d} />
+      {d.reviews_others && <TeamStrip />}
+      <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <StatTile
+          label="On time"
+          value={t ? pct(t.on_time_rate) : undefined}
+          hint={t ? `Submitted at all: ${pct(t.submitted_rate)} · last 12 weeks` : undefined}
+          tone={n(t?.on_time_rate) !== null && n(t?.on_time_rate)! < 0.5 ? "bad" : undefined}
+        />
+        <StatTile
+          label="Plan done"
+          value={t ? pct(t.completion_recent) : undefined}
+          hint="Last 4 weeks"
+          delta={recent !== null && before !== null ? <Delta current={recent} previous={before} suffix="vs the 4 before" /> : undefined}
+        />
+        <StatTile label="Your rating of your weeks" value={t ? avg(t.week_rating_avg) : undefined} hint="Average" />
+        <StatTile label="Manager's rating" value={t ? avg(t.manager_rating_avg) : undefined} hint="Average" />
+      </div>
+      <div className="grid items-start gap-6 lg:grid-cols-[1fr_20rem]">
+        <Card>
+          <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-3">
+            <div>
+              <CardTitle>Recent weeks</CardTitle>
+              <CardDescription>Open a week to see the report, your manager&apos;s rating and comments.</CardDescription>
+            </div>
+            <OtherWeek thisWeek={d.this_week} states={new Map((t?.weeks ?? []).map((w) => [w.week_start, w.state]))} />
+          </CardHeader>
+          <CardContent className="p-0">
+            {!t ? (
+              <div className="p-5"><TableSkeleton /></div>
+            ) : weeks.length === 0 ? (
+              <p className="border-t px-6 py-8 text-center text-sm text-muted-foreground">Your earlier weeks will appear here, one row per week.</p>
+            ) : (
+              <ol className="divide-y border-t">
+                {weeks.map((w) => {
+                  const a = weekAction(w);
+                  const c = w.report_id ? comments.get(w.report_id) ?? 0 : 0;
+                  const sent = !!w.report_id && (w.state === "submitted" || w.state === "late"); // a draft has no figures yet
+                  return (
+                    <li key={w.week_start}>
+                      <Link href={a.href} className="group flex flex-col gap-2 px-6 py-3.5 transition-colors hover:bg-muted/50 sm:flex-row sm:items-center sm:gap-4">
+                        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
+                          <span className="w-36 shrink-0 text-sm font-medium tabular">{weekLabel(w.week_start)}</span>
+                          <StateBadge state={w.state} />
+                          {sent && <CompletionBar value={w.completion} />}
+                          {w.need_help && <Badge variant="warning"><HandHelping className="size-3" aria-hidden /> Asked for help</Badge>}
+                        </div>
+                        <div className="flex items-center gap-4 text-sm">
+                          {sent && (
+                            <>
+                              <span className="text-muted-foreground" title="Your rating · your manager's">
+                                <Rating value={w.week_rating} /> · <Rating value={w.manager_rating} />
+                              </span>
+                              {c > 0 && (
+                                <span className="inline-flex items-center gap-1 text-muted-foreground"><MessageSquare className="size-3.5" aria-hidden />{c}</span>
+                              )}
+                            </>
+                          )}
+                          <span className="inline-flex items-center gap-1 font-medium text-primary group-hover:underline">{a.label} <ArrowRight className="size-3.5" aria-hidden /></span>
+                        </div>
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ol>
+            )}
+          </CardContent>
+        </Card>
+        <div className="flex flex-col gap-6">
+          <DailyNotes key={d.week_start} data={d} week={d.week_start} />
+          {t && t.time_shares.length > 0 && (
+            <Card>
+              <CardHeader>
+                <CardTitle>Where your time went</CardTitle>
+                <CardDescription>Average share of the week, last 12 weeks.</CardDescription>
+              </CardHeader>
+              <CardContent>
+                <ul className="flex flex-col gap-3 text-sm">
+                  {t.time_shares.map((s) => (
+                    <li key={s.project_id} className="flex items-center justify-between gap-3">
+                      <Link href={`/projects/${s.project_id}`} className="truncate hover:underline">{s.project_name}</Link>
+                      <ShareBar share={Math.round(Number(s.share))} />
+                    </li>
+                  ))}
+                </ul>
+              </CardContent>
+            </Card>
+          )}
+        </div>
+      </div>
+    </>
+  );
+}
+
+/** One week's report, to write or change. */
+function WeekEditor({ d }: { d: WeeklyMine }) {
+  const router = useRouter();
+  const r = d.report;
+  const overdue = !r?.submitted_at && new Date(d.due_at) < new Date();
+  return (
+    <>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <WeekNav week={d.week_start} latest={d.this_week} onChange={(w) => router.replace(w === d.this_week ? "/weekly-report" : `/weekly-report?week=${w}`)} />
+        <WeekNav week={d.week_start} latest={d.this_week} onChange={(w) => router.replace(`/weekly-report?week=${w}`)} />
         <div className="flex flex-wrap items-center gap-2 text-sm">
           {!r || r.status === "draft" ? (
             <Badge variant={overdue ? "destructive" : "muted"}>{overdue ? "Overdue" : r ? "Draft" : "Not started"}</Badge>
@@ -350,7 +516,90 @@ function WeeklyReport() {
           <DailyNotes key={d.week_start} data={d} week={d.week_start} />
         </div>
       </div>
-      <div className="mt-6"><History /></div>
+    </>
+  );
+}
+
+
+/** "My report | My team", for people who write reports and also review others'. */
+function ViewTabs({ team }: { team: boolean }) {
+  const tab = (active: boolean) =>
+    cn("inline-flex items-center gap-2 rounded-md px-3 py-1.5 text-sm font-medium transition-colors", active ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted hover:text-foreground");
+  return (
+    <nav aria-label="Weekly report views" className="mb-6 flex w-fit gap-1 rounded-lg border bg-card p-1">
+      <Link href="/weekly-report" aria-current={team ? undefined : "page"} className={tab(!team)}><UserRound className="size-4" aria-hidden /> My report</Link>
+      <Link href={teamHref()} aria-current={team ? "page" : undefined} className={tab(team)}><UsersRound className="size-4" aria-hidden /> My team</Link>
+    </nav>
+  );
+}
+
+function TeamView({ week }: { week?: string }) {
+  const router = useRouter();
+  return <TeamOverview week={week} onWeek={(w) => router.replace(teamHref(w))} />;
+}
+
+const TEAM_TITLE = "Weekly reports";
+const TEAM_TEXT = "Your team's weekly reports: who has reported, who asked for help, and what is waiting for your rating.";
+
+function WeeklyReport() {
+  const params = useSearchParams();
+  const can = useCan();
+  // ?view=team: the team's reports (with ?week= for another week). Otherwise your own: without a week the overview,
+  // with one (?week=, a Monday) that week's report, to write or change.
+  const team = params.get("view") === "team";
+  const week = params.get("week") ?? undefined;
+  const own = team ? undefined : week;
+  const q = useQuery({ retry: false, queryKey: ["weekly", "mine", own ?? "current"], queryFn: () => api.get<WeeklyMine>("/work-reports/mine", { week: own }) });
+  if (q.isError) {
+    if (q.error instanceof ApiError && (q.error.status === 404 || q.error.status === 403)) {
+      // No reports of their own (an administrator without an employee record): the team's reports are the page.
+      if (can("work_reports.review")) {
+        return (
+          <>
+            <PageHeader title={TEAM_TITLE} description={TEAM_TEXT} />
+            <TeamView week={team ? week : undefined} />
+          </>
+        );
+      }
+      return (
+        <>
+          <PageHeader title="Weekly report" />
+          <EmptyState
+            title="No weekly report for you"
+            description={q.error.status === 404 ? "Your sign-in isn't linked to an employee record, so you don't write weekly reports." : q.error.message}
+          />
+        </>
+      );
+    }
+    return <ErrorState error={q.error} onRetry={() => q.refetch()} />;
+  }
+  const d = q.data;
+  if (!d) return <TableSkeleton />;
+  if (team && d.reviews_others) {
+    return (
+      <>
+        <PageHeader title={TEAM_TITLE} description={TEAM_TEXT} />
+        <ViewTabs team />
+        <TeamView week={week} />
+      </>
+    );
+  }
+  return (
+    <>
+      <PageHeader
+        title={own ? `Weekly report · ${weekLabel(d.week_start)}` : "Weekly report"}
+        description={
+          own ? <>Due {d.due_text}. You can change it until your manager reviews it.</> : "Your weeks at a glance: this week's report, how your plans are going, and every week before."
+        }
+        actions={
+          <>
+            {own && <Button variant="outline" asChild><Link href="/weekly-report"><ArrowLeft /> All weeks</Link></Button>}
+            <Button variant="outline" asChild><Link href={`/weekly-report/people/${d.employee_id}`}><ChartLine /> My progress</Link></Button>
+          </>
+        }
+      />
+      {d.reviews_others && !own && <ViewTabs team={false} />}
+      {own ? <WeekEditor d={d} /> : <Overview d={d} />}
     </>
   );
 }

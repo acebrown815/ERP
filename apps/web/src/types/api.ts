@@ -8629,6 +8629,8 @@ export interface components {
             submitted_at: string | null;
             /** Need Help */
             need_help: boolean;
+            /** Help Note */
+            help_note?: string | null;
             /** Blocked */
             blocked: number;
             /** Week Rating */

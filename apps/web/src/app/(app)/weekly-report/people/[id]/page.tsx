@@ -94,7 +94,7 @@ export default function WeeklyProgressPage() {
                     <TD className="text-right"><Rating value={w.manager_rating} /></TD>
                     <TD>
                       <span className="flex flex-wrap gap-1">
-                        {w.need_help && <Badge variant="warning"><HandHelping className="size-3" aria-hidden /> Help</Badge>}
+                        {w.need_help && <Badge variant="warning"><HandHelping className="size-3" aria-hidden /> Asked for help</Badge>}
                         {w.blocked.map((b) => <Badge key={b} variant="destructive">Blocked: {b}</Badge>)}
                       </span>
                     </TD>

@@ -54,12 +54,13 @@ class ReportIn(BaseModel):
     version: int | None = None  # the version you edited; empty for a new report
     projects: list[ProjectLineIn] = Field(default=[], max_length=30)
     done: str = Field(default="", max_length=30000)  # HTML from the editor; cleaned before it is stored
-    plans: list[PlanLineIn] = Field(default=[], max_length=30)
-    plan_html: str = Field(default="", max_length=60000)  # the plan as written, so it reopens as it was
+    # No limit on how many plan lines; the cap only stops runaway requests.
+    plans: list[PlanLineIn] = Field(default=[], max_length=500)
+    plan_html: str = Field(default="", max_length=500_000)  # the plan as written, so it reopens as it was
     blockers: str = Field(default="", max_length=5000)
     need_help: bool = False
     week_rating: Rating | None = None
-    previous_outcomes: list[OutcomeIn] = Field(default=[], max_length=30)
+    previous_outcomes: list[OutcomeIn] = Field(default=[], max_length=500)  # one per line of last week's plan
     submit: bool = False
 
 
@@ -146,7 +147,8 @@ class TeamRow(BaseModel):
     state: str  # submitted, late, draft, missing, not_due
     report_id: uuid.UUID | None
     submitted_at: datetime | None
-    need_help: bool
+    need_help: bool  # asked for help this week (a draft counts: the reviewer is notified on save)
+    help_note: str | None = None  # "Blockers / help needed": submitted, or a draft that asked for help
     blocked: int
     week_rating: int | None
     manager_rating: int | None
@@ -450,6 +452,9 @@ async def team_week(
                 report_id=r.id if submitted and r else None,
                 submitted_at=r.submitted_at if r else None,
                 need_help=bool(r and r.need_help),
+                # Their "Blockers / help needed" text: from a submitted report, or from a draft once they ticked
+                # "I need help" (it was sent to the reviewer then). Other drafts stay private.
+                help_note=(r.blockers.strip() or None) if r and (submitted or r.need_help) else None,
                 blocked=sum(1 for x in mine if x.status == "blocked") if submitted else 0,
                 week_rating=r.week_rating if submitted and r else None,
                 manager_rating=r.manager_rating if r else None,
@@ -547,7 +552,8 @@ async def employee_trend(
                 week_rating=r.week_rating if submitted and r else None,
                 manager_rating=r.manager_rating if r else None,
                 completion=p.completion if submitted else None,
-                need_help=bool(submitted and r and r.need_help),
+                # Asked as soon as it's saved (the reviewer is notified then), so a draft's request counts too.
+                need_help=bool(r and r.need_help),
                 blocked=[names.get(b, "?") for b in p.blocked] if submitted else [],
                 shares=[
                     ProjectLineOut(

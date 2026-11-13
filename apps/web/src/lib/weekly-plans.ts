@@ -1,8 +1,6 @@
 /** The weekly report's "Plan for next week": typed one item per line, saved as separate items that are marked done,
  * partly done or not done the week after. */
 
-export const MAX_PLANS = 15; // the API's limit (apps/api/app/modules/work_reports/service.py)
-
 export type PlanLine = { id: string | null; text: string };
 
 /** The typed lines as plan items, keeping each saved item's id (and so any outcome it already has): the same text

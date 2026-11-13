@@ -128,14 +128,14 @@ export default function WeeklyReportDetailPage() {
               <Button variant="outline" asChild><Link href={`/weekly-report?week=${r.week_start}`}><Pencil /> Edit</Link></Button>
             )}
             <Button variant="outline" asChild><Link href={`/weekly-report/people/${r.employee_id}`}><ChartLine /> Progress</Link></Button>
-            <Button variant="outline" asChild><Link href={d.is_author ? "/weekly-report" : `/weekly-report/team?week=${r.week_start}`}><ArrowLeft /> Back</Link></Button>
+            <Button variant="outline" asChild><Link href={d.is_author ? "/weekly-report" : `/weekly-report?view=team&week=${r.week_start}`}><ArrowLeft /> Back</Link></Button>
           </>
         }
       />
       <div className="mb-6 flex flex-wrap items-center gap-2 text-sm">
         {r.status === "submitted" ? <StateBadge state={r.late ? "late" : "submitted"} /> : <Badge variant="muted">Draft</Badge>}
         {r.submitted_at && <span className="text-muted-foreground">Submitted {formatDateTime(r.submitted_at)}</span>}
-        {r.need_help && <Badge variant="warning"><HandHelping className="size-3" aria-hidden /> Needs help</Badge>}
+        {r.need_help && <Badge variant="warning"><HandHelping className="size-3" aria-hidden /> Asked for help</Badge>}
         {r.manager_rating && <Badge>Reviewed by {r.reviewed_by_name}: {r.manager_rating}/5</Badge>}
       </div>
 
