@@ -7,7 +7,6 @@ import { SiteEffects } from "@/components/site/site-effects";
 import { SiteHeader } from "@/components/site/site-header";
 import { COMPANY } from "@/lib/company";
 import { companyName } from "@/lib/company-name";
-import { SERVICES } from "@/lib/services";
 import { LOGO } from "@/lib/site";
 
 import "./site.css";
@@ -21,7 +20,6 @@ export default async function SiteLayout({ children }: { children: ReactNode }) 
   const name = await companyName();
   const year = new Date().getFullYear();
   const details = [COMPANY.legalName, COMPANY.registrationNumber && `Reg. no. ${COMPANY.registrationNumber}`].filter(Boolean);
-  // The footer lists the services on /services (lib/services.ts), each linking to its section there.
   return (
     <div className={`site ${dmSans.variable} ${spaceGrotesk.variable}`} data-theme="light">
       <a className="skip-link" href="#main">Skip to content</a>
@@ -48,12 +46,6 @@ export default async function SiteLayout({ children }: { children: ReactNode }) 
               </div>
             </div>
             <div className="footer-links">
-              {SERVICES.length > 0 && (
-                <div>
-                  <strong>SERVICES</strong>
-                  {SERVICES.map((s) => <Link key={s.slug} href={`/services#${s.slug}`}>{s.title}</Link>)}
-                </div>
-              )}
               <div>
                 <strong>WORK WITH US</strong>
                 <Link href="/#hire">Hire a complete team</Link>

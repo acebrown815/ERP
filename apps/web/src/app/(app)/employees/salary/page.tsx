@@ -223,7 +223,7 @@ export default function SalaryBoardPage() {
           <EmptyState
             title="No salary in this period"
             description="Employees appear here once they have a salary formula or revenue credited in the period."
-            action={can("comp_formulas.read") ? <Button variant="outline" asChild><Link href="/employees/salary-formulas">Salary formulas</Link></Button> : undefined}
+            action={can("comp_formulas.read", "all") ? <Button variant="outline" asChild><Link href="/employees/salary-formulas">Salary formulas</Link></Button> : undefined}
           />
         ) : (
           <Table>

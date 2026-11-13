@@ -127,7 +127,7 @@ export const NAV: NavSection[] = [
       { label: "Hired Managers", href: "/employees/hired-managers", icon: UserRound, anyOf: ["hired_managers.read"] },
       { label: "Revenue Contributions", href: "/employees/revenue", icon: TrendingUp, anyOf: ["revenue.read"] },
       { label: "Salary", href: "/employees/salary", icon: Coins, anyOf: ["salary.read"] },
-      { label: "Salary Formulas", href: "/employees/salary-formulas", icon: BadgePercent, anyOf: ["comp_formulas.read"] },
+      { label: "Salary Formulas", href: "/employees/salary-formulas", icon: BadgePercent, allScope: "comp_formulas.read" },
     ],
   },
   {

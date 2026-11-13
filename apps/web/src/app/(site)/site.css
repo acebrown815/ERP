@@ -550,7 +550,7 @@ body:has(.site[data-theme="dark"]){background:#080b15}
 .site .video-hero-shade{position:absolute;inset:0;background:rgba(0,0,0,.3)}
 .site .video-hero-inner{position:relative;z-index:1}
 .site .video-hero h1{color:#fff;font-size:clamp(30px,4.2vw,56px);font-weight:700;line-height:1.5;letter-spacing:-1px;margin:0}
-.site .video-hero-word{display:inline-block;min-width:.6em;padding:2px 14px;border-radius:8px;background:rgba(255,255,255,.7);-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px);color:#4338b8}
+.site .video-hero-word{display:inline-block;min-width:.6em;padding:2px 14px;border-radius:8px;background:linear-gradient(100deg,rgba(85,69,206,.55),rgba(10,129,159,.45));-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);border:1px solid rgba(255,255,255,.18);color:#fff}
 .site .video-hero-word::after{content:"|";animation:site-caret 1.1s infinite step-start;margin-left:2px}
 @keyframes site-caret{50%{opacity:0}}
 @media(prefers-reduced-motion:reduce){.site .video-hero-word::after{animation:none}}

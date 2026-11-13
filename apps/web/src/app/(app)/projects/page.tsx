@@ -43,7 +43,8 @@ function ProjectsList() {
   const types = useCategories("project_type", true);
   const [page, setPage] = useState(1);
   const [q, setQ] = useState("");
-  const [status, setStatus] = useState("");
+  // Active projects first; "All statuses" (or ?status=) shows the rest.
+  const [status, setStatus] = useState(params.get("status") ?? "active");
   const [creating, setCreating] = useState(false);
   const projects = useQuery({
     queryKey: ["projects", page, q, status, hire, manager],
@@ -216,7 +217,11 @@ function ProjectsList() {
           error={projects.error}
           getRowId={(p) => p.id}
           pagination={projects.data && { page, pageSize: 25, total: projects.data.total, onPageChange: setPage }}
-          empty={<EmptyState title="No projects yet" description={isHire ? "A project appears here once you've been connected to it." : undefined} />}
+          empty={
+            status || q
+              ? <EmptyState title="No matching projects" description="Try another status, or choose All statuses." />
+              : <EmptyState title="No projects yet" description={isHire ? "A project appears here once you've been connected to it." : undefined} />
+          }
         />
       </Card>
       {creating && <ProjectDialog project={null} onClose={() => setCreating(false)} />}
