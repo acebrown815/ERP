@@ -42,7 +42,7 @@ class ProjectLineIn(BaseModel):
 
 class PlanLineIn(BaseModel):
     id: uuid.UUID | None = None
-    text: str = Field(max_length=500)
+    text: str = Field(max_length=4000)  # inline HTML from the editor; cleaned and kept within 2000
 
 
 class OutcomeIn(BaseModel):
@@ -53,7 +53,7 @@ class OutcomeIn(BaseModel):
 class ReportIn(BaseModel):
     version: int | None = None  # the version you edited; empty for a new report
     projects: list[ProjectLineIn] = Field(default=[], max_length=30)
-    done: str = Field(default="", max_length=10000)
+    done: str = Field(default="", max_length=30000)  # HTML from the editor; cleaned before it is stored
     plans: list[PlanLineIn] = Field(default=[], max_length=30)
     blockers: str = Field(default="", max_length=5000)
     need_help: bool = False

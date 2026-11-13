@@ -15,6 +15,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import rich_text
 from app.core.errors import Conflict, Forbidden, NotFound, PreconditionFailed, ValidationFailed, field_error
 from app.modules.auth.api import CurrentUser
 from app.modules.calendar import api as calendar
@@ -36,6 +37,7 @@ DUE_HOUR = 18  # "Friday evening", company time
 REMIND_HOUR = 14  # the reminder to anyone who hasn't submitted yet, the afternoon it is due
 MISSED_HOUR = 9  # Monday morning: last week's missing reports are reported to their reviewers
 MAX_PLANS = 15
+PLAN_TEXT_LIMIT = 2000  # a plan line's stored HTML (models.py)
 COMPLETION = {"done": Decimal(1), "partly": Decimal("0.5"), "not_done": Decimal(0)}
 
 
@@ -249,9 +251,9 @@ def _validate(draft: Draft, allowed_projects: set[uuid.UUID], submit: bool) -> N
         seen.add(line.project_id)
     if sum(line.share or 0 for line in draft.projects) > 100:
         errors.append(field_error("projects", "The shares of time add up to more than 100%"))
-    if len([p for p in draft.plans if p.text.strip()]) > MAX_PLANS:
+    if len([p for p in draft.plans if rich_text.text_of(p.text)]) > MAX_PLANS:
         errors.append(field_error("plans", f"At most {MAX_PLANS} lines"))
-    if submit and not draft.done.strip():
+    if submit and not rich_text.text_of(draft.done):
         errors.append(field_error("done", "Describe what you did this week", "required"))
     if errors:
         raise ValidationFailed("Please check the report", errors=errors)
@@ -291,7 +293,7 @@ async def save(
     _validate(draft, allowed_projects | existing, submit or report.status == "submitted")
 
     was_asking = report.need_help
-    report.done = draft.done.strip()
+    report.done = rich_text.clean(draft.done)  # rich text from the editor, cleaned (app/core/rich_text.py)
     report.blockers = draft.blockers.strip()
     report.need_help = draft.need_help
     report.week_rating = draft.week_rating
@@ -350,7 +352,7 @@ async def _save_plans(session: AsyncSession, report: WorkReport, lines: list[Pla
     keep: set[uuid.UUID] = set()
     position = 0
     for line in lines:
-        text = line.text.strip()[:500]
+        text = rich_text.clean_inline(line.text, PLAN_TEXT_LIMIT)
         if not text:
             continue
         position += 1

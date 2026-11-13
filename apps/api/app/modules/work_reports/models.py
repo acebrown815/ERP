@@ -71,7 +71,7 @@ class WorkReportPlan(UUIDPk, Base):
 
     report_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("work_reports.id", ondelete="CASCADE"))
     position: Mapped[int] = mapped_column(SmallInteger)
-    text: Mapped[str] = mapped_column(String(500))
+    text: Mapped[str] = mapped_column(String(2000))  # inline rich text (app/core/rich_text.py: clean_inline)
     outcome: Mapped[str | None] = mapped_column(String(10))
 
 

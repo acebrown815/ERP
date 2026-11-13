@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChartLine, HandHelping, MessageSquare, Plus, Send, Trash2, UsersRound } from "lucide-react";
+import { ChartLine, HandHelping, MessageSquare, Send, Trash2, UsersRound } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
@@ -13,6 +13,9 @@ import { EmptyState, ErrorState, TableSkeleton } from "@/components/erp/states";
 import { Button } from "@/components/ui/button";
 import { Checkbox, Input, Select, Textarea } from "@/components/ui/input";
 import { Badge, Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/misc";
+import { RichInline, RichTextEditor } from "@/components/ui/rich-text";
+import { itemsToList, listToItems, textOf } from "@/lib/rich-text";
+import { matchPlans, MAX_PLANS } from "@/lib/weekly-plans";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import {
   OUTCOME,
@@ -33,7 +36,6 @@ import type { WeeklyHistoryRow, WeeklyMine } from "@/lib/types";
 import { cn, formatDateTime } from "@/lib/utils";
 
 type ProjectLine = { project_id: string; status: ProjectStatus; share: string; note: string };
-type PlanLine = { id: string | null; text: string };
 
 function toastError(err: unknown) {
   toast.error(err instanceof ApiError ? [err.message, ...err.errors.map((e) => e.message)].join(" · ") : "Could not save");
@@ -46,7 +48,9 @@ function ReportForm({ data, week }: { data: WeeklyMine; week: string }) {
     r?.projects.map((p) => ({ project_id: p.project_id, status: p.status as ProjectStatus, share: p.share?.toString() ?? "", note: p.note ?? "" })) ?? [],
   );
   const [done, setDone] = useState(r?.done ?? "");
-  const [plans, setPlans] = useState<PlanLine[]>(r?.plans.length ? r.plans.map((p) => ({ id: p.id, text: p.text })) : [{ id: null, text: "" }]);
+  // The plan is a bulleted list in a rich-text editor; each item is still saved on its own, and marked next week.
+  const [planHtml] = useState(() => itemsToList(r?.plans.map((p) => p.text) ?? []));
+  const [planLines, setPlanLines] = useState<string[]>(r?.plans.map((p) => p.text) ?? []);
   const [blockers, setBlockers] = useState(r?.blockers ?? "");
   const [needHelp, setNeedHelp] = useState(r?.need_help ?? false);
   const [rating, setRating] = useState<number | null>(r?.week_rating ?? null);
@@ -63,7 +67,7 @@ function ReportForm({ data, week }: { data: WeeklyMine; week: string }) {
         version: r?.version ?? null,
         projects: projects.map((p) => ({ project_id: p.project_id, status: p.status, share: p.share === "" ? null : Number(p.share), note: p.note || null })),
         done,
-        plans: plans.filter((p) => p.text.trim()),
+        plans: matchPlans(planLines, r?.plans ?? []),
         blockers,
         need_help: needHelp,
         week_rating: rating,
@@ -99,8 +103,8 @@ function ReportForm({ data, week }: { data: WeeklyMine; week: string }) {
             <ul className="flex flex-col gap-3">
               {data.previous_plans.map((p) => (
                 <li key={p.id} className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                  <span className="text-sm">{p.text}</span>
-                  <div role="radiogroup" aria-label={`Outcome: ${p.text}`} className="flex shrink-0 gap-1">
+                  <RichInline value={p.text} />
+                  <div role="radiogroup" aria-label={`Outcome: ${textOf(p.text)}`} className="flex shrink-0 gap-1">
                     {(Object.keys(OUTCOME) as Outcome[]).map((o) => (
                       <button
                         key={o}
@@ -149,7 +153,7 @@ function ReportForm({ data, week }: { data: WeeklyMine; week: string }) {
                 <Input id={`wp_share_${i}`} type="number" min={0} max={100} inputMode="numeric" value={p.share} disabled={locked} onChange={(e) => setProject(i, { share: e.target.value })} />
               </FormField>
               <Button variant="ghost" size="icon" aria-label={`Remove ${nameOf(p.project_id)}`} disabled={locked} onClick={() => setProjects((rows) => rows.filter((_, j) => j !== i))}><Trash2 /></Button>
-              <Input aria-label={`Note on ${nameOf(p.project_id)}`} placeholder="A short note (optional)" className="sm:col-span-4" value={p.note} maxLength={500} disabled={locked} onChange={(e) => setProject(i, { note: e.target.value })} />
+              <Textarea aria-label={`Note on ${nameOf(p.project_id)}`} placeholder="A short note (optional)" rows={2} className="sm:col-span-4" value={p.note} maxLength={500} disabled={locked} onChange={(e) => setProject(i, { note: e.target.value })} />
             </div>
           ))}
           {errors.projects && <p role="alert" className="text-xs text-destructive">{errors.projects}</p>}
@@ -167,25 +171,19 @@ function ReportForm({ data, week }: { data: WeeklyMine; week: string }) {
 
       <Card>
         <CardContent className="flex flex-col gap-5 pt-5">
-          <FormField id="w_done" label="What I did this week" required error={errors.done} hint="In your own words: what you finished, what moved forward, anything worth knowing.">
-            <Textarea id="w_done" rows={6} value={done} disabled={locked} onChange={(e) => setDone(e.target.value)} />
+          <FormField id="w_done" label="What I did this week" required error={errors.done} hint="In your own words: what you finished, what moved forward, anything worth knowing. Use the toolbar for bold, lists and links.">
+            <RichTextEditor id="w_done" label="What I did this week" value={done} disabled={locked} aria-invalid={!!errors.done} onChange={setDone} />
           </FormField>
 
-          <div className="flex flex-col gap-1.5">
-            <p className="text-sm font-medium">Plan for next week</p>
-            <p className="text-xs text-muted-foreground">One item per line. Next week you&apos;ll mark each one as done, partly done or not done.</p>
-            {plans.map((p, i) => (
-              <div key={i} className="flex gap-2">
-                <Input aria-label={`Plan item ${i + 1}`} value={p.text} maxLength={500} disabled={locked}
-                  onChange={(e) => setPlans((rows) => rows.map((row, j) => (j === i ? { ...row, text: e.target.value } : row)))} />
-                <Button variant="ghost" size="icon" aria-label={`Remove plan item ${i + 1}`} disabled={locked || plans.length === 1} onClick={() => setPlans((rows) => rows.filter((_, j) => j !== i))}><Trash2 /></Button>
-              </div>
-            ))}
-            {!locked && plans.length < 15 && (
-              <Button variant="outline" size="sm" className="w-fit" onClick={() => setPlans((rows) => [...rows, { id: null, text: "" }])}><Plus /> Add item</Button>
-            )}
-            {errors.plans && <p role="alert" className="text-xs text-destructive">{errors.plans}</p>}
-          </div>
+          <FormField
+            id="w_plans"
+            label="Plan for next week"
+            error={errors.plans}
+            hint={`One item per bullet, up to ${MAX_PLANS}. Next week you'll mark each one as done, partly done or not done.`}
+          >
+            <RichTextEditor id="w_plans" label="Plan for next week" variant="list" minRows={4} value={planHtml} disabled={locked} onChange={(html) => setPlanLines(listToItems(html))} />
+          </FormField>
+          {planLines.length > MAX_PLANS && <p role="alert" className="-mt-3 text-xs text-destructive">{planLines.length} items: please keep it to {MAX_PLANS}.</p>}
 
           <FormField id="w_blockers" label="Blockers / help needed" hint="Anything slowing you down.">
             <Textarea id="w_blockers" rows={3} value={blockers} disabled={locked} onChange={(e) => setBlockers(e.target.value)} />

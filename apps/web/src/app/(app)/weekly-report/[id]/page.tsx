@@ -12,6 +12,7 @@ import { ErrorState, TableSkeleton } from "@/components/erp/states";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/input";
 import { Badge, Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/misc";
+import { RichInline, RichText } from "@/components/ui/rich-text";
 import {
   OUTCOME,
   type Outcome,
@@ -36,7 +37,7 @@ function Plans({ plans, marked }: { plans: WeeklyPlan[]; marked?: boolean }) {
     <ul className="flex flex-col gap-2 text-sm">
       {plans.map((p) => (
         <li key={p.id} className="flex items-start justify-between gap-3">
-          <span>{p.text}</span>
+          <RichInline value={p.text} />
           {marked && (p.outcome
             ? <Badge variant={OUTCOME_VARIANT[p.outcome as Outcome]} className="shrink-0">{OUTCOME[p.outcome as Outcome]}</Badge>
             : <Badge variant="outline" className="shrink-0">Not marked</Badge>)}
@@ -152,7 +153,7 @@ export default function WeeklyReportDetailPage() {
                         <ProjectStatusBadge status={p.status} />
                         {p.share !== null && p.share !== undefined && <ShareBar share={p.share} />}
                       </span>
-                      {p.note && <span className="text-sm text-muted-foreground">{p.note}</span>}
+                      {p.note && <span className="whitespace-pre-wrap text-sm text-muted-foreground">{p.note}</span>}
                     </li>
                   ))}
                 </ul>
@@ -162,7 +163,7 @@ export default function WeeklyReportDetailPage() {
 
           <Card>
             <CardHeader><CardTitle>What I did</CardTitle></CardHeader>
-            <CardContent><p className="whitespace-pre-wrap text-sm">{r.done || "—"}</p></CardContent>
+            <CardContent>{r.done ? <RichText value={r.done} /> : <p className="text-sm">—</p>}</CardContent>
           </Card>
 
           {r.previous_plans.length > 0 && (
