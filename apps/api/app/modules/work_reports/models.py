@@ -32,6 +32,8 @@ class WorkReport(UUIDPk, Authored, Base):
     week_start: Mapped[date]
     status: Mapped[str] = mapped_column(String(10), default="draft")
     done: Mapped[str] = mapped_column(Text, default="")
+    # The plan as written in the editor (cleaned HTML), so it reopens as it was; WorkReportPlan holds its items.
+    plan_html: Mapped[str] = mapped_column(Text, default="", server_default="")
     blockers: Mapped[str] = mapped_column(Text, default="")
     need_help: Mapped[bool] = mapped_column(default=False, server_default=text("false"))
     week_rating: Mapped[int | None] = mapped_column(SmallInteger)  # how the week went, their own view

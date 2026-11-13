@@ -238,6 +238,7 @@ class Draft:
     need_help: bool
     week_rating: int | None
     previous_outcomes: dict[uuid.UUID, str | None]
+    plan_html: str = ""  # the plan as written in the editor
 
 
 def _validate(draft: Draft, allowed_projects: set[uuid.UUID], submit: bool) -> None:
@@ -294,6 +295,8 @@ async def save(
 
     was_asking = report.need_help
     report.done = rich_text.clean(draft.done)  # rich text from the editor, cleaned (app/core/rich_text.py)
+    # Kept only alongside items: with no plan lines it would reopen text that isn't part of the plan.
+    report.plan_html = rich_text.clean(draft.plan_html) if any(rich_text.text_of(p.text) for p in draft.plans) else ""
     report.blockers = draft.blockers.strip()
     report.need_help = draft.need_help
     report.week_rating = draft.week_rating

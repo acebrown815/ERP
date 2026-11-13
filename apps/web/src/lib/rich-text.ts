@@ -10,9 +10,9 @@ export function textOf(html: string): string {
     .trim();
 }
 
-/** A plan's saved items in the editor, as a bulleted list (empty: an empty editor). */
+/** A plan's saved items in the editor, one per line, for reports saved before the plan was kept as written. */
 export function itemsToList(items: string[]): string {
-  return items.length ? `<ul>${items.map((i) => `<li><p>${i}</p></li>`).join("")}</ul>` : "";
+  return items.map((i) => `<p>${i}</p>`).join("");
 }
 
 /** The editor's content as separate items: every line (a paragraph, a bullet, a heading, a quote or a code block)

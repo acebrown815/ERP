@@ -55,6 +55,7 @@ class ReportIn(BaseModel):
     projects: list[ProjectLineIn] = Field(default=[], max_length=30)
     done: str = Field(default="", max_length=30000)  # HTML from the editor; cleaned before it is stored
     plans: list[PlanLineIn] = Field(default=[], max_length=30)
+    plan_html: str = Field(default="", max_length=60000)  # the plan as written, so it reopens as it was
     blockers: str = Field(default="", max_length=5000)
     need_help: bool = False
     week_rating: Rating | None = None
@@ -84,6 +85,7 @@ class ReportOut(BaseModel):
     due_at: datetime
     status: str
     done: str
+    plan_html: str  # the plan as written; "" for reports saved before it was kept
     blockers: str
     need_help: bool
     week_rating: int | None
@@ -236,6 +238,7 @@ async def _report_out(session: AsyncSession, report: WorkReport) -> ReportOut:
         due_at=service.due_at(report.week_start, tz),
         status=report.status,
         done=report.done,
+        plan_html=report.plan_html,
         blockers=report.blockers,
         need_help=report.need_help,
         week_rating=report.week_rating,
@@ -336,6 +339,7 @@ async def save_my_report(
         projects=[service.ProjectLine(p.project_id, p.status, p.share, p.note) for p in body.projects],
         done=body.done,
         plans=[service.PlanLine(p.id, p.text) for p in body.plans],
+        plan_html=body.plan_html,
         blockers=body.blockers,
         need_help=body.need_help,
         week_rating=body.week_rating,

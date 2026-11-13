@@ -7649,6 +7649,11 @@ export interface components {
              */
             plans: components["schemas"]["PlanLineIn"][];
             /**
+             * Plan Html
+             * @default
+             */
+            plan_html: string;
+            /**
              * Blockers
              * @default
              */
@@ -7699,6 +7704,8 @@ export interface components {
             status: string;
             /** Done */
             done: string;
+            /** Plan Html */
+            plan_html: string;
             /** Blockers */
             blockers: string;
             /** Need Help */

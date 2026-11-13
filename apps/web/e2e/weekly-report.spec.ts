@@ -44,6 +44,10 @@ test("an employee submits a weekly report; their manager is told, rates it and c
   await alice.getByRole("button", { name: "Submit report" }).click();
   await expect(alice.getByText("Report submitted. Your manager has been notified.")).toBeVisible();
   await expect(alice.getByRole("button", { name: "Save changes" })).toBeVisible();
+  // After saving, the plan reopens exactly as typed: the same lines, not turned into a list.
+  await expect(plan.locator("p")).toHaveCount(2);
+  await expect(plan.locator("ul")).toHaveCount(0);
+  await expect(plan.locator("em")).toHaveText("integration");
 
   // Employee B, the manager, is notified and reviews it.
   const bob = await browser.newPage();

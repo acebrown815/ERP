@@ -13,7 +13,7 @@ describe("a plan written as a list in the editor", () => {
     expect(listToItems(html)).toEqual(["Intro task", "One more", "Sub"]);
   });
 
-  it("round-trips saved items through the editor's list", () => {
+  it("round-trips saved items through the editor, one per line", () => {
     const items = ["A &amp; B", "<em>C</em>"];
     expect(listToItems(itemsToList(items))).toEqual(items);
     expect(itemsToList([])).toBe("");

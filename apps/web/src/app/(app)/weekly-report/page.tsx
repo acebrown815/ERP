@@ -49,7 +49,8 @@ function ReportForm({ data, week }: { data: WeeklyMine; week: string }) {
   );
   const [done, setDone] = useState(r?.done ?? "");
   // The plan is a bulleted list in a rich-text editor; each item is still saved on its own, and marked next week.
-  const [planHtml] = useState(() => itemsToList(r?.plans.map((p) => p.text) ?? []));
+  // Reopened as it was typed; reports saved before that was kept show their items one per line.
+  const [planHtml, setPlanHtml] = useState(() => r?.plan_html || itemsToList(r?.plans.map((p) => p.text) ?? []));
   const [planLines, setPlanLines] = useState<string[]>(r?.plans.map((p) => p.text) ?? []);
   const [blockers, setBlockers] = useState(r?.blockers ?? "");
   const [needHelp, setNeedHelp] = useState(r?.need_help ?? false);
@@ -68,6 +69,7 @@ function ReportForm({ data, week }: { data: WeeklyMine; week: string }) {
         projects: projects.map((p) => ({ project_id: p.project_id, status: p.status, share: p.share === "" ? null : Number(p.share), note: p.note || null })),
         done,
         plans: matchPlans(planLines, r?.plans ?? []),
+        plan_html: planHtml,
         blockers,
         need_help: needHelp,
         week_rating: rating,
@@ -181,7 +183,7 @@ function ReportForm({ data, week }: { data: WeeklyMine; week: string }) {
             error={errors.plans}
             hint={`One item per line or bullet, up to ${MAX_PLANS}. Next week you'll mark each one as done, partly done or not done.`}
           >
-            <RichTextEditor id="w_plans" label="Plan for next week" value={planHtml} disabled={locked} aria-invalid={!!errors.plans} onChange={(html) => setPlanLines(listToItems(html))} />
+            <RichTextEditor id="w_plans" label="Plan for next week" value={planHtml} disabled={locked} aria-invalid={!!errors.plans} onChange={(html) => { setPlanHtml(html); setPlanLines(listToItems(html)); }} />
           </FormField>
           {planLines.length > MAX_PLANS && <p role="alert" className="-mt-3 text-xs text-destructive">{planLines.length} items: please keep it to {MAX_PLANS}.</p>}
 

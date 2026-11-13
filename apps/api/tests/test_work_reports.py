@@ -111,6 +111,32 @@ async def test_an_employee_writes_a_draft_then_submits_and_their_manager_is_told
     assert detail["report"]["employee_name"] == "Eli Employee"
 
 
+async def test_rich_text_is_kept_as_written_and_cleaned(team: Team) -> None:
+    week = await this_week(team.me)
+    plan = '<p>Finish <em>sign-up</em></p><ul><li><p>Write tests<img src=x onerror="alert(1)"></p></li></ul>'
+    saved = await team.me.put(
+        f"{WR}/mine/{week}",
+        json=body(
+            team.project,
+            done="<p>Shipped <strong>login</strong></p><script>alert(1)</script>",
+            plans=[{"text": "Finish <em>sign-up</em>"}, {"text": "Write tests"}],
+            plan_html=plan,
+        ),
+    )
+    assert saved.status_code == 200, saved.text
+    report = saved.json()
+    assert report["done"] == "<p>Shipped <strong>login</strong></p>"
+    # The plan reopens as it was typed (paragraphs stay paragraphs, bullets stay bullets), without the unsafe parts.
+    assert report["plan_html"] == "<p>Finish <em>sign-up</em></p><ul><li><p>Write tests</p></li></ul>"
+    assert [p["text"] for p in report["plans"]] == ["Finish <em>sign-up</em>", "Write tests"]
+
+    # No plan lines: nothing is kept as the plan.
+    again = await team.me.put(
+        f"{WR}/mine/{week}", json=body(team.project, plans=[], plan_html="<p></p>", version=report["version"])
+    )
+    assert again.json()["plan_html"] == "" and again.json()["plans"] == []
+
+
 async def test_reports_are_private_to_the_author_and_their_reviewers(team: Team, client_as: ClientFactory) -> None:
     week = await this_week(team.me)
     report = (await team.me.put(f"{WR}/mine/{week}", json=body(team.project, submit=True))).json()
