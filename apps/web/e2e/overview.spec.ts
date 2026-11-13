@@ -9,7 +9,9 @@ test("finance sees the overview: headline numbers and findings that link to the 
   await page.getByRole("link", { name: "Overview" }).click();
   await expect(page).toHaveURL(/\/reports\/overview$/);
   await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
-  await expect(page.getByText("So far this month")).toBeVisible();
+  for (const tile of ["Cash now", "Active customers", "Active employees", "Active projects"]) {
+    await expect(page.getByText(tile, { exact: true })).toBeVisible();
+  }
   await expect(page.getByText("10,000.00").first()).toBeVisible();
   await expect(page.getByText(/so far: 10,000\.00 USD in, 420\.50 USD out\./)).toBeVisible();
   await expect(page.getByText("Still reading the other reports…")).toHaveCount(0, { timeout: 15_000 });
