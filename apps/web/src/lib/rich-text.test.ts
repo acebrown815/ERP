@@ -16,7 +16,11 @@ describe("a plan written as a list in the editor", () => {
   it("round-trips saved items through the editor's list", () => {
     const items = ["A &amp; B", "<em>C</em>"];
     expect(listToItems(itemsToList(items))).toEqual(items);
-    expect(itemsToList([])).toBe("<ul><li><p></p></li></ul>");
+    expect(itemsToList([])).toBe("");
+  });
+
+  it("counts headings and code blocks as lines too", () => {
+    expect(listToItems("<h3>Release</h3><pre><code>npm run build</code></pre>")).toEqual(["Release", "<code>npm run build</code>"]);
   });
 
   it("reads the words for labels", () => {

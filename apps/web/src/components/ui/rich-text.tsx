@@ -4,7 +4,6 @@ import { EditorContent, useEditor, useEditorState, type Editor } from "@tiptap/r
 import StarterKit from "@tiptap/starter-kit";
 import {
   Bold,
-  Code,
   Heading3,
   Italic,
   Link as LinkIcon,
@@ -28,27 +27,18 @@ type Props = {
   value: string;
   onChange: (html: string) => void;
   disabled?: boolean;
-  /** "list": a list of short items (a plan), with text formatting only: no headings, quotes or code blocks. */
-  variant?: "full" | "list";
   /** Height of the writing area before it grows, in lines. */
   minRows?: number;
   "aria-invalid"?: boolean;
 };
 
 /** A rich-text field. Gives HTML ("" when empty), which the API cleans before storing it (app/core/rich_text.py). */
-export function RichTextEditor({ id, label, value, onChange, disabled, variant = "full", minRows = 6, ...rest }: Props) {
-  const list = variant === "list";
+export function RichTextEditor({ id, label, value, onChange, disabled, minRows = 6, ...rest }: Props) {
   const editor = useEditor({
     immediatelyRender: false, // rendered on the server too; the editor starts in the browser
     extensions: [
       StarterKit.configure({
-        heading: list ? false : { levels: [3, 4] },
-        blockquote: list ? false : undefined,
-        codeBlock: list ? false : undefined,
-        horizontalRule: list ? false : undefined,
-        // A click below the list lands in its last item: no empty paragraph kept after the list, and no gap cursor.
-        trailingNode: list ? false : undefined,
-        gapcursor: list ? false : undefined,
+        heading: { levels: [3, 4] },
         link: { openOnClick: false, autolink: true, defaultProtocol: "https", protocols: ["http", "https", "mailto"] },
       }),
     ],
@@ -80,7 +70,7 @@ export function RichTextEditor({ id, label, value, onChange, disabled, variant =
       )}
       style={{ "--rt-min": `${minRows * 1.5}rem` } as React.CSSProperties}
     >
-      {editor && !disabled && <Toolbar editor={editor} list={list} />}
+      {editor && !disabled && <Toolbar editor={editor} />}
       {editor ? (
         <EditorContent editor={editor} />
       ) : (
@@ -91,7 +81,7 @@ export function RichTextEditor({ id, label, value, onChange, disabled, variant =
   );
 }
 
-function Toolbar({ editor, list }: { editor: Editor; list: boolean }) {
+function Toolbar({ editor }: { editor: Editor }) {
   const s = useEditorState({
     editor,
     selector: ({ editor: e }) => ({
@@ -99,7 +89,6 @@ function Toolbar({ editor, list }: { editor: Editor; list: boolean }) {
       italic: e.isActive("italic"),
       underline: e.isActive("underline"),
       strike: e.isActive("strike"),
-      code: e.isActive("code"),
       heading: e.isActive("heading", { level: 3 }),
       bullet: e.isActive("bulletList"),
       ordered: e.isActive("orderedList"),
@@ -124,12 +113,11 @@ function Toolbar({ editor, list }: { editor: Editor; list: boolean }) {
       <Tool icon={Italic} label="Italic (Ctrl+I)" active={s.italic} onClick={() => chain().toggleItalic().run()} />
       <Tool icon={Underline} label="Underline (Ctrl+U)" active={s.underline} onClick={() => chain().toggleUnderline().run()} />
       <Tool icon={Strikethrough} label="Strikethrough" active={s.strike} onClick={() => chain().toggleStrike().run()} />
-      {list && <Tool icon={Code} label="Code" active={s.code} onClick={() => chain().toggleCode().run()} />}
       <Divider />
-      {!list && <Tool icon={Heading3} label="Heading" active={s.heading} onClick={() => chain().toggleHeading({ level: 3 }).run()} />}
+      <Tool icon={Heading3} label="Heading" active={s.heading} onClick={() => chain().toggleHeading({ level: 3 }).run()} />
       <Tool icon={List} label="Bulleted list" active={s.bullet} onClick={() => chain().toggleBulletList().run()} />
       <Tool icon={ListOrdered} label="Numbered list" active={s.ordered} onClick={() => chain().toggleOrderedList().run()} />
-      {!list && <Tool icon={Quote} label="Quote" active={s.quote} onClick={() => chain().toggleBlockquote().run()} />}
+      <Tool icon={Quote} label="Quote" active={s.quote} onClick={() => chain().toggleBlockquote().run()} />
       <Tool icon={LinkIcon} label="Link" active={s.link} onClick={setLink} />
       <Divider />
       <Tool icon={Undo2} label="Undo (Ctrl+Z)" disabled={!s.undo} onClick={() => chain().undo().run()} />

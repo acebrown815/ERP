@@ -29,7 +29,7 @@ test("an employee submits a weekly report; their manager is told, rates it and c
   await alice.getByRole("toolbar").first().getByRole("button", { name: "Bold (Ctrl+B)" }).click();
   await done.pressSequentially("login timeout");
   await expect(done.locator("strong")).toHaveText("login timeout");
-  // The plan: a bulleted list, one item per bullet (Enter starts the next one).
+  // The plan: the same editor, one item per line (Enter starts the next one).
   const plan = alice.getByRole("textbox", { name: "Plan for next week" });
   await plan.click();
   await plan.pressSequentially("Payment provider ");
@@ -38,7 +38,7 @@ test("an employee submits a weekly report; their manager is told, rates it and c
   await plan.press("Enter");
   await alice.getByRole("toolbar").nth(1).getByRole("button", { name: "Italic (Ctrl+I)" }).click();
   await plan.pressSequentially("Load testing");
-  await expect(plan.locator("ul > li")).toHaveCount(2); // typed into the bullets, not below them
+  await expect(plan.locator("p")).toHaveCount(2);
   await alice.getByRole("radio", { name: /^4/ }).click();
   await alice.screenshot({ path: "test-results/weekly-form.png", fullPage: true });
   await alice.getByRole("button", { name: "Submit report" }).click();

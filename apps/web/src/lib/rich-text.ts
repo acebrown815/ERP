@@ -10,17 +10,17 @@ export function textOf(html: string): string {
     .trim();
 }
 
-/** A plan's items as the editor's bulleted list. */
+/** A plan's saved items in the editor, as a bulleted list (empty: an empty editor). */
 export function itemsToList(items: string[]): string {
-  return `<ul>${(items.length ? items : [""]).map((i) => `<li><p>${i}</p></li>`).join("")}</ul>`;
+  return items.length ? `<ul>${items.map((i) => `<li><p>${i}</p></li>`).join("")}</ul>` : "";
 }
 
-/** The editor's content as separate items: every paragraph, in a list or not, is one item (nested lists are
- * flattened). Line breaks inside an item become spaces. Empty ones are dropped. */
+/** The editor's content as separate items: every line (a paragraph, a bullet, a heading, a quote or a code block)
+ * is one item; nested lists are flattened. Line breaks inside an item become spaces. Empty ones are dropped. */
 export function listToItems(html: string): string[] {
   if (!html.trim()) return [];
   const doc = new DOMParser().parseFromString(`<body>${html}</body>`, "text/html");
-  return Array.from(doc.body.querySelectorAll("p"))
+  return Array.from(doc.body.querySelectorAll("p, h3, h4, pre"))
     .map((p) => {
       p.querySelectorAll("br").forEach((br) => br.replaceWith(" "));
       return p.innerHTML.replace(/\s+/g, " ").trim();

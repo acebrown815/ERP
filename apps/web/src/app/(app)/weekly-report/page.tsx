@@ -179,9 +179,9 @@ function ReportForm({ data, week }: { data: WeeklyMine; week: string }) {
             id="w_plans"
             label="Plan for next week"
             error={errors.plans}
-            hint={`One item per bullet, up to ${MAX_PLANS}. Next week you'll mark each one as done, partly done or not done.`}
+            hint={`One item per line or bullet, up to ${MAX_PLANS}. Next week you'll mark each one as done, partly done or not done.`}
           >
-            <RichTextEditor id="w_plans" label="Plan for next week" variant="list" minRows={4} value={planHtml} disabled={locked} onChange={(html) => setPlanLines(listToItems(html))} />
+            <RichTextEditor id="w_plans" label="Plan for next week" value={planHtml} disabled={locked} aria-invalid={!!errors.plans} onChange={(html) => setPlanLines(listToItems(html))} />
           </FormField>
           {planLines.length > MAX_PLANS && <p role="alert" className="-mt-3 text-xs text-destructive">{planLines.length} items: please keep it to {MAX_PLANS}.</p>}
 
