@@ -4,15 +4,15 @@ import { useQuery } from "@tanstack/react-query";
 import { AlertTriangle, CheckCircle2, Info } from "lucide-react";
 import Link from "next/link";
 
-import { Delta, num, PeriodChart, SERIES, StatTile } from "@/components/charts/charts";
+import { num, PeriodChart, SERIES, StatTile } from "@/components/charts/charts";
 import { PageHeader } from "@/components/erp/page-header";
 import { EmptyState, ErrorState, TableSkeleton } from "@/components/erp/states";
 import { Basis, shortLabel } from "@/components/reports/shared";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/misc";
 import { api } from "@/lib/api";
 import { formatAmount, sign, sum } from "@/lib/money";
-import { lastTwo, overviewFindings, type Tone } from "@/lib/overview";
-import type { CashFlow, CompanyDashboard, CustomerAnalysis, MonthlySummary, ProjectFinancials, Trends, Watchlist } from "@/lib/types";
+import { overviewFindings, type Tone } from "@/lib/overview";
+import type { CashFlow, CompanyDashboard, CustomerAnalysis, MonthlySummary, Page, ProjectFinancials, Trends, Watchlist } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 const TONE: Record<Tone, { icon: typeof Info; className: string; label: string }> = {
@@ -20,6 +20,11 @@ const TONE: Record<Tone, { icon: typeof Info; className: string; label: string }
   bad: { icon: AlertTriangle, className: "text-warning", label: "Needs attention" },
   info: { icon: Info, className: "text-muted-foreground", label: "For information" },
 };
+
+/** A tile's hint that opens the report with the detail. */
+function TileLink({ href, children }: { href: string; children: React.ReactNode }) {
+  return <Link href={href} className="hover:text-foreground hover:underline">{children} →</Link>;
+}
 
 export default function OverviewPage() {
   // The detailed reports this page summarises; each finding links back to one of them.
@@ -30,21 +35,24 @@ export default function OverviewPage() {
   const projects = useQuery({ queryKey: ["overview", "projects"], queryFn: () => api.get<ProjectFinancials[]>("/reports/project-profitability", { status: "active" }) });
   const dashboard = useQuery({ queryKey: ["dashboard", "company"], queryFn: () => api.get<CompanyDashboard>("/dashboard/company") });
   const watchlist = useQuery({ queryKey: ["report-watchlist"], queryFn: () => api.get<Watchlist>("/reports/watchlist") });
+  // Only the count: active staff, hired managers not included.
+  const staff = useQuery({
+    queryKey: ["overview", "employees"],
+    queryFn: () => api.get<Page<unknown>>("/employees", { status: "active", hired: false, page_size: 1 }),
+    retry: false,
+  });
 
   const m = months.data;
   const base = m?.base_currency ?? "";
   const rows = m?.rows ?? [];
-  const { last: lastDone, before: beforeDone, current } = lastTwo(rows);
-  // Until a month has finished, the one in progress, so far.
-  const last = lastDone ?? current;
-  const before = lastDone ? beforeDone : undefined;
-  const soFar = !lastDone && !!current;
-  const run = cash.data?.runway;
+  const cashNow = cash.data?.runway.cash_now;
+  const d = dashboard.data;
+  const cust = customers.data;
   const findings = m
     ? overviewFindings({
         base,
         months: rows,
-        runway: run,
+        cashNow,
         customers: customers.data,
         expenses: expenses.data,
         projects: projects.data,
@@ -65,34 +73,42 @@ export default function OverviewPage() {
         <EmptyState title="Nothing to report yet" description="The overview starts once the first salary period has payments in it." />
       ) : (
         <>
+          {/* Money, then people and projects. */}
           <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            <StatTile
-              label={last ? `Income · ${last.label}` : "Income"}
-              value={formatAmount(last?.income ?? "0")}
-              unit={base}
-              hint={soFar ? "So far this month" : "Last full month"}
-              delta={last && before && <Delta current={num(last.income)} previous={num(before.income)} suffix={`vs ${before.label}`} />}
-            />
-            <StatTile
-              label={last ? `Profit · ${last.label}` : "Profit"}
-              value={formatAmount(last?.profit ?? "0")}
-              unit={base}
-              tone={last && sign(last.profit) < 0 ? "bad" : undefined}
-              hint={last?.margin_pct ? `${last.margin_pct}% margin` : "Income − expenses − salary paid"}
-              delta={last && before && <Delta current={num(last.profit)} previous={num(before.profit)} suffix={`vs ${before.label}`} />}
-            />
+            {/* Income and profit are in the chart and the findings below; the tiles add what they don't show. */}
             <StatTile
               label="Cash now"
-              value={run ? formatAmount(run.cash_now) : "…"}
+              value={cashNow !== undefined ? formatAmount(cashNow) : cash.isError ? "—" : undefined}
               unit={base}
-              tone={run && sign(run.cash_now) <= 0 ? "bad" : undefined}
-              hint="All money accounts at today's rates"
+              tone={cashNow !== undefined && sign(cashNow) <= 0 ? "bad" : undefined}
+              hint={<TileLink href="/reports/cash-flow">All money accounts at today&apos;s rates</TileLink>}
             />
             <StatTile
-              label="Runway"
-              value={!run ? "…" : sign(run.cash_now) <= 0 ? "—" : run.months_net ? `${run.months_net} months` : run.basis_periods ? "Cash is growing" : "—"}
-              tone={run?.months_net && Number(run.months_net) < 6 ? "bad" : undefined}
-              hint={run?.basis_periods ? `At the pace of the last ${run.basis_periods} full months` : "Needs a full month of figures"}
+              label="Active customers"
+              value={cust ? String(cust.rows.filter((r) => r.status === "active" || r.status === "new").length) : customers.isError ? "—" : undefined}
+              tone={cust && cust.rows.some((r) => r.status === "lapsing") ? "bad" : undefined}
+              hint={
+                <TileLink href="/reports/parties">
+                  {cust
+                    ? `Paid in the last ${cust.lapsing_days} days · ${cust.rows.filter((r) => r.status === "new").length} new · ${cust.rows.filter((r) => r.status === "lapsing").length} going quiet`
+                    : "Customers who paid recently"}
+                </TileLink>
+              }
+            />
+            <StatTile
+              label="Active employees"
+              value={staff.data ? String(staff.data.total) : staff.isError ? "—" : undefined}
+              hint={<TileLink href="/employees">{d ? `${formatAmount(d.salary_projected)} ${base} salary earned this period so far` : "Staff, not hired managers"}</TileLink>}
+            />
+            <StatTile
+              label="Active projects"
+              value={d ? String(d.projects_active) : dashboard.isError ? "—" : undefined}
+              tone={d && d.at_risk.length > 0 ? "bad" : undefined}
+              hint={
+                <TileLink href="/projects/financials">
+                  {d ? `${d.at_risk.length} at risk · ${d.tasks_overdue} task${d.tasks_overdue === 1 ? "" : "s"} overdue` : "Projects with status Active"}
+                </TileLink>
+              }
             />
           </div>
 

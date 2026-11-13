@@ -17,12 +17,6 @@ type Month = {
   profit: string;
   margin_pct?: string | null;
 };
-type Runway = {
-  cash_now: string;
-  months_net?: string | null;
-  net_burn: string;
-  basis_periods: number;
-};
 type Customer = { party_name: string; by_period: string[]; status: string; days_since_last?: number | null };
 type Customers = {
   periods: { label: string; in_progress: boolean }[];
@@ -37,7 +31,7 @@ type Project = { name: string; status: string; lapsed?: boolean | null };
 export type OverviewInput = {
   base: string;
   months: Month[]; // oldest first, the company's salary periods
-  runway?: Runway;
+  cashNow?: string; // all money accounts at today's rates
   customers?: Customers;
   expenses?: Trends;
   projects?: Project[];
@@ -139,24 +133,13 @@ export function overviewFindings(d: OverviewInput): Finding[] {
     });
   }
 
-  const r = d.runway;
-  if (r) {
-    const flow = { href: "/reports/cash-flow", link: "Cash flow & runway" };
-    if (n(r.cash_now) <= 0) {
-      out.push({
-        ...flow,
-        tone: "bad",
-        text: `Your accounts add up to ${money(r.cash_now, d.base)}. The balances held before you started using the system are probably missing: enter them as an opening balance.`,
-      });
-    } else if (r.months_net) {
-      out.push({
-        ...flow,
-        tone: n(r.months_net) < 6 ? "bad" : "info",
-        text: `You hold ${money(r.cash_now, d.base)}. At the pace of the last ${r.basis_periods} full months, more goes out than comes in, so that lasts about ${r.months_net} months.`,
-      });
-    } else if (r.basis_periods > 0) {
-      out.push({ ...flow, tone: "good", text: `You hold ${money(r.cash_now, d.base)}, and more is coming in than going out.` });
-    }
+  if (d.cashNow !== undefined && n(d.cashNow) <= 0) {
+    out.push({
+      href: "/reports/cash-flow",
+      link: "Cash flow",
+      tone: "bad",
+      text: `Your accounts add up to ${money(d.cashNow, d.base)}. The balances held before you started using the system are probably missing: enter them as an opening balance.`,
+    });
   }
 
   if (c) {

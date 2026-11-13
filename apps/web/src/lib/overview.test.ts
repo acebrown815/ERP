@@ -55,7 +55,7 @@ describe("overviewFindings", () => {
     const quiet = texts({
       base: "USD",
       months: [],
-      runway: { cash_now: "12000.00", months_net: "4.0", net_burn: "3000.00", basis_periods: 3 },
+      cashNow: "12000.00",
       customers: {
         periods: [],
         rows: [{ party_name: "Old Co", by_period: [], status: "lapsing", days_since_last: 70 }],
@@ -66,14 +66,13 @@ describe("overviewFindings", () => {
       salaryOwed: "0",
     });
     expect(quiet).toEqual([
-      "You hold 12,000.00 USD. At the pace of the last 3 full months, more goes out than comes in, so that lasts about 4.0 months.",
       "1 customer hasn't paid in 60+ days: Old Co.",
       "1 active project has had no income for 3 months: Website.",
     ]);
   });
 
-  it("explains a negative cash total instead of a runway", () => {
-    const f = overviewFindings({ base: "USD", months: [], runway: { cash_now: "-200.00", net_burn: "0", basis_periods: 2 } });
+  it("explains a negative cash total", () => {
+    const f = overviewFindings({ base: "USD", months: [], cashNow: "-200.00" });
     expect(f[0]!.text).toContain("opening balance");
   });
 });

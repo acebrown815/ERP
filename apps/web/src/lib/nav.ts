@@ -67,7 +67,16 @@ export type NavItem = {
   hideForAdmin?: boolean;
   /** The label a hired manager sees, where the usual one would mislead. */
   hireLabel?: string;
+  /** Screens shown as tabs under this one entry; it is highlighted on any of them. */
+  tabs?: NavItem[];
 };
+
+/** Settings → Currencies & Periods. The first is open to every staff member, so the entry's href always works. */
+export const MONEY_TABS: NavItem[] = [
+  { label: "Currencies & Rates", href: "/settings/currencies", icon: Coins },
+  { label: "Salary Cycle", href: "/settings/salary-cycle", icon: CalendarClock, anyOf: ["salary.read", "salary.configure_cycle"] },
+  { label: "Accounting Periods", href: "/settings/periods", icon: CalendarRange, anyOf: ["periods.close", "reports.financial"] },
+];
 
 export type NavSection = {
   label: string;
@@ -178,10 +187,9 @@ export const NAV: NavSection[] = [
       { label: "Users", href: "/settings/users", icon: UserCog, anyOf: ["users.manage"] },
       { label: "Roles & Permissions", href: "/settings/roles", icon: ShieldCheck, anyOf: ["roles.manage"] },
       { label: "Custom Categories", href: "/settings/categories", icon: Tags, hideForHire: true },
-      { label: "Currencies & Rates", href: "/settings/currencies", icon: Coins, hideForHire: true },
+      // One entry for the three; the screen shows them as tabs (settings/(money)/layout.tsx).
+      { label: "Currencies & Periods", href: "/settings/currencies", icon: Coins, hideForHire: true, tabs: MONEY_TABS },
       { label: "Payment Accounts", href: "/settings/payment-accounts", icon: Landmark, anyOf: ["payment_accounts.manage", "payments.create:all"] },
-      { label: "Accounting Periods", href: "/settings/periods", icon: CalendarRange, anyOf: ["periods.close", "reports.financial"] },
-      { label: "Salary Cycle", href: "/settings/salary-cycle", icon: CalendarClock, anyOf: ["salary.read", "salary.configure_cycle"] },
       { label: "Data Import", href: "/settings/imports", icon: Upload, anyOf: ["imports.manage"] },
       { label: "Bidding Sheets", href: "/settings/bidding", icon: Sheet, anyOf: ["bidding.manage"] },
       { label: "Backups", href: "/settings/backups", icon: DatabaseBackup, anyOf: ["backups.manage"] },
@@ -223,6 +231,7 @@ export function activeHref(pathname: string): string | undefined {
   let best: string | undefined;
   for (const i of NAV.flatMap((s) => s.items)) {
     if ((pathname === i.href || pathname.startsWith(`${i.href}/`)) && (!best || i.href.length > best.length)) best = i.href;
+    if (i.tabs?.some((t) => pathname === t.href || pathname.startsWith(`${t.href}/`))) return i.href;
   }
   return best;
 }
