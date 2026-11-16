@@ -25,7 +25,7 @@ test("people record platform bids by hand and from a CSV, and everyone sees how 
   await form.getByLabel("Link").fill("https://www.upwork.com/jobs/~e2e0");
   await expect(form.getByLabel("Amount")).toHaveCount(0);
   await form.getByRole("button", { name: /More details/ }).click();
-  await expect(form.getByLabel("Type")).toHaveValue("proposal"); // Upwork's default
+  await expect(form.getByLabel("Type", { exact: true })).toHaveValue("proposal"); // Upwork's default
   await form.getByLabel("Rate type").selectOption({ label: "Fixed" });
   await form.getByLabel("Amount").fill("800");
   await form.getByLabel("Credits").fill("16");
