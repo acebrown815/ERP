@@ -51,6 +51,8 @@ test("people record platform bids by hand and from a CSV, and everyone sees how 
   await alice.screenshot({ path: "test-results/platform-bids-list.png", fullPage: true });
 
   await alice.getByRole("button", { name: "Overview" }).click();
+  await expect(alice).toHaveURL(/\/bidding\/bids$/);
+  await expect(alice.getByLabel(/^Status of /)).toHaveCount(0); // the list has gone
   await expect(alice.getByText("800.00 USD").first()).toBeVisible(); // won
   await expect(alice.getByRole("row").filter({ hasText: "Upwork" })).toContainText("2");
   await alice.waitForTimeout(800); // the chart animates in
