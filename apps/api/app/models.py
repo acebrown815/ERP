@@ -6,6 +6,7 @@ def import_all_models() -> None:
     import app.core.numbering
     import app.core.outbox
     import app.modules.accounting.models
+    import app.modules.ai.models
     import app.modules.attachments.models
     import app.modules.attribution.models
     import app.modules.audit.models
@@ -17,6 +18,7 @@ def import_all_models() -> None:
     import app.modules.employees.models
     import app.modules.parties.models
     import app.modules.payments.models
+    import app.modules.platform_bids.models
     import app.modules.projects.models
     import app.modules.rbac.models
     import app.modules.reporting.models

@@ -10,7 +10,7 @@
 import asyncio
 import functools
 import time
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 
 import structlog
@@ -25,6 +25,20 @@ MIN_REFRESH_SECONDS = 15
 
 BidsReader = Callable[[], list[BidTab]]
 JobsReader = Callable[[], list[JobTab]]
+# Another module reading some tabs of the bids sheet itself: given every tab just read, it returns the keys of the
+# tabs it took (platform_bids: tabs assigned to Upwork, micro1, ...). Those aren't job-board bids.
+TabConsumer = Callable[[list[BidTab]], Awaitable[set[str]]]
+_consumers: list[TabConsumer] = []
+
+
+def register_tab_consumer(consumer: TabConsumer) -> None:
+    if consumer not in _consumers:
+        _consumers.append(consumer)
+
+
+def registered_tab_consumers() -> list[TabConsumer]:
+    """The live list: a cache built from it sees consumers registered later too."""
+    return _consumers
 
 
 class SnapshotCache:
@@ -36,8 +50,10 @@ class SnapshotCache:
         ttl_seconds: float,
         monotonic: Callable[[], float] = time.monotonic,
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
+        tab_consumers: list[TabConsumer] | None = None,  # from_config: the registered ones
     ) -> None:
         self.bids_reader, self.jobs_reader = bids_reader, jobs_reader
+        self._consumers = tab_consumers if tab_consumers is not None else []
         self.ttl = ttl_seconds
         self._monotonic, self._now = monotonic, now
         self._lock: asyncio.Lock | None = None
@@ -46,6 +62,7 @@ class SnapshotCache:
         self._loaded_at = 0.0
         self._bid_tabs: list[BidTab] = []
         self._job_tabs: list[JobTab] = []
+        self._taken: frozenset[str] = frozenset()
         self._bids_state = snap.SourceState(configured=bids_reader is not None)
         self._jobs_state = snap.SourceState(configured=jobs_reader is not None)
 
@@ -60,6 +77,15 @@ class SnapshotCache:
         await self._load_unless_fresh(MIN_REFRESH_SECONDS if force else self.ttl)
         assert self._snapshot is not None
         return self._snapshot
+
+    def invalidate(self) -> None:
+        """The next read goes to the sheets, e.g. after tabs were assigned to a platform."""
+        self._loaded_at = float("-inf")
+
+    def reread_soon(self) -> None:
+        """Read the sheets again in the background, without making anyone wait: a large sheet takes minutes."""
+        self.invalidate()
+        self._refresh_in_background()
 
     async def refresh(self) -> None:
         """Read the sheets if the data has reached its age limit. Does nothing while it is still fresh."""
@@ -103,6 +129,17 @@ class SnapshotCache:
         state.fetched_at = self._now()
         return result
 
+    async def _hand_over(self, bid_tabs: list[BidTab]) -> None:
+        """Let other modules take the tabs that are theirs. If one fails, the tabs it had keep being left out."""
+        taken: set[str] = set()
+        for consumer in self._consumers:
+            try:
+                taken |= await consumer(bid_tabs)
+            except Exception:
+                log.exception("bidding.tab_consumer_failed")
+                return
+        self._taken = frozenset(taken)
+
     async def _load(self) -> None:
         bid_tabs, job_tabs = await asyncio.gather(
             self._read(self.bids_reader, self._bids_state, "bids"),
@@ -111,6 +148,7 @@ class SnapshotCache:
         if bid_tabs is not None:
             self._bid_tabs = bid_tabs
             self._bids_state.tabs_read = [t.name for t in bid_tabs]
+            await self._hand_over(bid_tabs)
         if job_tabs is not None:
             self._job_tabs = job_tabs
             self._jobs_state.tabs_read = [t.name for t in job_tabs]
@@ -122,6 +160,7 @@ class SnapshotCache:
             now=self._now(),
             bids_source=snap.SourceState(**vars(self._bids_state) | {"tabs_read": list(self._bids_state.tabs_read)}),
             jobs_source=snap.SourceState(**vars(self._jobs_state) | {"tabs_read": list(self._jobs_state.tabs_read)}),
+            taken=self._taken,
         )
         self._loaded_at = self._monotonic()
         log.info(
@@ -145,4 +184,9 @@ def from_config(cfg: SourceConfig) -> SnapshotCache:
     if cfg.jobs_configured:
         jobs = JobsClient(WebApp(cfg.jobs_url, timeout=cfg.timeout_seconds), cfg.jobs_token)
         jobs_reader = functools.partial(jobs.read_tabs, list(cfg.jobs_tabs))
-    return SnapshotCache(bids_reader=bids_reader, jobs_reader=jobs_reader, ttl_seconds=cfg.cache_seconds)
+    return SnapshotCache(
+        bids_reader=bids_reader,
+        jobs_reader=jobs_reader,
+        ttl_seconds=cfg.cache_seconds,
+        tab_consumers=registered_tab_consumers(),
+    )

@@ -1,7 +1,7 @@
 import uuid
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, Field
@@ -10,12 +10,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import get_session
 from app.core.errors import Forbidden, ValidationFailed, field_error
+from app.modules.ai import api as ai
 from app.modules.auth import api as auth
 from app.modules.auth.api import CurrentUser, current_user
 from app.modules.employees import api as employees
 from app.modules.projects import api as projects
 from app.modules.settings import api as settings
-from app.modules.work_reports import service
+from app.modules.work_reports import insights, service
 from app.modules.work_reports.models import WorkReport
 
 router = APIRouter(tags=["work-reports"])
@@ -154,6 +155,7 @@ class TeamRow(BaseModel):
     manager_rating: int | None
     comments: int
     projects: list[str]
+    headline: str | None = None  # the latest AI summary's one line (insights.py), if one was made
 
 
 class TeamOut(BaseModel):
@@ -309,6 +311,9 @@ async def my_week(
         raise ValidationFailed("That week hasn't started", errors=[field_error("week", "In the future")])
     report = await service.find(session, employee.id, start)
     previous = await service.find(session, employee.id, start - timedelta(days=7))
+    # Last week's plan, about to be marked: read by AI now if it wasn't yet (saved before AI was set up).
+    if await service.ensure_plan_read(session, previous):
+        await session.commit()
     prev_plans = (await service.plans_of(session, [previous.id])).get(previous.id, []) if previous else []
     scope = await service.reviewed_ids(session, user)
     return MyWeekOut(
@@ -439,6 +444,7 @@ async def team_week(
     ids = [r.id for r in found.values()]
     lines, counts = await service.projects_of(session, ids), await service.comment_counts(session, ids)
     names = await projects.names(session, list({x.project_id for v in lines.values() for x in v}))
+    headlines = await insights.headlines(session, [e.id for e in people])
     rows = []
     for e in sorted(people, key=lambda e: e.full_name.lower()):
         r = found.get(e.id)
@@ -460,6 +466,7 @@ async def team_week(
                 manager_rating=r.manager_rating if r else None,
                 comments=counts.get(r.id, 0) if r else 0,
                 projects=[names.get(x.project_id, "?") for x in mine] if submitted else [],
+                headline=headlines.get(e.id),
             )
         )
     return TeamOut(
@@ -521,6 +528,82 @@ async def comment_on_report(
     return WeeklyCommentOut(
         id=comment.id, author_id=user.id, author_name=user.full_name, body=comment.body, created_at=comment.created_at
     )
+
+
+class InsightFocus(BaseModel):
+    task: str
+    why: str
+
+
+class InsightOpen(BaseModel):
+    task: str
+    first_planned: str
+    weeks_planned: int
+
+
+class InsightOut(BaseModel):
+    headline: str
+    summary: str
+    still_open: list[InsightOpen]
+    suggested_focus: list[InsightFocus]
+    prioritisation: str
+    risks: list[str]
+    model: str
+    generated_at: datetime
+
+
+class InsightState(BaseModel):
+    available: bool  # AI is set up (Settings → AI)
+    has_reports: bool  # there's something to summarise
+    stale: bool  # their reports changed since the summary was made (or there's none yet)
+    insight: InsightOut | None
+
+
+async def _person(session: AsyncSession, user: CurrentUser, employee_id: uuid.UUID) -> Any:
+    employee = await employees.get(session, employee_id)
+    if employee.user_id != user.id and not await service.reviews(session, user, employee):
+        raise Forbidden("Not someone whose reports you review")
+    return employee
+
+
+async def _insight_state(session: AsyncSession, employee_id: uuid.UUID) -> InsightState:
+    today = await settings.today(session)
+    found = await insights.current(session, employee_id)
+    has_reports = bool(await insights.history(session, employee_id, today))
+    return InsightState(
+        available=await ai.config(session) is not None,
+        has_reports=has_reports,
+        stale=await insights.is_stale(session, found, employee_id, today),
+        insight=InsightOut(**found.content, model=found.model, generated_at=found.generated_at) if found else None,
+    )
+
+
+@router.get("/work-reports/people/{employee_id}/insight", response_model=InsightState)
+async def employee_insight(
+    employee_id: uuid.UUID, user: CurrentUser = Depends(current_user), session: AsyncSession = Depends(get_session)
+) -> InsightState:
+    """The AI summary of their recent reports, as last made; `stale` says whether to make it again."""
+    await _person(session, user, employee_id)
+    return await _insight_state(session, employee_id)
+
+
+@router.post("/work-reports/people/{employee_id}/insight", response_model=InsightState)
+async def refresh_employee_insight(
+    employee_id: uuid.UUID, user: CurrentUser = Depends(current_user), session: AsyncSession = Depends(get_session)
+) -> InsightState:
+    """Makes the AI summary again from their last weeks of reports (takes a few seconds)."""
+    employee = await _person(session, user, employee_id)
+    cfg = await ai.config(session)
+    if cfg is None:
+        raise ValidationFailed(
+            "AI isn't set up", errors=[field_error("ai", "An administrator sets it up under Settings → AI")]
+        )
+    try:
+        await insights.generate(session, cfg, employee, await settings.today(session))
+    except ai.AiUnavailable as e:
+        raise ValidationFailed(str(e), errors=[field_error("ai", str(e))]) from e
+    await session.commit()
+    return await _insight_state(session, employee_id)
 
 
 @router.get("/work-reports/people/{employee_id}/trend", response_model=TrendOut)

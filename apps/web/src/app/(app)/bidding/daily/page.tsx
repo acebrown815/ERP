@@ -43,7 +43,7 @@ export default function DailyReportPage() {
             <StatTile label="Jobs scraped" value={r.scraped} hint="first seen in this period" />
           </div>
           <Card className="overflow-x-auto">
-            {r.rows.length === 0 ? <EmptyState title="Nobody to show" description="Set bidding profile names under Settings → Bidding Sheets." /> : (
+            {r.rows.length === 0 ? <EmptyState title="Nobody to show" description="Set bidding profile names under Settings → Bids." /> : (
               <Table>
                 <THead>
                   <TR>

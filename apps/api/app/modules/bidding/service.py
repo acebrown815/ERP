@@ -532,6 +532,7 @@ def sources(snap: Snapshot, people: People, cache_seconds: int) -> SourcesOut:
                 last_date=t.last_date,
                 employee_id=owner.employee_id if owner else None,
                 employee_name=owner.name if owner else None,
+                platform_tab=t.taken,
             )
         )
     tab_keys = {t.key for t in snap.tabs}

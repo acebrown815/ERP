@@ -17,6 +17,7 @@ from app.core.logging import configure_logging
 from app.models import import_all_models
 from app.modules.accounting import setup as accounting_setup
 from app.modules.accounting.router import router as accounting_router
+from app.modules.ai.router import router as ai_router
 from app.modules.attachments.router import router as attachments_router
 from app.modules.audit import setup as audit_setup
 from app.modules.audit.router import router as audit_router
@@ -37,6 +38,8 @@ from app.modules.parties import setup as parties_setup
 from app.modules.parties.router import router as parties_router
 from app.modules.payments import setup as payments_setup
 from app.modules.payments.router import router as payments_router
+from app.modules.platform_bids import setup as platform_bids_setup
+from app.modules.platform_bids.router import router as platform_bids_router
 from app.modules.projects import setup as projects_setup
 from app.modules.projects.router import milestones_router
 from app.modules.projects.router import router as projects_router
@@ -81,6 +84,7 @@ SETUPS = (
     salary_setup,
     tasks_setup,
     backups_setup,
+    platform_bids_setup,
 )
 ROUTERS = (
     auth_router,
@@ -88,6 +92,7 @@ ROUTERS = (
     rbac_router,
     audit_router,
     settings_router,
+    ai_router,
     categories_router,
     attachments_router,
     accounting_router,
@@ -108,6 +113,7 @@ ROUTERS = (
     system_router,
     backups_router,
     bidding_router,
+    platform_bids_router,
     work_reports_router,
 )
 

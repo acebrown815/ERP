@@ -56,6 +56,7 @@ async def seed_all(session: Any, company: str) -> dict[str, int]:
     from app.modules.categories import api as categories
     from app.modules.compensation import api as compensation
     from app.modules.payments import api as payments
+    from app.modules.platform_bids import api as platform_bids
     from app.modules.rbac import api as rbac
     from app.modules.settings import api as settings
 
@@ -65,6 +66,7 @@ async def seed_all(session: Any, company: str) -> dict[str, int]:
     created["accounts"] = await accounting.seed(session)
     created["payment_accounts"] = await payments.seed_payment_accounts(session)
     await compensation.seed(session)
+    created["bid_platforms"] = await platform_bids.seed(session)
     return created
 
 

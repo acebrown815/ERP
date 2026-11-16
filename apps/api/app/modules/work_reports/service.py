@@ -5,6 +5,7 @@ Who reviews: the employee's manager ("Reports to" on their employee record); wit
 work_reports.review (administrators). Reviewers see submitted reports, rate them and comment.
 """
 
+import hashlib
 import uuid
 from collections import defaultdict
 from dataclasses import dataclass
@@ -12,11 +13,13 @@ from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 
+import structlog
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import rich_text
 from app.core.errors import Conflict, Forbidden, NotFound, PreconditionFailed, ValidationFailed, field_error
+from app.modules.ai import api as ai
 from app.modules.auth.api import CurrentUser
 from app.modules.calendar import api as calendar
 from app.modules.employees import api as employees
@@ -31,6 +34,8 @@ from app.modules.work_reports.models import (
     WorkReportPlan,
     WorkReportProject,
 )
+
+log = structlog.get_logger()
 
 DUE_WEEKDAY = 4  # Friday
 DUE_HOUR = 18  # "Friday evening", company time
@@ -317,7 +322,7 @@ async def save(
         )
         for p in draft.projects
     )
-    await _save_plans(session, report, draft.plans)
+    await _store_plan(session, report, draft.plans)
     await _save_previous_outcomes(session, employee, week, draft.previous_outcomes)
     await session.flush()
 
@@ -344,6 +349,65 @@ async def save(
                 key=f"work_report_help:{report.id}:{now.isoformat()}",
             )
     return report
+
+
+def _plan_hash(plan_html: str) -> str:
+    return hashlib.sha256(plan_html.encode("utf-8")).hexdigest()
+
+
+async def _read_plan(session: AsyncSession, report: WorkReport) -> list[PlanLine] | None:
+    """The plan's tasks as AI reads them, keeping the id (and any outcome) of an item it already had. None when AI
+    isn't set up or couldn't read it: the plan's own lines are used then."""
+    cfg = await ai.config(session)
+    if cfg is None or not rich_text.text_of(report.plan_html):
+        return None
+    digest = _plan_hash(report.plan_html)
+    try:
+        items = await ai.extract_plan_items(cfg, report.plan_html)
+    except ai.AiUnavailable as e:
+        log.warning("work_reports.plan_ai_failed", report_id=str(report.id), error=str(e))
+        report.plan_items_hash = f"x:{digest}"
+        return None
+    report.plan_items_hash = digest
+    current = {p.text: p.id for p in (await plans_of(session, [report.id])).get(report.id, [])} if report.id else {}
+    return [PlanLine(current.get(rich_text.clean_inline(t, PLAN_TEXT_LIMIT)), t) for t in items]
+
+
+async def _store_plan(session: AsyncSession, report: WorkReport, lines: list[PlanLine]) -> None:
+    """The plan's items: read by AI when it's set up (only when the plan changed since it was last read), otherwise
+    the lines the person wrote, one item per line or bullet."""
+    if not report.plan_html:
+        report.plan_items_hash = None
+        await _save_plans(session, report, lines)
+        return
+    if report.plan_items_hash == _plan_hash(report.plan_html):
+        return  # read by AI already, and unchanged
+    items = await _read_plan(session, report)
+    if items is None:
+        if not (report.plan_items_hash or "").startswith("x:"):
+            report.plan_items_hash = None
+        await _save_plans(session, report, lines)
+    else:
+        await _save_plans(session, report, items)
+
+
+async def ensure_plan_read(session: AsyncSession, report: WorkReport | None) -> bool:
+    """A plan saved before AI was set up (or before it could read it) is read now, the first time it's needed:
+    when its items are about to be marked. Never once any item is marked. True when its items changed."""
+    if report is None or not report.plan_html:
+        return False
+    digest = _plan_hash(report.plan_html)
+    if report.plan_items_hash in (digest, f"x:{digest}"):
+        return False
+    plans = (await plans_of(session, [report.id])).get(report.id, [])
+    if any(p.outcome for p in plans):
+        return False
+    items = await _read_plan(session, report)
+    if items is None:
+        return False
+    await _save_plans(session, report, items)
+    await session.flush()
+    return True
 
 
 async def _save_plans(session: AsyncSession, report: WorkReport, lines: list[PlanLine]) -> None:

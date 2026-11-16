@@ -93,6 +93,10 @@ _DEFINITIONS: list[Permission] = [
     # Bidding analytics (read live from the Google Sheets; docs/bidding-analytics-plan.md)
     Permission("bidding.read", "View bidding analytics and job list", "Bidding", (Scope.OWN, Scope.ALL)),
     Permission("bidding.manage", "Manage bidding sources and profile names", "Bidding"),
+    # Platform bids (Upwork, micro1, ...): everyone reads all of them; own = record and change one's own.
+    Permission("platform_bids.read", "View platform bids (everyone's)", "Bidding"),
+    Permission("platform_bids.write", "Record platform bids", "Bidding", OWN_OR_ALL),
+    Permission("platform_bids.manage", "Manage the list of bid platforms", "Bidding"),
 ]
 
 PERMISSIONS: dict[str, Permission] = {p.key: p for p in _DEFINITIONS}

@@ -82,6 +82,7 @@ export function PeriodChart({
   height = 260,
   unit,
   label,
+  counts = false,
 }: {
   data: Row[];
   xKey?: string;
@@ -90,6 +91,8 @@ export function PeriodChart({
   height?: number;
   unit?: string;
   label: string;
+  /** Whole numbers (counts of things): no 0.5 ticks when the numbers are small. */
+  counts?: boolean;
 }) {
   return (
     <figure className="flex flex-col gap-2" aria-label={label}>
@@ -99,7 +102,7 @@ export function PeriodChart({
           <ComposedChart data={data} margin={{ top: 8, right: 8, bottom: 0, left: 0 }} barGap={2} barCategoryGap="24%">
             <CartesianGrid vertical={false} stroke="var(--chart-grid)" />
             <XAxis dataKey={xKey} {...axis} axisLine={{ stroke: "var(--chart-grid)" }} interval="preserveStartEnd" minTickGap={8} />
-            <YAxis {...axis} axisLine={false} width={44} tickFormatter={(v: number) => compact(v)} />
+            <YAxis {...axis} axisLine={false} width={44} tickFormatter={(v: number) => compact(v)} allowDecimals={!counts} />
             <ReferenceLine y={0} stroke="var(--chart-axis)" strokeOpacity={0.5} />
             <Tooltip content={(p) => <TooltipBox {...p} unit={unit} />} cursor={{ fill: "var(--muted)", opacity: 0.6 }} />
             {bars.map((b) => (

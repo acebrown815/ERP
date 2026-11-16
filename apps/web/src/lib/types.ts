@@ -108,3 +108,18 @@ export type WeeklyDetail = S["DetailOut"];
 export type WeeklyComment = S["WeeklyCommentOut"];
 export type WeeklyTrend = S["TrendOut"];
 export type MyPerformance = S["MyPerformanceOut"];
+
+// Platform bids (Upwork, micro1, ...)
+export type BidPlatform = S["BidPlatformOut"];
+export type PlatformBid = S["PlatformBidOut"];
+export type PlatformBidOptions = S["PlatformBidOptionsOut"];
+export type PlatformBidStats = S["PlatformBidStatsOut"];
+export type PlatformBidFunnel = S["PlatformBidFunnelOut"];
+export type PlatformBidGroup = S["PlatformBidGroupOut"];
+export type PlatformBidImport = S["PlatformBidImportOut"];
+export type BidSheetTab = S["SheetTabOut"];
+
+// Settings → AI
+export type AiSettings = S["AiSettingsOut"];
+export type AiTest = S["AiTestOut"];
+export type WeeklyInsightState = S["InsightState"];

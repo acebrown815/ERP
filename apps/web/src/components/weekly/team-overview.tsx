@@ -1,7 +1,7 @@
 "use client";
 
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { ArrowRight, ChartLine, HandHelping, MessageSquare, UsersRound } from "lucide-react";
+import { ArrowRight, ChartLine, HandHelping, MessageSquare, Sparkles, UsersRound } from "lucide-react";
 import Link from "next/link";
 
 import { StatTile } from "@/components/charts/charts";
@@ -155,6 +155,12 @@ export function TeamOverview({ week, onWeek }: { week?: string; onWeek: (week: s
                         {r.comments > 0 && <span className="inline-flex items-center gap-1 text-muted-foreground"><MessageSquare className="size-3.5" aria-hidden />{r.comments}</span>}
                         <Button variant="ghost" size="sm" asChild><Link href={`/weekly-report/people/${r.employee_id}`}><ChartLine /> Progress</Link></Button>
                       </span>
+                      {r.headline && (
+                        <Link href={`/weekly-report/people/${r.employee_id}`} className="flex w-full items-start gap-1.5 text-xs text-muted-foreground hover:text-foreground" title="AI summary of their recent reports: open it on their progress page">
+                          <Sparkles className="mt-0.5 size-3 shrink-0 text-primary" aria-hidden />
+                          {r.headline}
+                        </Link>
+                      )}
                     </li>
                   ))}
                 </ul>

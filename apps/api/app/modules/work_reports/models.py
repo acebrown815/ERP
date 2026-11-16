@@ -6,6 +6,7 @@ are marked done / partly / not done in the next week's report, which gives the p
 
 import uuid
 from datetime import date, datetime
+from typing import Any
 
 from sqlalchemy import CheckConstraint, ForeignKey, Index, SmallInteger, String, Text, func, text
 from sqlalchemy.orm import Mapped, mapped_column
@@ -34,6 +35,9 @@ class WorkReport(UUIDPk, Authored, Base):
     done: Mapped[str] = mapped_column(Text, default="")
     # The plan as written in the editor (cleaned HTML), so it reopens as it was; WorkReportPlan holds its items.
     plan_html: Mapped[str] = mapped_column(Text, default="", server_default="")
+    # Which plan_html the plan items were read from by AI (a hash), so it's read again only when it changes;
+    # "x:<hash>" when AI couldn't read it (tried again on the next save). None: items are the plan's lines.
+    plan_items_hash: Mapped[str | None] = mapped_column(String(70))
     blockers: Mapped[str] = mapped_column(Text, default="")
     need_help: Mapped[bool] = mapped_column(default=False, server_default=text("false"))
     week_rating: Mapped[int | None] = mapped_column(SmallInteger)  # how the week went, their own view
@@ -96,3 +100,16 @@ class DailyNote(UUIDPk, Timestamps, Base):
     employee_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("employees.id", ondelete="CASCADE"))
     day: Mapped[date]
     text: Mapped[str] = mapped_column(String(1000))
+
+
+class WorkReportInsight(UUIDPk, Base):
+    """An AI summary of one person's recent weekly reports (insights.py): what's still open, what to focus on, how they
+    prioritise, risks. Kept until their reports change (input_hash), so viewing it again costs nothing."""
+
+    __tablename__ = "work_report_insights"
+
+    employee_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("employees.id", ondelete="CASCADE"), unique=True)
+    input_hash: Mapped[str] = mapped_column(String(64))  # of the reports it was made from
+    content: Mapped[dict[str, Any]]
+    model: Mapped[str] = mapped_column(String(100))
+    generated_at: Mapped[datetime] = mapped_column(server_default=func.now())

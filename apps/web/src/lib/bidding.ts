@@ -141,7 +141,8 @@ export type Profile = {
 export type Person = { employee_id: string; name: string; profile_names: string[] };
 export type Sources = {
   data: DataState;
-  tabs: { name: string; rows: number; applied: number; last_date: string | null; employee_id: string | null; employee_name: string | null }[];
+  // platform_tab: assigned to a platform (Upwork, micro1, ...): its rows are that platform's bids, not job-board ones.
+  tabs: { name: string; rows: number; applied: number; last_date: string | null; employee_id: string | null; employee_name: string | null; platform_tab: boolean }[];
   unclaimed_tabs: string[];
   employees: Person[];
   profiles_without_tab: Person[];

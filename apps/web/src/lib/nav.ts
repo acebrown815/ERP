@@ -30,6 +30,7 @@ import {
   LineChart,
   ListChecks,
   ListTree,
+  MonitorSmartphone,
   NotebookPen,
   PieChart,
   Scale,
@@ -38,6 +39,7 @@ import {
   Sheet,
   Settings,
   ShieldCheck,
+  Sparkles,
   Tags,
   Target,
   TrendingUp,
@@ -71,9 +73,16 @@ export type NavItem = {
   tabs?: NavItem[];
 };
 
-/** Settings → Currencies & Periods. The first is open to every staff member, so the entry's href always works. */
+/** Settings → Bids: the bidding sheets, and the platforms bids are made on. */
+export const BID_TABS: NavItem[] = [
+  { label: "Bidding Sheets", href: "/settings/bidding", icon: Sheet, anyOf: ["bidding.manage"] },
+  { label: "Platforms", href: "/settings/bid-platforms", icon: MonitorSmartphone, anyOf: ["platform_bids.manage"] },
+];
+
+/** Settings → Finance Setup. The first is open to every staff member, so the entry's href always works. */
 export const MONEY_TABS: NavItem[] = [
   { label: "Currencies & Rates", href: "/settings/currencies", icon: Coins },
+  { label: "Payment Accounts", href: "/settings/payment-accounts", icon: Landmark, anyOf: ["payment_accounts.manage", "payments.create:all"] },
   { label: "Salary Cycle", href: "/settings/salary-cycle", icon: CalendarClock, anyOf: ["salary.read", "salary.configure_cycle"] },
   { label: "Accounting Periods", href: "/settings/periods", icon: CalendarRange, anyOf: ["periods.close", "reports.financial"] },
 ];
@@ -115,7 +124,8 @@ export const NAV: NavSection[] = [
       { label: "My Bidding", href: "/bidding/me", icon: Target, anyOf: ["bidding.read"], hideForAdmin: true },
       { label: "Team Overview", href: "/bidding", icon: Gauge, allScope: "bidding.read" },
       { label: "Daily Report", href: "/bidding/daily", icon: CalendarCheck, allScope: "bidding.read" },
-      { label: "All Bids", href: "/bidding/bids", icon: Send, allScope: "bidding.read" },
+      // Every platform: the bids sheet's job-board applications and the platform bids (platform_bids module).
+      { label: "All Bids", href: "/bidding/bids", icon: Send, anyOf: ["platform_bids.read"] },
       { label: "Job List", href: "/bidding/jobs", icon: Search, anyOf: ["bidding.read"] },
     ],
   },
@@ -188,10 +198,11 @@ export const NAV: NavSection[] = [
       { label: "Roles & Permissions", href: "/settings/roles", icon: ShieldCheck, anyOf: ["roles.manage"] },
       { label: "Custom Categories", href: "/settings/categories", icon: Tags, hideForHire: true },
       // One entry for the three; the screen shows them as tabs (settings/(money)/layout.tsx).
-      { label: "Currencies & Periods", href: "/settings/currencies", icon: Coins, hideForHire: true, tabs: MONEY_TABS },
-      { label: "Payment Accounts", href: "/settings/payment-accounts", icon: Landmark, anyOf: ["payment_accounts.manage", "payments.create:all"] },
+      { label: "Finance Setup", href: "/settings/currencies", icon: Coins, hideForHire: true, tabs: MONEY_TABS },
+      { label: "AI", href: "/settings/ai", icon: Sparkles, anyOf: ["settings.manage"] },
       { label: "Data Import", href: "/settings/imports", icon: Upload, anyOf: ["imports.manage"] },
-      { label: "Bidding Sheets", href: "/settings/bidding", icon: Sheet, anyOf: ["bidding.manage"] },
+      // One entry for both; the screen shows them as tabs (settings/(bids)/layout.tsx).
+      { label: "Bids", href: "/settings/bidding", icon: Sheet, anyOf: ["bidding.manage", "platform_bids.manage"], tabs: BID_TABS },
       { label: "Backups", href: "/settings/backups", icon: DatabaseBackup, anyOf: ["backups.manage"] },
       { label: "Audit Log", href: "/settings/audit-logs", icon: History, anyOf: ["audit.read"] },
       { label: "System Checks", href: "/settings/system", icon: HeartPulse, anyOf: ["audit.read"] },

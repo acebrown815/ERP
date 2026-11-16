@@ -204,6 +204,7 @@ class TabOut(BaseModel):
     last_date: dt.date | None
     employee_id: uuid.UUID | None
     employee_name: str | None
+    platform_tab: bool = False  # assigned to a platform (Upwork, micro1, ...): its rows are platform bids
 
 
 class PersonOut(BaseModel):

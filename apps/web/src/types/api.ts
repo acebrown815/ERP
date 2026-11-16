@@ -354,6 +354,44 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/settings/ai": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Ai Settings */
+        get: operations["get_ai_settings_api_v1_settings_ai_get"];
+        /** Save Ai Settings */
+        put: operations["save_ai_settings_api_v1_settings_ai_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/settings/ai/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Test Ai Settings
+         * @description Reads a small sample plan with the saved settings, to check the key and model work.
+         */
+        post: operations["test_ai_settings_api_v1_settings_ai_test_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/categories/groups": {
         parameters: {
             query?: never;
@@ -2885,6 +2923,163 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/bid-platforms": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Platforms */
+        get: operations["list_platforms_api_v1_bid_platforms_get"];
+        put?: never;
+        /** Create Platform */
+        post: operations["create_platform_api_v1_bid_platforms_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/bid-platforms/{platform_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update Platform */
+        patch: operations["update_platform_api_v1_bid_platforms__platform_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/platform-bids": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Bids
+         * @description Every bid, newest first: the platform bids (everyone's) and the bids sheet's job-board applications (as the
+         *     bidding pages show them: their own, or everyone's).
+         */
+        get: operations["list_bids_api_v1_platform_bids_get"];
+        put?: never;
+        /** Create Bid */
+        post: operations["create_bid_api_v1_platform_bids_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/platform-bids/options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Options */
+        get: operations["options_api_v1_platform_bids_options_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/platform-bids/stats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Bid Stats
+         * @description How far bids get, per platform and per person, and bids per week; job-board applications count as bids.
+         */
+        get: operations["bid_stats_api_v1_platform_bids_stats_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/platform-bids/{bid_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete Bid */
+        delete: operations["delete_bid_api_v1_platform_bids__bid_id__delete"];
+        options?: never;
+        head?: never;
+        /** Update Bid */
+        patch: operations["update_bid_api_v1_platform_bids__bid_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/platform-bids/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import Csv
+         * @description Bids from a CSV file with the form's columns. Rows with errors are skipped; nothing is saved until `commit`.
+         */
+        post: operations["import_csv_api_v1_platform_bids_import_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/platform-bids/sheet-tabs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Sheet Tabs
+         * @description The tabs of the bids sheet assigned to a platform. Every other tab holds job-board applications.
+         */
+        get: operations["list_sheet_tabs_api_v1_platform_bids_sheet_tabs_get"];
+        /**
+         * Assign Sheet Tab
+         * @description Assigns a tab to a platform (or back to job boards). The sheet is read again in the background (a large sheet
+         *     takes minutes): the tab's result shows when that read is done.
+         */
+        put: operations["assign_sheet_tab_api_v1_platform_bids_sheet_tabs_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/work-reports/mine": {
         parameters: {
             query?: never;
@@ -3024,6 +3219,30 @@ export interface paths {
         put?: never;
         /** Comment On Report */
         post: operations["comment_on_report_api_v1_work_reports__report_id__comments_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/work-reports/people/{employee_id}/insight": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Employee Insight
+         * @description The AI summary of their recent reports, as last made; `stale` says whether to make it again.
+         */
+        get: operations["employee_insight_api_v1_work_reports_people__employee_id__insight_get"];
+        put?: never;
+        /**
+         * Refresh Employee Insight
+         * @description Makes the AI summary again from their last weeks of reports (takes a few seconds).
+         */
+        post: operations["refresh_employee_insight_api_v1_work_reports_people__employee_id__insight_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3242,6 +3461,49 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+        };
+        /** AiSettingsIn */
+        AiSettingsIn: {
+            /** Version */
+            version?: number | null;
+            /**
+             * Provider
+             * @enum {string}
+             */
+            provider: "anthropic" | "openai";
+            /** Api Key */
+            api_key?: string | null;
+            /** Model */
+            model?: string | null;
+        };
+        /** AiSettingsOut */
+        AiSettingsOut: {
+            /**
+             * Provider
+             * @enum {string}
+             */
+            provider: "anthropic" | "openai";
+            /** Model */
+            model: string | null;
+            /** Default Models */
+            default_models: {
+                [key: string]: string;
+            };
+            /** Has Key */
+            has_key: boolean;
+            /** Key Hint */
+            key_hint: string | null;
+            /** Version */
+            version: number | null;
+        };
+        /** AiTestOut */
+        AiTestOut: {
+            /** Ok */
+            ok: boolean;
+            /** Message */
+            message: string;
+            /** Items */
+            items: string[];
         };
         /** AllocationOut */
         AllocationOut: {
@@ -3475,6 +3737,60 @@ export interface components {
             /** Balanced */
             balanced: boolean;
         };
+        /** BidIn */
+        BidIn: {
+            /**
+             * Platform Id
+             * Format: uuid
+             */
+            platform_id: string;
+            /** Account */
+            account?: string | null;
+            /**
+             * Bid Date
+             * Format: date
+             */
+            bid_date: string;
+            /**
+             * Kind
+             * @default proposal
+             * @enum {string}
+             */
+            kind: "proposal" | "application" | "assessment";
+            /** Title */
+            title: string;
+            /** Url */
+            url?: string | null;
+            /** Client */
+            client?: string | null;
+            /**
+             * Rate Type
+             * @default fixed
+             * @enum {string}
+             */
+            rate_type: "fixed" | "hourly" | "none";
+            /** Amount */
+            amount?: number | string | null;
+            /**
+             * Currency
+             * @default USD
+             */
+            currency: string;
+            /** Connects */
+            connects?: number | null;
+            /**
+             * Status
+             * @default submitted
+             * @enum {string}
+             */
+            status: "submitted" | "viewed" | "replied" | "interview" | "offer" | "hired" | "declined" | "withdrawn" | "no_response";
+            /** Project Id */
+            project_id?: string | null;
+            /** Notes */
+            notes?: string | null;
+            /** Employee Id */
+            employee_id?: string | null;
+        };
         /** BidOut */
         BidOut: {
             /** Tab */
@@ -3513,6 +3829,75 @@ export interface components {
             role: string | null;
             /** Listings */
             listings: string[];
+        };
+        /** BidPatch */
+        BidPatch: {
+            /** Version */
+            version: number;
+            /** Employee Id */
+            employee_id?: string | null;
+            /** Platform Id */
+            platform_id?: string | null;
+            /** Account */
+            account?: string | null;
+            /** Bid Date */
+            bid_date?: string | null;
+            /** Kind */
+            kind?: ("proposal" | "application" | "assessment") | null;
+            /** Title */
+            title?: string | null;
+            /** Url */
+            url?: string | null;
+            /** Client */
+            client?: string | null;
+            /** Rate Type */
+            rate_type?: ("fixed" | "hourly" | "none") | null;
+            /** Amount */
+            amount?: number | string | null;
+            /** Currency */
+            currency?: string | null;
+            /** Connects */
+            connects?: number | null;
+            /** Status */
+            status?: ("submitted" | "viewed" | "replied" | "interview" | "offer" | "hired" | "declined" | "withdrawn" | "no_response") | null;
+            /** Project Id */
+            project_id?: string | null;
+            /** Notes */
+            notes?: string | null;
+        };
+        /** BidPerson */
+        BidPerson: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+        };
+        /** BidPlatformOut */
+        BidPlatformOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /** System Key */
+            system_key: string | null;
+            /** Kind */
+            kind: string;
+            /** Website */
+            website: string | null;
+            /** Uses Connects */
+            uses_connects: boolean;
+            /** Is Active */
+            is_active: boolean;
+            /** Position */
+            position: number;
+            /** Version */
+            version: number;
         };
         /** BiddingJobOut */
         BiddingJobOut: {
@@ -5780,6 +6165,64 @@ export interface components {
             /** Missing Rates */
             missing_rates: string[];
         };
+        /** ImportIn */
+        ImportIn: {
+            /** Csv */
+            csv: string;
+            /**
+             * Commit
+             * @default false
+             */
+            commit: boolean;
+        };
+        /** InsightFocus */
+        InsightFocus: {
+            /** Task */
+            task: string;
+            /** Why */
+            why: string;
+        };
+        /** InsightOpen */
+        InsightOpen: {
+            /** Task */
+            task: string;
+            /** First Planned */
+            first_planned: string;
+            /** Weeks Planned */
+            weeks_planned: number;
+        };
+        /** InsightOut */
+        InsightOut: {
+            /** Headline */
+            headline: string;
+            /** Summary */
+            summary: string;
+            /** Still Open */
+            still_open: components["schemas"]["InsightOpen"][];
+            /** Suggested Focus */
+            suggested_focus: components["schemas"]["InsightFocus"][];
+            /** Prioritisation */
+            prioritisation: string;
+            /** Risks */
+            risks: string[];
+            /** Model */
+            model: string;
+            /**
+             * Generated At
+             * Format: date-time
+             */
+            generated_at: string;
+        };
+        /** InsightState */
+        InsightState: {
+            /** Available */
+            available: boolean;
+            /** Has Reports */
+            has_reports: boolean;
+            /** Stale */
+            stale: boolean;
+            insight: components["schemas"]["InsightOut"] | null;
+        };
         /** IntroducedOut */
         IntroducedOut: {
             /**
@@ -6591,6 +7034,17 @@ export interface components {
             /** Page Size */
             page_size: number;
         };
+        /** Page[PlatformBidOut] */
+        Page_PlatformBidOut_: {
+            /** Items */
+            items: components["schemas"]["PlatformBidOut"][];
+            /** Total */
+            total: number;
+            /** Page */
+            page: number;
+            /** Page Size */
+            page_size: number;
+        };
         /** Page[ProjectOut] */
         Page_ProjectOut_: {
             /** Items */
@@ -7131,6 +7585,267 @@ export interface components {
             text: string;
             /** Outcome */
             outcome: string | null;
+        };
+        /** PlatformBidFunnelOut */
+        PlatformBidFunnelOut: {
+            /** Bids */
+            bids: number;
+            /** Tracked */
+            tracked: number;
+            /** Viewed */
+            viewed: number;
+            /** Replied */
+            replied: number;
+            /** Interview */
+            interview: number;
+            /** Offer */
+            offer: number;
+            /** Hired */
+            hired: number;
+            /** Open */
+            open: number;
+            /** Connects */
+            connects: number;
+            /** Won */
+            won: {
+                [key: string]: string;
+            };
+            /** Response Rate */
+            response_rate: string | null;
+            /** Interview Rate */
+            interview_rate: string | null;
+            /** Hire Rate */
+            hire_rate: string | null;
+            /** Connects Per Hire */
+            connects_per_hire: string | null;
+        };
+        /** PlatformBidGroupOut */
+        PlatformBidGroupOut: {
+            /** Bids */
+            bids: number;
+            /** Tracked */
+            tracked: number;
+            /** Viewed */
+            viewed: number;
+            /** Replied */
+            replied: number;
+            /** Interview */
+            interview: number;
+            /** Offer */
+            offer: number;
+            /** Hired */
+            hired: number;
+            /** Open */
+            open: number;
+            /** Connects */
+            connects: number;
+            /** Won */
+            won: {
+                [key: string]: string;
+            };
+            /** Response Rate */
+            response_rate: string | null;
+            /** Interview Rate */
+            interview_rate: string | null;
+            /** Hire Rate */
+            hire_rate: string | null;
+            /** Connects Per Hire */
+            connects_per_hire: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+        };
+        /** PlatformBidImportError */
+        PlatformBidImportError: {
+            /** Line */
+            line: number;
+            /** Message */
+            message: string;
+        };
+        /** PlatformBidImportOut */
+        PlatformBidImportOut: {
+            /** Rows */
+            rows: number;
+            /** Created */
+            created: number;
+            /** Updated */
+            updated: number;
+            /** Unchanged */
+            unchanged: number;
+            /** Errors */
+            errors: components["schemas"]["PlatformBidImportError"][];
+            /** Preview */
+            preview: {
+                [key: string]: unknown;
+            }[];
+            /** Committed */
+            committed: boolean;
+        };
+        /** PlatformBidOptionsOut */
+        PlatformBidOptionsOut: {
+            /** Platforms */
+            platforms: components["schemas"]["BidPlatformOut"][];
+            /** Columns */
+            columns: string[];
+            /** Tab Columns */
+            tab_columns: string[];
+            /**
+             * Job Boards Id
+             * Format: uuid
+             */
+            job_boards_id: string;
+            /** Sees Job Boards */
+            sees_job_boards: boolean;
+            /** Me */
+            me: string | null;
+            /** Can Write */
+            can_write: boolean;
+            /** Record For Others */
+            record_for_others: boolean;
+            /** People */
+            people: components["schemas"]["BidPerson"][];
+        };
+        /** PlatformBidOut */
+        PlatformBidOut: {
+            /** Id */
+            id: string;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "app" | "sheet" | "job_board";
+            /** Sheet Tab */
+            sheet_tab: string | null;
+            /** Employee Id */
+            employee_id: string | null;
+            /** Employee Name */
+            employee_name: string;
+            /**
+             * Platform Id
+             * Format: uuid
+             */
+            platform_id: string;
+            /** Platform Name */
+            platform_name: string;
+            /** Account */
+            account: string | null;
+            /** Bid Date */
+            bid_date: string | null;
+            /** Kind */
+            kind: string;
+            /** Title */
+            title: string;
+            /** Url */
+            url: string | null;
+            /** Client */
+            client: string | null;
+            /** Rate Type */
+            rate_type: string;
+            /** Amount */
+            amount: string | null;
+            /** Currency */
+            currency: string;
+            /** Connects */
+            connects: number | null;
+            /** Status */
+            status: string;
+            /** Status At */
+            status_at: string | null;
+            /** Project Id */
+            project_id: string | null;
+            /** Project Name */
+            project_name: string | null;
+            /** Notes */
+            notes: string | null;
+            /** Location */
+            location?: string | null;
+            /** Salary */
+            salary?: string | null;
+            /** Resume */
+            resume?: string | null;
+            /** Score */
+            score?: number | null;
+            /** Duplicate */
+            duplicate?: boolean | null;
+            /** In Job List */
+            in_job_list?: boolean | null;
+            /** Can Edit */
+            can_edit: boolean;
+            /** Version */
+            version: number;
+        };
+        /** PlatformBidStatsOut */
+        PlatformBidStatsOut: {
+            total: components["schemas"]["PlatformBidFunnelOut"];
+            /** Platforms */
+            platforms: components["schemas"]["PlatformBidGroupOut"][];
+            /** People */
+            people: components["schemas"]["PlatformBidGroupOut"][];
+            /** Weeks */
+            weeks: components["schemas"]["PlatformBidWeekOut"][];
+        };
+        /** PlatformBidWeekOut */
+        PlatformBidWeekOut: {
+            /**
+             * Week Start
+             * Format: date
+             */
+            week_start: string;
+            /** Bids */
+            bids: number;
+            /** Replied */
+            replied: number;
+            /** Hired */
+            hired: number;
+        };
+        /** PlatformIn */
+        PlatformIn: {
+            /** Name */
+            name: string;
+            /**
+             * Kind
+             * @default freelance
+             * @enum {string}
+             */
+            kind: "freelance" | "ai_training" | "job_board" | "other";
+            /** Website */
+            website?: string | null;
+            /**
+             * Uses Connects
+             * @default false
+             */
+            uses_connects: boolean;
+            /**
+             * Is Active
+             * @default true
+             */
+            is_active: boolean;
+            /**
+             * Position
+             * @default 100
+             */
+            position: number;
+        };
+        /** PlatformPatch */
+        PlatformPatch: {
+            /** Version */
+            version: number;
+            /** Name */
+            name?: string | null;
+            /** Kind */
+            kind?: ("freelance" | "ai_training" | "job_board" | "other") | null;
+            /** Website */
+            website?: string | null;
+            /** Uses Connects */
+            uses_connects?: boolean | null;
+            /** Is Active */
+            is_active?: boolean | null;
+            /** Position */
+            position?: number | null;
         };
         /**
          * ProfileIn
@@ -8094,6 +8809,29 @@ export interface components {
             /** Version */
             version: number;
         };
+        /** SheetTabIn */
+        SheetTabIn: {
+            /** Tab Name */
+            tab_name: string;
+            /** Platform Id */
+            platform_id?: string | null;
+        };
+        /** SheetTabOut */
+        SheetTabOut: {
+            /** Tab Name */
+            tab_name: string;
+            /**
+             * Platform Id
+             * Format: uuid
+             */
+            platform_id: string;
+            /** Platform Name */
+            platform_name: string;
+            /** Last Synced At */
+            last_synced_at: string | null;
+            /** Last Result */
+            last_result: string | null;
+        };
         /** Signal */
         Signal: {
             /** Severity */
@@ -8330,6 +9068,11 @@ export interface components {
             employee_id: string | null;
             /** Employee Name */
             employee_name: string | null;
+            /**
+             * Platform Tab
+             * @default false
+             */
+            platform_tab: boolean;
         };
         /** TaskCreateIn */
         TaskCreateIn: {
@@ -8641,6 +9384,8 @@ export interface components {
             comments: number;
             /** Projects */
             projects: string[];
+            /** Headline */
+            headline?: string | null;
         };
         /** TimeEntryIn */
         TimeEntryIn: {
@@ -9909,6 +10654,79 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_ai_settings_api_v1_settings_ai_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiSettingsOut"];
+                };
+            };
+        };
+    };
+    save_ai_settings_api_v1_settings_ai_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AiSettingsIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiSettingsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    test_ai_settings_api_v1_settings_ai_test_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiTestOut"];
                 };
             };
         };
@@ -15413,6 +16231,384 @@ export interface operations {
             };
         };
     };
+    list_platforms_api_v1_bid_platforms_get: {
+        parameters: {
+            query?: {
+                active?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BidPlatformOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_platform_api_v1_bid_platforms_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlatformIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BidPlatformOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_platform_api_v1_bid_platforms__platform_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                platform_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlatformPatch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BidPlatformOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_bids_api_v1_platform_bids_get: {
+        parameters: {
+            query?: {
+                page?: number;
+                page_size?: number;
+                platform_id?: string | null;
+                employee_id?: string | null;
+                status?: ("submitted" | "viewed" | "replied" | "interview" | "offer" | "hired" | "declined" | "withdrawn" | "no_response") | null;
+                kind?: ("proposal" | "application" | "assessment") | null;
+                q?: string | null;
+                date_from?: string | null;
+                date_to?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_PlatformBidOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_bid_api_v1_platform_bids_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BidIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformBidOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    options_api_v1_platform_bids_options_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformBidOptionsOut"];
+                };
+            };
+        };
+    };
+    bid_stats_api_v1_platform_bids_stats_get: {
+        parameters: {
+            query?: {
+                platform_id?: string | null;
+                employee_id?: string | null;
+                status?: ("submitted" | "viewed" | "replied" | "interview" | "offer" | "hired" | "declined" | "withdrawn" | "no_response") | null;
+                kind?: ("proposal" | "application" | "assessment") | null;
+                q?: string | null;
+                date_from?: string | null;
+                date_to?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformBidStatsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_bid_api_v1_platform_bids__bid_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                bid_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_bid_api_v1_platform_bids__bid_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                bid_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BidPatch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformBidOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    import_csv_api_v1_platform_bids_import_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ImportIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformBidImportOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_sheet_tabs_api_v1_platform_bids_sheet_tabs_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SheetTabOut"][];
+                };
+            };
+        };
+    };
+    assign_sheet_tab_api_v1_platform_bids_sheet_tabs_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SheetTabIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SheetTabOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     my_week_api_v1_work_reports_mine_get: {
         parameters: {
             query?: {
@@ -15653,6 +16849,68 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WeeklyCommentOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    employee_insight_api_v1_work_reports_people__employee_id__insight_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                employee_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InsightState"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    refresh_employee_insight_api_v1_work_reports_people__employee_id__insight_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                employee_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InsightState"];
                 };
             };
             /** @description Validation Error */

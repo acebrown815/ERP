@@ -14,7 +14,8 @@ import { Badge, Card, CardContent, CardDescription, CardHeader, CardTitle } from
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { pct, Rating, ShareBar, shortWeek, StateBadge } from "@/components/weekly/shared";
 import { api } from "@/lib/api";
-import type { WeeklyTrend } from "@/lib/types";
+import { InsightCard } from "@/components/weekly/insight-card";
+import type { WeeklyMine, WeeklyTrend } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 const SPANS = [8, 12, 26, 52] as const;
@@ -23,6 +24,8 @@ export default function WeeklyProgressPage() {
   const { id } = useParams<{ id: string }>();
   const [weeks, setWeeks] = useState<(typeof SPANS)[number]>(12);
   const q = useQuery({ queryKey: ["weekly", "trend", id, weeks], queryFn: () => api.get<WeeklyTrend>(`/work-reports/people/${id}/trend`, { weeks }) });
+  // Whether this is their own page ("your" or "their" in the summary): the weekly report they write names them.
+  const mine = useQuery({ retry: false, queryKey: ["weekly", "mine", "current"], queryFn: () => api.get<WeeklyMine>("/work-reports/mine") });
   if (q.isError) return <ErrorState error={q.error} onRetry={() => q.refetch()} />;
   const t = q.data;
   if (!t) return <TableSkeleton />;
@@ -45,6 +48,7 @@ export default function WeeklyProgressPage() {
         description="From their weekly reports: whether they report on time, how much of their plan gets done, ratings, and where their time goes."
         actions={<Button variant="outline" asChild><Link href="/weekly-report"><ArrowLeft /> Weekly report</Link></Button>}
       />
+      <InsightCard employeeId={id} own={mine.data?.employee_id === id} />
       <div role="tablist" aria-label="Period" className="mb-4 flex w-fit gap-1 rounded-lg border bg-card p-1">
         {SPANS.map((s) => (
           <button key={s} role="tab" aria-selected={weeks === s} onClick={() => setWeeks(s)}

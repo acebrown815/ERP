@@ -50,6 +50,7 @@ DEFAULT_ROLES: list[dict] = [
             "hired_managers.read": A,
             "projects.read": A,
             "projects.read_financials": A,
+            "platform_bids.read": A,
         },
     },
     {
@@ -69,6 +70,8 @@ DEFAULT_ROLES: list[dict] = [
             "calendar.manage.team": P,
             "leave.approve": P,
             "bidding.read": A,
+            "platform_bids.read": A,
+            "platform_bids.write": OWN,
         },
     },
     {
@@ -87,6 +90,8 @@ DEFAULT_ROLES: list[dict] = [
             "projects.create_own": OWN,
             "tasks.update_own": OWN,
             "bidding.read": OWN,
+            "platform_bids.read": A,
+            "platform_bids.write": OWN,
         },
     },
     {
@@ -104,6 +109,7 @@ DEFAULT_ROLES: list[dict] = [
             "employees.read": A,
             "hired_managers.read": A,
             "projects.read": A,
+            "platform_bids.read": A,
         },
     },
 ]

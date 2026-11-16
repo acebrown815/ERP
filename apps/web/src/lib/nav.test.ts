@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { canSee, hireMayOpen, NAV } from "./nav";
+import { canSee, hireMayOpen, MONEY_TABS, NAV } from "./nav";
 
 const HIRE_PERMISSIONS = {
   "projects.read": "project",
@@ -59,10 +59,12 @@ describe("payment permissions for own records", () => {
   const employee = { "payments.create": "own", "payments.submit": "own", "salary.read": "own" };
 
   it("shows Payment Entries but not the finance-only payment accounts settings", () => {
-    const hrefs = visible(employee, false);
-    expect(hrefs).toContain("/accounting/payment-entries");
-    expect(hrefs).not.toContain("/settings/payment-accounts");
-    expect(visible({ "payments.create": "all" }, false)).toContain("/settings/payment-accounts");
+    expect(visible(employee, false)).toContain("/accounting/payment-entries");
+    // Payment Accounts is a tab of Settings → Finance Setup.
+    const tab = (permissions: Record<string, string>) =>
+      MONEY_TABS.filter((t) => canSee(t, permissions, false)).map((t) => t.href);
+    expect(tab(employee)).not.toContain("/settings/payment-accounts");
+    expect(tab({ "payments.create": "all" })).toContain("/settings/payment-accounts");
   });
 });
 

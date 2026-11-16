@@ -91,6 +91,7 @@ class TabInfo:
     rows: int
     applied: int
     last_date: date | None
+    taken: bool = False  # read by another module (a platform's tab), not job-board bids
 
 
 @dataclass
@@ -199,7 +200,10 @@ def build(
     now: datetime,
     bids_source: SourceState,
     jobs_source: SourceState,
+    taken: frozenset[str] = frozenset(),
 ) -> Snapshot:
+    """`taken`: tab keys another module reads itself (platform bids: a tab assigned to Upwork, micro1, ...). They
+    are listed with their row count, but their rows aren't job-board bids."""
     jobs: list[ScrapedJob] = []
     by_key: dict[str, ScrapedJob] = {}
     by_url: dict[str, ScrapedJob] = {}
@@ -224,6 +228,12 @@ def build(
     bids: list[Bid] = []
     tabs: list[TabInfo] = []
     for bt in bid_tabs:
+        if name_key(bt.name) in taken:
+            rows = sum(1 for r in bt.rows if any(str(v).strip() for k, v in r.items() if k != "row"))
+            tabs.append(
+                TabInfo(name=bt.name, key=name_key(bt.name), rows=rows, applied=rows, last_date=None, taken=True)
+            )
+            continue
         tab_bids = [b for b in (parse_bid(bt.name, r) for r in bt.rows) if b is not None]
         dates = [b.date for b in tab_bids if b.date]
         tabs.append(
