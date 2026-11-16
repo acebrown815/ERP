@@ -10,6 +10,7 @@ from collections.abc import Sequence
 
 import sqlalchemy as sa
 from alembic import op
+from sqlalchemy.schema import SchemaItem
 
 revision: str = "0022"
 down_revision: str | None = "0021"
@@ -27,7 +28,7 @@ GRANTS = [
 ]
 
 
-def _authored(table: str) -> list[sa.SchemaItem]:
+def _authored(table: str) -> list[SchemaItem]:
     return [
         sa.Column("created_by", sa.Uuid(), nullable=True),
         sa.Column("updated_by", sa.Uuid(), nullable=True),
