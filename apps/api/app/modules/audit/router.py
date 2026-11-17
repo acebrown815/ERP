@@ -76,10 +76,7 @@ async def list_audit_logs(
         stmt = stmt.where(AuditLog.at < date_to)
     rows, total = await paginate(session, stmt, params)
     names = await lookup.resolve(session, "user", (r.actor_user_id for r in rows))
-    items = [
-        AuditLogOut.model_validate(r).model_copy(update={"actor_name": names.get(r.actor_user_id)})
-        for r in rows
-    ]
+    items = [AuditLogOut.model_validate(r).model_copy(update={"actor_name": names.get(r.actor_user_id)}) for r in rows]
     return Page(items=items, total=total, page=params.page, page_size=params.page_size)
 
 
