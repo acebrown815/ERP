@@ -2261,6 +2261,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/reports/project-effectiveness": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Project Effectiveness
+         * @description Per project: time from weekly reports against income, in the range (weeks starting in it; default: the last
+         *     six months).
+         */
+        get: operations["project_effectiveness_api_v1_reports_project_effectiveness_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/reports/watchlist": {
         parameters: {
             query?: never;
@@ -4823,6 +4844,35 @@ export interface components {
             /** Is Author */
             is_author: boolean;
         };
+        /** EffectivenessOut */
+        EffectivenessOut: {
+            /** Base Currency */
+            base_currency: string;
+            /**
+             * Date From
+             * Format: date
+             */
+            date_from: string;
+            /**
+             * Date To
+             * Format: date
+             */
+            date_to: string;
+            /** Hours Per Week */
+            hours_per_week: number;
+            /** Person Weeks */
+            person_weeks: string;
+            /** Income */
+            income: string;
+            /** Income Per Week */
+            income_per_week: string | null;
+            /** Median Per Week */
+            median_per_week: string | null;
+            /** Reports */
+            reports: number;
+            /** Rows */
+            rows: components["schemas"]["ProjectRow"][];
+        };
         /** EmployeeAnalysisOut */
         EmployeeAnalysisOut: {
             /**
@@ -5682,7 +5732,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "employee" | "customer" | "project" | "incident";
+            kind: "employee" | "customer" | "project" | "incident" | "income";
             /**
              * Severity
              * @enum {string}
@@ -5704,6 +5754,11 @@ export interface components {
             now?: string | null;
             /** Href */
             href: string;
+            /**
+             * Evidence
+             * @default []
+             */
+            evidence: string[];
             /** Finding Id */
             finding_id?: string | null;
             /**
@@ -6664,6 +6719,18 @@ export interface components {
             /** Status */
             status?: ("planned" | "in_progress" | "done" | "cancelled") | null;
         };
+        /** MonthPoint */
+        MonthPoint: {
+            /**
+             * Month
+             * Format: date
+             */
+            month: string;
+            /** Person Weeks */
+            person_weeks: string;
+            /** Income */
+            income: string;
+        };
         /** MonthRow */
         MonthRow: {
             /** Period Id */
@@ -7567,6 +7634,18 @@ export interface components {
             /** Scopes */
             scopes: string[];
         };
+        /** PersonTime */
+        PersonTime: {
+            /**
+             * Employee Id
+             * Format: uuid
+             */
+            employee_id: string;
+            /** Name */
+            name: string;
+            /** Person Weeks */
+            person_weeks: string;
+        };
         /** PlanLineIn */
         PlanLineIn: {
             /** Id */
@@ -8156,6 +8235,47 @@ export interface components {
             revenue: string;
             /** Payments */
             payments: number;
+        };
+        /** ProjectRow */
+        ProjectRow: {
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
+            /** Number */
+            number: string;
+            /** Name */
+            name: string;
+            /** Customer Name */
+            customer_name: string | null;
+            /** Status */
+            status: string;
+            /** Person Weeks */
+            person_weeks: string;
+            /** Hours Estimate */
+            hours_estimate: string;
+            /** Logged Hours */
+            logged_hours: string;
+            /** Reports */
+            reports: number;
+            /** Income */
+            income: string;
+            /** Income Per Week */
+            income_per_week: string | null;
+            /** Time Pct */
+            time_pct: string;
+            /** Income Pct */
+            income_pct: string;
+            /**
+             * Verdict
+             * @enum {string}
+             */
+            verdict: "strong" | "fair" | "weak" | "no_income" | "internal" | "too_little" | "untracked";
+            /** People */
+            people: components["schemas"]["PersonTime"][];
+            /** Months */
+            months: components["schemas"]["MonthPoint"][];
         };
         /** ProjectTrendOut */
         ProjectTrendOut: {
@@ -15017,6 +15137,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProjectTrendOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    project_effectiveness_api_v1_reports_project_effectiveness_get: {
+        parameters: {
+            query?: {
+                from?: string | null;
+                to?: string | null;
+                format?: "json" | "csv" | "xlsx" | "pdf";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EffectivenessOut"];
                 };
             };
             /** @description Validation Error */

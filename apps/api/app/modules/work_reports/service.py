@@ -736,3 +736,49 @@ async def watch_signals(session: AsyncSession, today: date) -> list[Signal]:
                 )
             )
     return out
+
+
+# ---- time per project, company-wide (Reports → Project Effectiveness) -------------------------------
+
+
+@dataclass
+class ProjectTime:
+    """Part of one person's week spent on one project, from their submitted weekly report (1 = the whole week)."""
+
+    employee_id: uuid.UUID
+    project_id: uuid.UUID
+    week_start: date
+    weeks: Decimal
+
+
+def split_week(shares: list[int | None]) -> list[Decimal]:
+    """Each project's part of the week from the shares given in one report (percent). Projects without a share split
+    what the others leave, evenly (the whole week when none has one); shares adding up to over 100 are scaled down."""
+    given = sum(s for s in shares if s is not None)
+    blanks = sum(1 for s in shares if s is None)
+    rest = max(Decimal(100) - given, Decimal(0)) / blanks if blanks else Decimal(0)
+    parts = [Decimal(s) if s is not None else rest for s in shares]
+    total = sum(parts, Decimal(0))
+    scale = Decimal(100) / total if total > 100 else Decimal(1)
+    return [(p * scale / 100).quantize(Decimal("0.0001")) for p in parts]
+
+
+async def time_by_project(session: AsyncSession, date_from: date, date_to: date) -> list[ProjectTime]:
+    """Every submitted report's projects, for weeks starting in the range, with each one's part of the week."""
+    reports = list(
+        (
+            await session.execute(
+                select(WorkReport).where(
+                    WorkReport.status == "submitted", WorkReport.week_start.between(date_from, date_to)
+                )
+            )
+        ).scalars()
+    )
+    lines = await projects_of(session, [r.id for r in reports])
+    out = []
+    for r in reports:
+        rows = lines.get(r.id, [])
+        for row, part in zip(rows, split_week([x.share for x in rows]), strict=True):
+            if part > 0:
+                out.append(ProjectTime(r.employee_id, row.project_id, r.week_start, part))
+    return out

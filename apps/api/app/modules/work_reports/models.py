@@ -102,6 +102,21 @@ class DailyNote(UUIDPk, Timestamps, Base):
     text: Mapped[str] = mapped_column(String(1000))
 
 
+class WorkReportMention(Base):
+    """Who a submitted report says the work was for (mentions.py): the customers and projects its text names, read by
+    AI, and clients it names that aren't in the app. For the Watchlist's "possible unrecorded income" checks. Read
+    again only when the report's text changes (input_hash)."""
+
+    __tablename__ = "work_report_mentions"
+
+    report_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("work_reports.id", ondelete="CASCADE"), primary_key=True)
+    input_hash: Mapped[str] = mapped_column(String(64))
+    # {"mentions": [{"kind": "customer" | "project" | "unknown", "id": str | None, "name": str, "quote": str}]}
+    content: Mapped[dict[str, Any]]
+    model: Mapped[str] = mapped_column(String(100))
+    read_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+
 class WorkReportInsight(UUIDPk, Base):
     """An AI summary of one person's recent weekly reports (insights.py): what's still open, what to focus on, how they
     prioritise, risks. Kept until their reports change (input_hash), so viewing it again costs nothing."""

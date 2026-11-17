@@ -134,6 +134,20 @@ async def hours_by_employee(session: AsyncSession, *, date_from: date, date_to: 
     return dict(rows.all())
 
 
+async def hours_by_employee_project(
+    session: AsyncSession, *, date_from: date, date_to: date
+) -> list[tuple[uuid.UUID, uuid.UUID, date, Decimal]]:
+    """(employee, project, Monday of the week, hours) for time logged on work dates in the range."""
+    week = func.date_trunc("week", TimeEntry.work_date).label("week")
+    rows = await session.execute(
+        select(TimeEntry.employee_id, Task.project_id, week, func.sum(TimeEntry.hours))
+        .join(Task, Task.id == TimeEntry.task_id)
+        .where(TimeEntry.work_date.between(date_from, date_to))
+        .group_by(TimeEntry.employee_id, Task.project_id, week)
+    )
+    return [(e, p, w.date() if hasattr(w, "date") else w, h) for e, p, w, h in rows.all()]
+
+
 async def subtask_counts(session: AsyncSession, task_ids: list[uuid.UUID]) -> dict[uuid.UUID, tuple[int, int]]:
     """(subtasks, done subtasks) per parent."""
     if not task_ids:

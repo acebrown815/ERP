@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Briefcase, Building2, Siren, UserRound } from "lucide-react";
+import { Briefcase, Building2, HandCoins, Siren, UserRound } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -32,6 +32,8 @@ const KINDS: { key: Kind; label: string; icon: typeof UserRound }[] = [
   { key: "customer", label: "Customers", icon: Building2 },
   { key: "project", label: "Projects", icon: Briefcase },
   { key: "incident", label: "Incidents", icon: Siren },
+  // Work with no money coming in for it (reporting/income.py): weekly reports, time logged and won bids.
+  { key: "income", label: "Possible unrecorded income", icon: HandCoins },
 ];
 
 const SEVERITY = {
@@ -81,7 +83,9 @@ function CompanyWatchlist() {
         description={
           <>
             Employees, customers and projects that left their usual pattern or perform poorly, and sudden incidents. Each is compared with its own usual
-            level, so small customers and new people aren&apos;t flagged for being small.
+            level, so small customers and new people aren&apos;t flagged for being small. <strong>Possible unrecorded income</strong>: work for a
+            customer week after week (in weekly reports or time logged) with no money in from them, clients named in reports who aren&apos;t customers
+            here, and won bids that never brought income. Most have an innocent reason; mark them explained with what you found.
             {w && (
               <span className="mt-1 block text-xs">
                 Up to today: now = the last {w.window_days} days ({formatDate(w.now_from)} – {formatDate(w.now_to)}); usual = the average {w.window_days} days
@@ -121,7 +125,7 @@ function CompanyWatchlist() {
           )}
           {tab === "findings" && (
           <>
-          <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <div className="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
             {KINDS.map((k) => (
               <button
                 key={k.key}
@@ -181,6 +185,11 @@ function CompanyWatchlist() {
                             <Badge variant={s.variant}>{s.label}</Badge>
                           </div>
                           <p className="mt-1 text-sm text-muted-foreground">{f.detail}</p>
+                          {(f.evidence ?? []).length > 0 && (
+                            <ul className="mt-1.5 flex flex-col gap-0.5 border-l-2 pl-3 text-sm" aria-label="From their weekly reports">
+                              {f.evidence!.map((e) => <li key={e}>{e}</li>)}
+                            </ul>
+                          )}
                           <p className="mt-1 text-xs text-muted-foreground">
                             {f.first_seen && <>Flagged since {formatDate(f.first_seen)}</>}
                             {f.earlier > 0 && <> · also flagged {f.earlier === 1 ? "once" : `${f.earlier} times`} before</>}
@@ -188,7 +197,7 @@ function CompanyWatchlist() {
                               <>
                                 {" · "}
                                 <span className="font-medium text-foreground">
-                                  {f.state === "snoozed" && f.snoozed_until ? `Snoozed until ${formatDate(f.snoozed_until)}` : "Seen"}
+                                  {f.state === "snoozed" && f.snoozed_until ? `Snoozed until ${formatDate(f.snoozed_until)}` : f.kind === "income" ? "Explained" : "Seen"}
                                 </span>
                                 {f.acted_by && <> by {f.acted_by}</>}
                               </>
@@ -199,7 +208,7 @@ function CompanyWatchlist() {
                             <div className="mt-2 flex flex-wrap gap-2">
                               {f.state === "open" ? (
                                 <>
-                                  <Button size="sm" variant="outline" onClick={() => setActing({ flag: f, action: "seen" })}>Mark seen</Button>
+                                  <Button size="sm" variant="outline" onClick={() => setActing({ flag: f, action: "seen" })}>{f.kind === "income" ? "Explained" : "Mark seen"}</Button>
                                   <Button size="sm" variant="ghost" onClick={() => setActing({ flag: f, action: "snooze" })}>Snooze</Button>
                                 </>
                               ) : (
@@ -239,11 +248,12 @@ function ActDialog({ flag, action, onClose }: { flag: WatchFlag; action: "seen" 
   const qc = useQueryClient();
   const [note, setNote] = useState(flag.note ?? "");
   const [days, setDays] = useState(30);
+  const seenLabel = flag.kind === "income" ? "Explained" : "Mark seen";
   const save = useMutation({
     mutationFn: () => api.post(`/reports/watchlist/findings/${flag.finding_id}`, { action, note, days: action === "snooze" ? days : undefined }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["report-watchlist"] });
-      toast.success(action === "snooze" ? `Snoozed for ${days} days` : "Marked as seen");
+      toast.success(action === "snooze" ? `Snoozed for ${days} days` : flag.kind === "income" ? "Marked as explained" : "Marked as seen");
       onClose();
     },
     onError: (err) => toast.error(err instanceof ApiError ? err.message : "Could not save"),
@@ -252,7 +262,7 @@ function ActDialog({ flag, action, onClose }: { flag: WatchFlag; action: "seen" 
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>{action === "snooze" ? "Snooze" : "Mark as seen"}: {flag.subject}</DialogTitle>
+          <DialogTitle>{action === "snooze" ? "Snooze" : seenLabel}: {flag.subject}</DialogTitle>
           <DialogDescription>
             {flag.title}. {action === "snooze" ? "It leaves the list until then, and comes back sooner if it gets worse." : "It leaves the list of things needing attention, and comes back if it gets worse."}
           </DialogDescription>
@@ -266,12 +276,13 @@ function ActDialog({ flag, action, onClose }: { flag: WatchFlag; action: "seen" 
             </FormField>
           )}
           <FormField id="finding_note" label="Note" hint="What you found out; shown with the finding and in its history.">
-            <Textarea id="finding_note" value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Customer confirmed they now pay weekly" />
+            <Textarea id="finding_note" value={note} onChange={(e) => setNote(e.target.value)}
+              placeholder={flag.kind === "income" ? "e.g. Customer pays at the end of the project; invoice sent Nov 3" : "e.g. Customer confirmed they now pay weekly"} />
           </FormField>
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>Cancel</Button>
-          <Button loading={save.isPending} onClick={() => save.mutate()}>{action === "snooze" ? "Snooze" : "Mark seen"}</Button>
+          <Button loading={save.isPending} onClick={() => save.mutate()}>{action === "snooze" ? "Snooze" : seenLabel}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

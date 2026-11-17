@@ -80,6 +80,7 @@ export type WorkloadRow = S["WorkloadRow"];
 export type Notifications = S["NotificationsOut"];
 export type CompanyDashboard = S["DashboardOut"];
 export type Watchlist = S["WatchlistOut"];
+export type Effectiveness = S["EffectivenessOut"];
 export type WatchFlag = S["Flag"];
 export type WatchHistory = S["HistoryOut"];
 export type EmployeeAnalysis = S["EmployeeAnalysisOut"];

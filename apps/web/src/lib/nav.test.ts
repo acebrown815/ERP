@@ -97,6 +97,19 @@ describe("an employee's reports", () => {
     expect(hrefs(false)).not.toContain("/reports/cash-flow"); // company-only reports stay closed
   });
 
+  it("leave out Employee Performance when they see only their own salary; My Performance covers it", () => {
+    const own = { ...employee, "salary.read": "own" };
+    expect(NAV.flatMap((s) => s.items).filter((i) => canSee(i, own, false)).map((i) => i.href)).not.toContain("/reports/employee-performance");
+    const everyone = { "salary.read": "all" };
+    expect(NAV.flatMap((s) => s.items).filter((i) => canSee(i, everyone, false)).map((i) => i.href)).toContain("/reports/employee-performance");
+  });
+
+  it("leave out Project Effectiveness, which is company-wide figures", () => {
+    const hrefs = (permissions: Record<string, string>) => NAV.flatMap((s) => s.items).filter((i) => canSee(i, permissions, false)).map((i) => i.href);
+    expect(hrefs({ "projects.read_financials": "project" })).not.toContain("/reports/project-effectiveness");
+    expect(hrefs({ "projects.read_financials": "all" })).toContain("/reports/project-effectiveness");
+  });
+
   it("not for hired managers", () => {
     expect(hrefs(true)).not.toContain("/reports/parties");
     expect(hrefs(true)).not.toContain("/reports/trends");

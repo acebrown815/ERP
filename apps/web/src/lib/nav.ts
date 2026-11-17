@@ -42,6 +42,7 @@ import {
   Sparkles,
   Tags,
   Target,
+  Timer,
   TrendingUp,
   Truck,
   Upload,
@@ -185,7 +186,11 @@ export const NAV: NavSection[] = [
       // Finance: the whole company. Employees (reports.my_performance): their own share.
       { label: "Customer & Supplier Analysis", href: "/reports/parties", icon: Handshake, anyOf: ["reports.financial", "reports.my_performance"], hideForHire: true },
       { label: "Income & Expenses", href: "/reports/trends", icon: LineChart, anyOf: ["reports.financial", "reports.my_performance"], hideForHire: true },
-      { label: "Employee Performance", href: "/reports/employee-performance", icon: Gauge, anyOf: ["salary.read"] },
+      // Everyone's figures side by side. Someone who sees only their own salary would see one row, which My
+      // Performance shows better, so it isn't in their menu.
+      { label: "Employee Performance", href: "/reports/employee-performance", icon: Gauge, anyOf: ["salary.read:all"] },
+      // Time from weekly reports against each project's income (reporting/effectiveness.py).
+      { label: "Project Effectiveness", href: "/reports/project-effectiveness", icon: Timer, anyOf: ["projects.read_financials:all"] },
       { label: "Financial Statements", href: "/accounting/statements", icon: Scale, anyOf: ["reports.financial"] },
     ],
   },

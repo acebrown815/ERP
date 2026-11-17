@@ -3,7 +3,7 @@ from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, Query
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -16,7 +16,7 @@ from app.modules.auth.api import CurrentUser, current_user
 from app.modules.employees import api as employees
 from app.modules.projects import api as projects
 from app.modules.settings import api as settings
-from app.modules.work_reports import insights, service
+from app.modules.work_reports import insights, mentions, service
 from app.modules.work_reports.models import WorkReport
 
 router = APIRouter(tags=["work-reports"])
@@ -337,6 +337,7 @@ async def my_week(
 async def save_my_report(
     week_start: date,
     body: ReportIn,
+    background: BackgroundTasks,
     user: CurrentUser = Depends(current_user),
     session: AsyncSession = Depends(get_session),
 ) -> ReportOut:
@@ -364,6 +365,9 @@ async def save_my_report(
         allowed_projects=allowed,
     )
     await session.commit()
+    if report.status == "submitted":
+        # Who the work was for, for the Watchlist (mentions.py): read now, after the response, not at night.
+        background.add_task(mentions.read_report, report.id)
     return await _report_out(session, report)
 
 

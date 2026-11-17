@@ -760,3 +760,34 @@ async def stats(
         if b.bid_date is not None:
             fig.weeks[b.bid_date - timedelta(days=b.bid_date.weekday())].add_untracked()
     return fig
+
+
+@dataclass
+class HiredBid:
+    id: uuid.UUID
+    employee_id: uuid.UUID
+    platform: str
+    title: str
+    client: str | None
+    project_id: uuid.UUID | None
+    bid_date: date
+    hired_on: date
+
+
+async def hired_between(session: AsyncSession, date_from: date, date_to: date) -> list[HiredBid]:
+    """Bids that are Hired now and were marked so between the two dates: work that should bring income."""
+    rows = await session.execute(
+        select(PlatformBid, BidPlatform.name)
+        .join(BidPlatform, BidPlatform.id == PlatformBid.platform_id)
+        .where(PlatformBid.status == "hired")
+    )
+    out = []
+    for bid, platform in rows.all():
+        hired_on = bid.status_at.date()
+        if date_from <= hired_on <= date_to:
+            out.append(
+                HiredBid(
+                    bid.id, bid.employee_id, platform, bid.title, bid.client, bid.project_id, bid.bid_date, hired_on
+                )
+            )
+    return out

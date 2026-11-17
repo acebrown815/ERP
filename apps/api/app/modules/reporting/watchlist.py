@@ -33,6 +33,7 @@ from app.modules.employees import api as employees
 from app.modules.payments import api as payments
 from app.modules.projects import api as projects
 from app.modules.reporting import findings
+from app.modules.reporting import income as income_checks
 from app.modules.reporting.periods import ZERO, PeriodCol, recent_periods
 from app.modules.salary import api as salary
 from app.modules.settings import api as settings
@@ -57,7 +58,7 @@ SPIKE_FACTOR = 3  # a payment over three times the party's usual one
 COST_JUMP_FACTOR = 2  # a cost category at twice its usual level
 
 Severity = Literal["high", "medium", "low"]
-Kind = Literal["employee", "customer", "project", "incident"]
+Kind = Literal["employee", "customer", "project", "incident", "income"]
 SEVERITY_ORDER = {"high": 0, "medium": 1, "low": 2}
 
 
@@ -72,6 +73,7 @@ class Flag(BaseModel):
     usual: Decimal | None = None
     now: Decimal | None = None
     href: str
+    evidence: list[str] = []  # what it rests on, e.g. lines of weekly reports (income.py)
     # Remembered (reporting/findings.py): what someone did about it, and since when.
     finding_id: uuid.UUID | None = None
     state: str = "open"  # open, seen, snoozed
@@ -518,6 +520,7 @@ async def compute(session: AsyncSession) -> WatchlistOut:
         *customer_flags,
         *project_flags,
         *await _incidents(session, ctx),
+        *await _income(session, ctx),
     ]
     flags.sort(key=lambda f: (SEVERITY_ORDER[f.severity], f.kind, f.subject))
     return WatchlistOut(
@@ -838,6 +841,24 @@ async def _projects(session: AsyncSession, ctx: Ctx) -> tuple[list[Flag], list[P
     return flags, patterns
 
 
+async def _income(session: AsyncSession, ctx: Ctx) -> list[Flag]:
+    """Possible unrecorded income: work with no money coming in for it (income.py)."""
+    return [
+        Flag(
+            kind="income",
+            severity=f.severity,  # type: ignore[arg-type]
+            code=f.code,
+            subject_id=f.subject_id,
+            subject=f.subject,
+            title=f.title,
+            detail=f.detail,
+            href=f.href,
+            evidence=f.evidence,
+        )
+        for f in await income_checks.find(session, ctx.today)
+    ]
+
+
 async def _incidents(session: AsyncSession, ctx: Ctx) -> list[Flag]:
     out: list[Flag] = []
     since = ctx.now.start
@@ -913,6 +934,8 @@ async def nightly_watchlist(session: AsyncSession) -> int:
     from app.modules.calendar import api as calendar
     from app.modules.rbac import api as rbac
 
+    # Weekly reports AI hasn't read yet (submitted while it was down, or before it was set up): who the work was for.
+    await work_reports.read_pending(session, income_checks.since(await settings.today(session)))
     out = await refresh(session)
     fresh = await findings.to_notify(session)
     if not fresh:
