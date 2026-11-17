@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core import checks
 from app.core.db import get_session
 from app.modules.auth.api import CurrentUser, require
+from app.modules.rbac.api import Scope
 
 router = APIRouter(tags=["system"])
 
@@ -28,7 +29,7 @@ class ChecksOut(BaseModel):
 
 @router.get("/system/checks", response_model=ChecksOut)
 async def run_checks(
-    _: CurrentUser = Depends(require("audit.read")), session: AsyncSession = Depends(get_session)
+    _: CurrentUser = Depends(require("audit.read", Scope.ALL)), session: AsyncSession = Depends(get_session)
 ) -> ChecksOut:
     """Ledger ties, balance sheet balances, splits and salary records match payments, audit chain intact,
     worker keeping up. Also run nightly by the worker, which notifies administrators of failures."""

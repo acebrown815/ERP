@@ -49,7 +49,8 @@ async def test_time_against_income_per_project(client_as: ClientFactory) -> None
     """Over four weeks Ana splits her time between Alpha and Beta; Ben gives Gamma what's left after 20% on Internal.
     Alpha brought in 8,000, Beta 1,000, Gamma nothing; Delta 500 with nobody reporting time on it."""
     finance = await client_as("finance_manager")
-    ana, ben = await employee("Ana"), await employee("Ben")
+    ana_user = await client_as("employee")
+    ana, ben = await employee("Ana", user_id=ana_user.user_id), await employee("Ben")  # type: ignore[attr-defined]
     acme, bolt = await customer("Acme"), await customer("Bolt")
     alpha, beta = await project("Alpha", acme, [(ana, D(100))]), await project("Beta", bolt, [(ana, D(100))])
     gamma, delta = await project("Gamma", acme, [(ben, D(100))]), await project("Delta", bolt, [(ben, D(100))])
@@ -83,4 +84,14 @@ async def test_time_against_income_per_project(client_as: ClientFactory) -> None
 
     export = await finance.get(f"{API}/reports/project-effectiveness", params={"format": "csv"})
     assert export.status_code == 200 and "verdict" in export.text.splitlines()[0]
+    assert r["scope"] == "company"
+
+    # An employee sees their own projects: their own time, and the revenue credited to them (all of Alpha's and
+    # Beta's here: Ana is their only member). Not Gamma, Delta or Internal, nor anyone else's time.
+    own = (await ana_user.get(f"{API}/reports/project-effectiveness", params={"from": "2026-10-01"})).json()
+    assert own["scope"] == "own" and (D(own["person_weeks"]), D(own["income"])) == (D(4), D(9000))
+    assert {x["name"]: x["verdict"] for x in own["rows"]} == {"Alpha": "strong", "Beta": "weak"}
+    assert {p["name"] for x in own["rows"] for p in x["people"]} == {"Ana"}
+
+    # Without an employee record (or either permission), nothing.
     assert (await (await client_as("employee")).get(f"{API}/reports/project-effectiveness")).status_code == 403

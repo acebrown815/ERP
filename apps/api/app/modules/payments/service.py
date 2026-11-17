@@ -845,6 +845,14 @@ async def totals(
     return out
 
 
+async def ids_in_projects(session: AsyncSession, project_ids: set[uuid.UUID]) -> list[uuid.UUID]:
+    """Every payment entry tagged with one of these projects."""
+    if not project_ids:
+        return []
+    rows = await session.execute(select(PaymentEntry.id).where(PaymentEntry.project_id.in_(project_ids)))
+    return list(rows.scalars())
+
+
 async def parties_of(session: AsyncSession, payment_ids: list[uuid.UUID]) -> dict[uuid.UUID, uuid.UUID | None]:
     """The party (customer, supplier, payee) of each payment; None for payments without one."""
     if not payment_ids:

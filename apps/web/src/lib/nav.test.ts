@@ -68,6 +68,16 @@ describe("payment permissions for own records", () => {
   });
 });
 
+describe("the audit log", () => {
+  const hrefs = (permissions: Record<string, string>) => NAV.flatMap((s) => s.items).filter((i) => canSee(i, permissions, false)).map((i) => i.href);
+
+  it("is in an employee's menu (their own entries); System Checks stays with full access", () => {
+    expect(hrefs({ "audit.read": "own" })).toContain("/settings/audit-logs");
+    expect(hrefs({ "audit.read": "own" })).not.toContain("/settings/system");
+    expect(hrefs({ "audit.read": "all" })).toContain("/settings/system");
+  });
+});
+
 describe("an administrator's menu", () => {
   const all = { "salary.read": "all", "bidding.read": "all", "reports.my_performance": "all", "reports.financial": "all" };
   const shown = (isAdmin: boolean) =>
@@ -104,10 +114,13 @@ describe("an employee's reports", () => {
     expect(NAV.flatMap((s) => s.items).filter((i) => canSee(i, everyone, false)).map((i) => i.href)).toContain("/reports/employee-performance");
   });
 
-  it("leave out Project Effectiveness, which is company-wide figures", () => {
-    const hrefs = (permissions: Record<string, string>) => NAV.flatMap((s) => s.items).filter((i) => canSee(i, permissions, false)).map((i) => i.href);
-    expect(hrefs({ "projects.read_financials": "project" })).not.toContain("/reports/project-effectiveness");
+  it("include Project Effectiveness for their own projects; finance sees every project", () => {
+    const hrefs = (permissions: Record<string, string>, isHire = false) =>
+      NAV.flatMap((s) => s.items).filter((i) => canSee(i, permissions, isHire)).map((i) => i.href);
+    expect(hrefs(employee)).toContain("/reports/project-effectiveness");
     expect(hrefs({ "projects.read_financials": "all" })).toContain("/reports/project-effectiveness");
+    expect(hrefs({ "projects.read": "project" })).not.toContain("/reports/project-effectiveness");
+    expect(hrefs(employee, true)).not.toContain("/reports/project-effectiveness");
   });
 
   it("not for hired managers", () => {

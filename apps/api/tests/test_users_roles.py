@@ -79,13 +79,13 @@ async def test_deactivating_user_ends_their_sessions(admin, client_as: ClientFac
 
 async def test_role_changes_take_effect_immediately(admin, client_as: ClientFactory) -> None:  # type: ignore[no-untyped-def]
     other = await client_as("employee")
-    assert (await other.get("/api/v1/audit-logs")).status_code == 403
+    assert (await other.get("/api/v1/audit-logs/verify")).status_code == 403
     user = (await admin.get(f"/api/v1/users/{other.user_id}")).json()
     await admin.patch(
         f"/api/v1/users/{other.user_id}",
         json={"version": user["version"], "role_ids": [await _role_id(admin, "finance_manager")]},
     )
-    assert (await other.get("/api/v1/audit-logs")).status_code == 200
+    assert (await other.get("/api/v1/audit-logs/verify")).status_code == 200
 
 
 async def test_custom_role_lifecycle(admin) -> None:  # type: ignore[no-untyped-def]

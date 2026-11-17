@@ -39,7 +39,8 @@ _DEFINITIONS: list[Permission] = [
     Permission("users.manage", "Manage users", "Administration"),
     Permission("roles.manage", "Manage roles and permissions", "Administration"),
     Permission("imports.manage", "Run data imports", "Administration"),
-    Permission("audit.read", "Read audit log", "Administration"),
+    # Own: what they did, changes to their own records, and their hired managers' work on their projects.
+    Permission("audit.read", "Read audit log", "Administration", OWN_OR_ALL),
     Permission("backups.manage", "Create, download and restore backups", "Administration"),
     Permission("currencies.manage", "Manage currencies and exchange rates", "Administration"),
     # Categories

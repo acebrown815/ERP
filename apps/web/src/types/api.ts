@@ -202,7 +202,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List Audit Logs */
+        /**
+         * List Audit Logs
+         * @description Everything, with audit.read for all. With "own": what they did, changes to their own records, and what their
+         *     hired managers did on their projects (and their hired managers' sign-ins).
+         */
         get: operations["list_audit_logs_api_v1_audit_logs_get"];
         put?: never;
         post?: never;
@@ -2271,7 +2275,9 @@ export interface paths {
         /**
          * Project Effectiveness
          * @description Per project: time from weekly reports against income, in the range (weeks starting in it; default: the last
-         *     six months).
+         *     six months). With project financials (finance): every project, everyone's time, all its income. Otherwise
+         *     (reports.my_performance, an employee): the projects they worked on or earned from, their own time, and the
+         *     revenue credited to them, as in their other reports; the verdicts compare their own projects.
          */
         get: operations["project_effectiveness_api_v1_reports_project_effectiveness_get"];
         put?: never;
@@ -3684,6 +3690,8 @@ export interface components {
             at: string;
             /** Actor User Id */
             actor_user_id: string | null;
+            /** Actor Name */
+            actor_name?: string | null;
             /** Action */
             action: string;
             /** Entity Type */
@@ -4846,6 +4854,11 @@ export interface components {
         };
         /** EffectivenessOut */
         EffectivenessOut: {
+            /**
+             * Scope
+             * @enum {string}
+             */
+            scope: "company" | "own";
             /** Base Currency */
             base_currency: string;
             /**

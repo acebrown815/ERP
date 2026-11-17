@@ -189,8 +189,9 @@ export const NAV: NavSection[] = [
       // Everyone's figures side by side. Someone who sees only their own salary would see one row, which My
       // Performance shows better, so it isn't in their menu.
       { label: "Employee Performance", href: "/reports/employee-performance", icon: Gauge, anyOf: ["salary.read:all"] },
-      // Time from weekly reports against each project's income (reporting/effectiveness.py).
-      { label: "Project Effectiveness", href: "/reports/project-effectiveness", icon: Timer, anyOf: ["projects.read_financials:all"] },
+      // Time from weekly reports against each project's income (reporting/effectiveness.py). Finance: every project.
+      // Employees (reports.my_performance): their own projects, their own time and the revenue credited to them.
+      { label: "Project Effectiveness", href: "/reports/project-effectiveness", icon: Timer, anyOf: ["projects.read_financials:all", "reports.my_performance"], hideForHire: true },
       { label: "Financial Statements", href: "/accounting/statements", icon: Scale, anyOf: ["reports.financial"] },
     ],
   },
@@ -210,7 +211,7 @@ export const NAV: NavSection[] = [
       { label: "Bids", href: "/settings/bidding", icon: Sheet, anyOf: ["bidding.manage", "platform_bids.manage"], tabs: BID_TABS },
       { label: "Backups", href: "/settings/backups", icon: DatabaseBackup, anyOf: ["backups.manage"] },
       { label: "Audit Log", href: "/settings/audit-logs", icon: History, anyOf: ["audit.read"] },
-      { label: "System Checks", href: "/settings/system", icon: HeartPulse, anyOf: ["audit.read"] },
+      { label: "System Checks", href: "/settings/system", icon: HeartPulse, anyOf: ["audit.read:all"] },
     ],
   },
 ];

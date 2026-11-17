@@ -134,6 +134,13 @@ async def hours_by_employee(session: AsyncSession, *, date_from: date, date_to: 
     return dict(rows.all())
 
 
+async def ids_in_projects(session: AsyncSession, project_ids: set[uuid.UUID]) -> list[uuid.UUID]:
+    """Every task (and subtask) of these projects."""
+    if not project_ids:
+        return []
+    return list((await session.execute(select(Task.id).where(Task.project_id.in_(project_ids)))).scalars())
+
+
 async def hours_by_employee_project(
     session: AsyncSession, *, date_from: date, date_to: date
 ) -> list[tuple[uuid.UUID, uuid.UUID, date, Decimal]]:

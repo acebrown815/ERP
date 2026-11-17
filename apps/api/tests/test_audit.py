@@ -41,6 +41,39 @@ async def test_tampering_is_detected(admin) -> None:  # type: ignore[no-untyped-
     assert status["ok"] is False and status["first_broken_id"] is not None
 
 
-async def test_employees_cannot_read_audit_log(client_as: ClientFactory) -> None:
-    c = await client_as("employee")
-    assert (await c.get("/api/v1/audit-logs")).status_code == 403
+async def test_an_employee_reads_their_own_log_and_their_hired_managers(client_as: ClientFactory, admin) -> None:  # type: ignore[no-untyped-def]
+    """Avery and Blake share a hired manager, who adds a task to each one's project. Avery sees what they did,
+    and what the hire did on Avery's project (and the hire's sign-ins), but not Blake's project or anything else."""
+    from tests.test_hired_managers_flow import _hire, _manager, _own_project
+
+    avery, blake = await _manager(client_as, "Avery"), await _manager(client_as, "Blake")
+    hire = await _hire(admin, client_as)
+    website = await _own_project(avery, "Website", hire=hire)
+    shop = await _own_project(blake, "Shop", hire=hire)
+    for project, title in ((website, "Website task"), (shop, "Shop task")):
+        res = await hire.client.post("/api/v1/tasks", json={"project_id": project["id"], "title": title})
+        assert res.status_code == 201, res.text
+    await admin.post("/api/v1/categories", json={"group": "expense_category", "name": "Travel"})
+
+    res = await avery.client.get("/api/v1/audit-logs", params={"page_size": 100})
+    assert res.status_code == 200, res.text
+    rows = res.json()["items"]
+    seen = {(r["action"], (r["after"] or {}).get("title") or (r["after"] or {}).get("name")) for r in rows}
+    assert ("project.created", "Website") in seen
+    assert ("task.created", "Website task") in seen
+    assert ("task.created", "Shop task") not in seen  # the hire's work for Blake
+    assert ("project.created", "Shop") not in seen
+    assert not any(r["action"].startswith("category.") for r in rows)
+    hire_user = hire.client.user_id  # type: ignore[attr-defined]
+    assert any(r["action"] == "auth.login" and r["actor_user_id"] == hire_user for r in rows)
+    mine = {("user", avery.client.user_id), ("employee", avery.id)}  # type: ignore[attr-defined]
+    for r in rows:  # their own actions, changes to their own records, or their hire's
+        assert r["actor_user_id"] in (avery.client.user_id, hire_user) or (r["entity_type"], r["entity_id"]) in mine, r  # type: ignore[attr-defined]
+    # The chain check is for administrators.
+    assert (await avery.client.get("/api/v1/audit-logs/verify")).status_code == 403
+
+    # Without an employee record: what they did, and changes to their own sign-in.
+    loner = await client_as("employee")
+    me = loner.user_id  # type: ignore[attr-defined]
+    rows = (await loner.get("/api/v1/audit-logs")).json()["items"]
+    assert rows and all(r["actor_user_id"] == me or (r["entity_type"], r["entity_id"]) == ("user", me) for r in rows)

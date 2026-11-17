@@ -9,6 +9,7 @@ from app.modules.tasks.service import (
     hours_by_employee,
     hours_by_employee_project,
     hours_logged,
+    ids_in_projects,
     progress,
     scheduled,
 )
@@ -22,6 +23,7 @@ __all__ = [
     "hours_by_employee",
     "hours_by_employee_project",
     "hours_logged",
+    "ids_in_projects",
     "progress",
     "scheduled",
 ]

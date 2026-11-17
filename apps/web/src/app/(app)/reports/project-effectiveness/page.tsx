@@ -9,7 +9,9 @@ import { num, SERIES, Sparkline, StatTile } from "@/components/charts/charts";
 import { ExportMenu } from "@/components/erp/export-menu";
 import { PageHeader } from "@/components/erp/page-header";
 import { EmptyState, ErrorState, TableSkeleton } from "@/components/erp/states";
-import { Badge, Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/misc";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/input";
+import { Badge, Card, CardDescription, CardHeader, CardTitle, Label } from "@/components/ui/misc";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { api } from "@/lib/api";
 import { formatAmount } from "@/lib/money";
@@ -39,6 +41,8 @@ const weeks = (v: string | number) => {
 export default function ProjectEffectivenessPage() {
   const { range, setRange, ready } = useReportRange("last_6");
   const [only, setOnly] = useState<"all" | "attention">("all");
+  // Projects nobody reported time on can't be judged, so they're left out unless asked for.
+  const [showUntimed, setShowUntimed] = useState(false);
   const q = useQuery({
     queryKey: ["report-project-effectiveness", range],
     queryFn: () => api.get<Effectiveness>("/reports/project-effectiveness", range),
@@ -47,19 +51,33 @@ export default function ProjectEffectivenessPage() {
   });
   const r = q.data;
   const base = r?.base_currency ?? "";
-  const attention = (r?.rows ?? []).filter((x) => NEEDS_A_LOOK.includes(x.verdict));
-  const rows = only === "attention" ? attention : (r?.rows ?? []);
+  const all = r?.rows ?? [];
+  const untimed = all.filter((x) => num(x.person_weeks) === 0);
+  const timed = all.filter((x) => num(x.person_weeks) > 0);
+  const attention = timed.filter((x) => NEEDS_A_LOOK.includes(x.verdict));
+  const rows = only === "attention" ? attention : showUntimed ? all : timed;
+  // An employee sees their own projects: their own time, and the revenue credited to them (as in My Performance).
+  const own = r?.scope === "own";
+  const incomeLabel = own ? "Credited to you" : "Income";
 
   return (
     <>
       <PageHeader
         title="Project effectiveness"
         description={
-          <>
-            The time people spend on each project, from the share of the week they give it in their weekly reports, against the money it brings in. A
-            person&apos;s whole week is one person-week (about {r?.hours_per_week ?? 40} hours); projects without a share split what the others leave.
-            Each project is judged by its income per person-week against the middle project&apos;s.
-          </>
+          own ? (
+            <>
+              Your time on each of your projects, from the share of the week you give it in your weekly reports, against the revenue credited to you
+              from it. A whole week is one person-week (about {r?.hours_per_week ?? 40} hours); projects without a share split what the others leave.
+              Each project is compared with the middle one of your projects.
+            </>
+          ) : (
+            <>
+              The time people spend on each project, from the share of the week they give it in their weekly reports, against the money it brings in.
+              A person&apos;s whole week is one person-week (about {r?.hours_per_week ?? 40} hours); projects without a share split what the others
+              leave. Each project is judged by its income per person-week against the middle project&apos;s.
+            </>
+          )
         }
         actions={
           <>
@@ -68,15 +86,20 @@ export default function ProjectEffectivenessPage() {
           </>
         }
       />
-      {q.isError ? <ErrorState error={q.error} onRetry={() => q.refetch()} /> : !r ? <TableSkeleton /> : r.rows.length === 0 ? (
-        <EmptyState title="No time or income in this range" description="Time comes from the projects in submitted weekly reports, with their share of the week." />
+      {q.isError ? <ErrorState error={q.error} onRetry={() => q.refetch()} /> : !r ? <TableSkeleton /> : timed.length === 0 && !showUntimed ? (
+        <EmptyState
+          title="No time reported in this range"
+          description={`Time comes from the projects in submitted weekly reports, with their share of the week.${untimed.length ? ` ${untimed.length} project${untimed.length === 1 ? "" : "s"} brought ${own ? "you revenue" : "income in"} without any time reported.` : ""}`}
+          action={untimed.length ? <Button variant="outline" size="sm" onClick={() => setShowUntimed(true)}>Show them</Button> : undefined}
+        />
       ) : (
         <>
           <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
             <StatTile label="Time reported" value={weeks(r.person_weeks)} unit="person-weeks"
               hint={`About ${formatAmount(num(r.person_weeks) * r.hours_per_week, 0)} hours, from ${r.reports} weekly reports`} />
-            <StatTile label="Income" value={formatAmount(r.income)} unit={base} hint="Received for these projects in the range" />
-            <StatTile label="Income per person-week" value={r.income_per_week ? formatAmount(r.income_per_week) : "—"} unit={base}
+            <StatTile label={incomeLabel} value={formatAmount(r.income)} unit={base}
+              hint={own ? "Revenue credited to you from these projects in the range" : "Received for these projects in the range"} />
+            <StatTile label={`${incomeLabel} per person-week`} value={r.income_per_week ? formatAmount(r.income_per_week) : "—"} unit={base}
               hint={r.median_per_week ? `Middle project: ${formatAmount(r.median_per_week)} ${base}` : "No project to compare yet"} />
             <button type="button" aria-pressed={only === "attention"} onClick={() => setOnly(only === "attention" ? "all" : "attention")}
               className={cn("rounded-lg text-left ring-primary focus-visible:outline-none focus-visible:ring-2", only === "attention" && "ring-2")}>
@@ -88,10 +111,12 @@ export default function ProjectEffectivenessPage() {
           <Card className="mb-6">
             <CardHeader>
               <CardTitle>Where the time goes, and where the money comes from</CardTitle>
-              <CardDescription>Each project&apos;s share of all the time reported, against its share of all the income.</CardDescription>
+              <CardDescription>
+                {own ? "Each project's share of your time, against its share of the revenue credited to you." : "Each project's share of all the time reported, against its share of all the income."}
+              </CardDescription>
             </CardHeader>
             <ul className="flex flex-col gap-3 px-6 pb-6">
-              {r.rows.filter((x) => num(x.time_pct) > 0 || num(x.income_pct) > 0).slice(0, 12).map((x) => (
+              {timed.slice(0, 12).map((x) => (
                 <li key={x.project_id} className="grid gap-1 sm:grid-cols-[12rem_1fr] sm:items-center sm:gap-4">
                   <span className="truncate text-sm font-medium" title={x.name}>{x.name}</span>
                   <div className="flex flex-col gap-1">
@@ -103,6 +128,17 @@ export default function ProjectEffectivenessPage() {
             </ul>
           </Card>
 
+          {untimed.length > 0 && only === "all" && (
+            <div className="mb-3 flex items-center gap-2 text-sm">
+              <Checkbox id="show_untimed" checked={showUntimed} onChange={(e) => setShowUntimed(e.target.checked)} />
+              <Label htmlFor="show_untimed" className="font-normal">
+                Show projects with no time reported ({untimed.length})
+              </Label>
+              <span className="text-muted-foreground">
+                {own ? "They brought you revenue, but you gave them no share of your week, so they can't be judged." : "They brought income in, but nobody gave them a share of their week, so they can't be judged."}
+              </span>
+            </div>
+          )}
           <Card className="overflow-x-auto">
             <Table>
               <THead>
@@ -111,9 +147,9 @@ export default function ProjectEffectivenessPage() {
                   <TH>Return</TH>
                   <TH className="text-right" title="From weekly reports: each person's share of their week">Time</TH>
                   <TH className="text-right" title="Hours logged on the project's tasks in this range, for comparison">Hours logged</TH>
-                  <TH className="text-right">Income</TH>
-                  <TH className="text-right" title="Income divided by person-weeks">Per person-week</TH>
-                  <TH>Who</TH>
+                  <TH className="text-right">{incomeLabel}</TH>
+                  <TH className="text-right" title={`${incomeLabel} divided by person-weeks`}>Per person-week</TH>
+                  {!own && <TH>Who</TH>}
                   <TH title="Per month: time (first) and income">Months</TH>
                 </TR>
               </THead>
@@ -123,7 +159,7 @@ export default function ProjectEffectivenessPage() {
                   return (
                     <TR key={x.project_id}>
                       <TD>
-                        <Link href={`/projects/${x.project_id}?tab=financials`} className="font-medium hover:underline">{x.name}</Link>
+                        <Link href={own ? `/projects/${x.project_id}` : `/projects/${x.project_id}?tab=financials`} className="font-medium hover:underline">{x.name}</Link>
                         <span className="block text-xs text-muted-foreground">{x.customer_name ?? "No customer"}</span>
                       </TD>
                       <TD><Badge variant={v.variant} title={v.hint}>{v.label}</Badge></TD>
@@ -136,9 +172,11 @@ export default function ProjectEffectivenessPage() {
                       <TD className={cn("tabular text-right font-medium", x.verdict === "weak" && "text-warning", x.verdict === "no_income" && "text-destructive")}>
                         {x.income_per_week ? formatAmount(x.income_per_week) : "—"}
                       </TD>
-                      <TD className="max-w-56 text-sm">
-                        {x.people.length ? x.people.map((p) => `${p.name} (${weeks(p.person_weeks)})`).join(", ") : <span className="text-muted-foreground">—</span>}
-                      </TD>
+                      {!own && (
+                        <TD className="max-w-56 text-sm">
+                          {x.people.length ? x.people.map((p) => `${p.name} (${weeks(p.person_weeks)})`).join(", ") : <span className="text-muted-foreground">—</span>}
+                        </TD>
+                      )}
                       <TD>
                         <div className="flex flex-col gap-0.5">
                           <Sparkline values={x.months.map((m) => num(m.person_weeks))} color={SERIES[0]} label={`${x.name}: time per month`} />
@@ -152,7 +190,9 @@ export default function ProjectEffectivenessPage() {
             </Table>
           </Card>
           <p className="mt-3 text-xs text-muted-foreground">
-            pw = person-weeks. Income is what came in for the project in this range, so a project paid at the end can look weak until then.
+            pw = person-weeks.{" "}
+            {own ? "Revenue is credited to you when the customer pays" : "Income is what came in for the project in this range"}, so a project paid at
+            the end can look weak until then.
           </p>
         </>
       )}

@@ -22,12 +22,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import lookup
 from app.core.db import get_session
+from app.core.errors import Forbidden
 from app.core.exports import Format, export_response
-from app.modules.auth.api import CurrentUser, require
+from app.modules.attribution import api as attribution
+from app.modules.auth.api import CurrentUser, require_any
 from app.modules.employees import api as employees
 from app.modules.payments import api as payments
 from app.modules.projects import api as projects
-from app.modules.rbac.api import Scope
 from app.modules.settings import api as settings
 from app.modules.tasks import api as tasks
 from app.modules.work_reports import api as work_reports
@@ -78,6 +79,9 @@ class ProjectRow(BaseModel):
 
 
 class EffectivenessOut(BaseModel):
+    # company: every project, everyone's time, all income. own: an employee's projects, their own time, and the
+    # revenue credited to them.
+    scope: Literal["company", "own"]
     base_currency: str
     date_from: date
     date_to: date
@@ -114,6 +118,34 @@ def _month(d: date) -> date:
     return d.replace(day=1)
 
 
+async def _viewer(session: AsyncSession, user: CurrentUser) -> uuid.UUID | None:
+    """None for the company view. Otherwise the employee whose own projects this user sees."""
+    if user.can("projects.read_financials"):
+        return None
+    me = await employees.for_user(session, user.id)
+    if me is None:
+        raise Forbidden("Your sign-in isn't linked to an employee record")
+    return me.id
+
+
+async def _credited(
+    session: AsyncSession, employee_id: uuid.UUID, date_from: date, date_to: date
+) -> list[tuple[uuid.UUID, date, Decimal]]:
+    """(project, first day of the month, revenue credited to them) per month: their own share of each project's
+    income, as My Performance counts it."""
+    out = []
+    start = date_from
+    while start <= date_to:
+        end = min(_month(start + timedelta(days=32)) - timedelta(days=1), date_to)
+        for _emp, pid, amount, _n in await attribution.employee_project_totals(
+            session, date_from=start, date_to=end, employee_ids=[employee_id]
+        ):
+            if pid is not None and amount:
+                out.append((pid, _month(start), amount))
+        start = end + timedelta(days=1)
+    return out
+
+
 def _pct(part: Decimal, whole: Decimal) -> Decimal:
     return (part * 100 / whole).quantize(Decimal("0.1")) if whole > 0 else ZERO
 
@@ -123,19 +155,27 @@ async def project_effectiveness(
     date_from: FromDate = None,
     date_to: ToDate = None,
     format: Format = "json",
-    _: CurrentUser = Depends(require("projects.read_financials", Scope.ALL)),
+    user: CurrentUser = Depends(require_any("projects.read_financials", "reports.my_performance")),
     session: AsyncSession = Depends(get_session),
 ) -> Any:
     """Per project: time from weekly reports against income, in the range (weeks starting in it; default: the last
-    six months)."""
+    six months). With project financials (finance): every project, everyone's time, all its income. Otherwise
+    (reports.my_performance, an employee): the projects they worked on or earned from, their own time, and the
+    revenue credited to them, as in their other reports; the verdicts compare their own projects."""
     today = await settings.today(session)
     date_to = date_to or today
     date_from = date_from or _month(date_to - timedelta(days=30 * (DEFAULT_MONTHS - 1)))
     base = (await settings.base_currency(session)).code
+    me = await _viewer(session, user)
 
     time = await work_reports.time_by_project(session, date_from, date_to)
-    income_days = await payments.project_daily_income(session, date_from=date_from, date_to=date_to)
     hours = await tasks.hours_by_employee_project(session, date_from=date_from, date_to=date_to)
+    if me is None:
+        income_days = await payments.project_daily_income(session, date_from=date_from, date_to=date_to)
+    else:
+        time = [t for t in time if t.employee_id == me]
+        hours = [h for h in hours if h[0] == me]
+        income_days = await _credited(session, me, date_from, date_to)
 
     weeks: dict[uuid.UUID, Decimal] = defaultdict(lambda: ZERO)
     by_person: dict[uuid.UUID, dict[uuid.UUID, Decimal]] = defaultdict(lambda: defaultdict(lambda: ZERO))
@@ -234,6 +274,7 @@ async def project_effectiveness(
                   "logged_hours", "reports", "income", "income_per_week", "time_pct", "income_pct"]  # fmt: skip
         return export_response(format, "project-effectiveness", fields, ([getattr(r, f) for f in fields] for r in out))
     return EffectivenessOut(
+        scope="company" if me is None else "own",
         base_currency=base,
         date_from=date_from,
         date_to=date_to,

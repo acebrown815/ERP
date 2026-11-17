@@ -11,7 +11,8 @@ import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { Badge, Card } from "@/components/ui/misc";
 import { api } from "@/lib/api";
-import type { AuditEntry, Page, User } from "@/lib/types";
+import { useCan } from "@/lib/session";
+import type { AuditEntry, Page } from "@/lib/types";
 import { formatDateTime } from "@/lib/utils";
 
 const PAGE_SIZE = 50;
@@ -61,18 +62,13 @@ export default function AuditLogPage() {
     queryFn: () => api.get<Page<AuditEntry>>("/audit-logs", { page, page_size: PAGE_SIZE, action, entity_id: entityId.trim() }),
     placeholderData: keepPreviousData,
   });
-  // Resolve actor names when the viewer may list users; otherwise ids are shown.
-  const users = useQuery({
-    queryKey: ["users", "all-for-audit"],
-    queryFn: () => api.get<Page<User>>("/users", { page_size: 200 }),
-    retry: false,
-  });
+  // Everyone's log, or (an employee) their own: what they did, changes to their records, their hired managers' work.
+  const everything = useCan()("audit.read", "all");
   const verify = useQuery({
     queryKey: ["audit-verify"],
     queryFn: () => api.get<{ ok: boolean; first_broken_id: number | null; rows_checked: number }>("/audit-logs/verify"),
     enabled: false,
   });
-  const names = useMemo(() => new Map((users.data?.items ?? []).map((u) => [u.id, u.full_name])), [users.data]);
 
   const columns = useMemo<ColumnDef<AuditEntry, unknown>[]>(
     () => [
@@ -80,9 +76,9 @@ export default function AuditLogPage() {
       {
         accessorKey: "actor_user_id",
         header: "Who",
-        cell: ({ getValue }) => {
-          const id = getValue() as string | null;
-          return id ? names.get(id) ?? <span className="font-mono text-xs">{id.slice(0, 8)}</span> : <span className="text-muted-foreground">System</span>;
+        cell: ({ row }) => {
+          const id = row.original.actor_user_id;
+          return id ? row.original.actor_name ?? <span className="font-mono text-xs">{id.slice(0, 8)}</span> : <span className="text-muted-foreground">System</span>;
         },
       },
       { accessorKey: "action", header: "Action", cell: ({ getValue }) => <Badge variant="muted" className="font-mono">{getValue() as string}</Badge> },
@@ -112,19 +108,25 @@ export default function AuditLogPage() {
       { id: "changes", header: "Changes", enableSorting: false, cell: ({ row }) => <Changes entry={row.original} /> },
       { accessorKey: "ip", header: "IP", cell: ({ getValue }) => <span className="font-mono text-xs text-muted-foreground">{(getValue() as string) ?? "—"}</span> },
     ],
-    [names],
+    [],
   );
 
   return (
     <>
       <PageHeader
         title="Audit log"
-        description="Every sign-in and change to sensitive data. Entries can't be edited or deleted, and each one is chained to the previous so tampering is detectable."
+        description={
+          everything
+            ? "Every sign-in and change to sensitive data. Entries can't be edited or deleted, and each one is chained to the previous so tampering is detectable."
+            : "Your sign-ins and changes, changes others made to your records, and what your hired managers did on your projects (and their sign-ins). Entries can't be edited or deleted."
+        }
         actions={
-          <Button variant="outline" loading={verify.isFetching} onClick={() => verify.refetch()}>
-            {verify.data && !verify.data.ok ? <ShieldAlert className="text-destructive" /> : <ShieldCheck />}
-            Verify integrity
-          </Button>
+          everything && (
+            <Button variant="outline" loading={verify.isFetching} onClick={() => verify.refetch()}>
+              {verify.data && !verify.data.ok ? <ShieldAlert className="text-destructive" /> : <ShieldCheck />}
+              Verify integrity
+            </Button>
+          )
         }
       />
       {verify.data && (
