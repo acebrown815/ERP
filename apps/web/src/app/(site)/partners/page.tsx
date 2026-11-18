@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
+import Image from "next/image";
 import Link from "next/link";
 
-import { PartnersHeroArt } from "@/components/site/hero-art";
 import { COMPANY } from "@/lib/company";
 import { companyName } from "@/lib/company-name";
 
@@ -67,7 +67,8 @@ export default async function PartnersPage() {
   const name = await companyName();
   return (
     <div className="pt">
-      <header className="pt-hero">
+      <header className="pt-hero hero-photo hero-photo-pt">
+        <Image src="/images/services-preview/ai-ml.jpg" alt="" fill priority sizes="100vw" className="hero-photo-img" />
         <div className="shell pt-hero-grid">
           <div>
             <p className="legal-eyebrow"><span className="pulse" /> OPPORTUNITIES · PARTNERS</p>
@@ -77,19 +78,10 @@ export default async function PartnersPage() {
               You don&apos;t need to be an AI engineer to take part. And for professionals who want more, we partner on
               real software and AI projects for clients.
             </p>
-            <div className="pt-hero-actions">
-              <Link className="button button-primary" href="/#contact">Start a conversation <span aria-hidden="true">↗</span></Link>
-              <a className="text-link" href="#how-it-works">How it works <span aria-hidden="true">↓</span></a>
-            </div>
           </div>
-          <div className="pt-hero-side">
-            <div className="pt-hero-art">
-              <PartnersHeroArt />
-            </div>
-            <div className="pt-fields" aria-label="Fields that can qualify">
-              <p>Professionals who may qualify</p>
-              <ul>{FIELDS.map((f) => <li key={f}>{f}</li>)}</ul>
-            </div>
+          <div className="pt-fields" aria-label="Fields that can qualify">
+            <p>Professionals who may qualify</p>
+            <ul>{FIELDS.map((f) => <li key={f}>{f}</li>)}</ul>
           </div>
         </div>
       </header>
