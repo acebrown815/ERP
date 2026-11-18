@@ -25,7 +25,7 @@ export function SiteHeader({ name }: { name: string }) {
   }, []);
 
   return (
-    <header className="site-header" id="top">
+    <header className="site-header">
       <div className="shell nav">
         <Link className="brand" href="/" aria-label={`${name} home`}>
           {/* eslint-disable-next-line @next/next/no-img-element -- small static logo */}

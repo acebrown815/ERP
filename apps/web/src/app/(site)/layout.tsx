@@ -72,6 +72,7 @@ export default async function SiteLayout({ children }: { children: ReactNode }) 
               <Link href="/privacy">PRIVACY</Link>
               <Link href="/terms">TERMS</Link>
             </span>
+            {/* "#top" with no element of that id scrolls to the very top (HTML spec), whatever is sticky. */}
             <a href="#top">BACK TO TOP ↑</a>
           </div>
         </div>
