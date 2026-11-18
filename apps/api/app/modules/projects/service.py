@@ -29,6 +29,7 @@ EDITABLE = (
     "project_type_category_id",
     "project_type_other_text",
     "description",
+    "aliases",
     "start_date",
     "deadline",
     "contract_value",
@@ -45,6 +46,7 @@ FULL, OWN = "full", "own"
 WORK_FIELDS = (
     "name",
     "description",
+    "aliases",
     "project_type_category_id",
     "project_type_other_text",
     "start_date",
@@ -553,3 +555,34 @@ async def deadlines_between(
     if project_ids is not None:
         stmt = stmt.where(Project.id.in_(project_ids))
     return list((await session.execute(stmt)).scalars())
+
+
+# ---- other names in weekly reports ("also known as") ---------------------------------------------
+
+
+def alias_list(project: Project) -> list[str]:
+    """The project's other names, as written (comma or line separated)."""
+    return [a.strip() for a in (project.aliases or "").replace("\n", ",").split(",") if a.strip()]
+
+
+async def add_alias(session: AsyncSession, *, project_id: uuid.UUID, name: str, actor_id: uuid.UUID | None) -> Project:
+    """Adds a name the project goes by in weekly reports (from the Watchlist: "part of this project")."""
+    project = await session.get(Project, project_id)
+    if project is None:
+        raise NotFound("Project not found")
+    current = alias_list(project)
+    if name.strip().lower() not in {a.lower() for a in current}:
+        before = project.aliases
+        project.aliases = ", ".join([*current, name.strip()])[:1000]
+        project.version += 1
+        await session.flush()
+        await audit.record(
+            session,
+            actor_id=actor_id,
+            action="project.alias_added",
+            entity_type="project",
+            entity_id=project.id,
+            before={"aliases": before},
+            after={"aliases": project.aliases},
+        )
+    return project

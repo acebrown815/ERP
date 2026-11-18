@@ -2,6 +2,8 @@
 
 from app.modules.projects.models import PRIORITIES, Milestone, Project
 from app.modules.projects.service import (
+    add_alias,
+    alias_list,
     can_manage,
     can_manage_id,
     create,
@@ -29,6 +31,8 @@ __all__ = [
     "PRIORITIES",
     "Milestone",
     "Project",
+    "add_alias",
+    "alias_list",
     "can_manage",
     "can_manage_id",
     "create",

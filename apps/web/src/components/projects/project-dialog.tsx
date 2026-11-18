@@ -60,6 +60,7 @@ export function ProjectDialog({ project, onClose }: { project: Project | null; o
     budget: project?.budget ? project.budget.replace(/\.?0+$/, "") : "",
     completion_override: project?.completion_override ? project.completion_override.replace(/\.?0+$/, "") : "",
     description: project?.description ?? "",
+    aliases: project?.aliases ?? "",
   });
   const [members, setMembers] = useState<MemberDraft[]>(
     (project?.members ?? []).map((m) => ({ employee_id: m.employee_id, role: m.role ?? "", pct: m.default_allocation_pct?.replace(/\.?0+$/, "") ?? "" })),
@@ -79,6 +80,7 @@ export function ProjectDialog({ project, onClose }: { project: Project | null; o
         deadline: form.deadline || null,
         status: form.status,
         description: form.description || null,
+        aliases: form.aliases.trim() || null,
         priority: form.priority,
         completion_override: form.completion_override || null,
       };
@@ -188,6 +190,10 @@ export function ProjectDialog({ project, onClose }: { project: Project | null; o
             <Input id="pr_completion" inputMode="decimal" className="tabular text-right" value={form.completion_override} onChange={(e) => set("completion_override", e.target.value.trim())} />
           </FormField>
           <FormField id="pr_desc" label="Description" className="sm:col-span-2"><Textarea id="pr_desc" value={form.description} onChange={(e) => set("description", e.target.value)} /></FormField>
+          <FormField id="pr_aliases" label="Also known as" className="sm:col-span-2"
+            hint="Other names this work goes by in weekly reports, comma separated: the customer's own clients, products, ticket keys (e.g. EDF, Advizzo, EMH). Weekly reports naming them count as work on this project.">
+            <Input id="pr_aliases" value={form.aliases} maxLength={1000} placeholder="EDF, Advizzo, EMH" onChange={(e) => set("aliases", e.target.value)} />
+          </FormField>
 
           {staff && (
             <fieldset className="flex flex-col gap-2 rounded-md border p-3 sm:col-span-2">

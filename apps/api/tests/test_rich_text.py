@@ -3,6 +3,24 @@
 from app.core.rich_text import clean, clean_inline, text_of
 
 
+def test_an_outline_keeps_headings_sections_and_list_items() -> None:
+    from app.core.rich_text import outline_of
+
+    report = (
+        "<h3>1. Calisen – Development Work<br></h3><p>1.3. EMH-142<br>- Ahead of the EDF demo.</p>"
+        "<h3><br>2. AI Training</h3><ul><li><p>Outlier</p><ul><li>Anastas account</li></ul></li></ul>"
+    )
+    assert outline_of(report).splitlines() == [
+        "## 1. Calisen – Development Work",
+        "1.3. EMH-142",
+        "- Ahead of the EDF demo.",
+        "## 2. AI Training",
+        "- Outlier",
+        "  - Anastas account",
+    ]
+    assert outline_of("Plain text\nstays") == "Plain text\nstays"
+
+
 def test_keeps_the_editors_formatting() -> None:
     value = "<p>Shipped <strong>login</strong> and <em>search</em></p><ul><li>one</li><li>two</li></ul>"
     assert clean(value) == value

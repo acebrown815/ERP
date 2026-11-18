@@ -2349,6 +2349,67 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/reports/watchlist/findings/{finding_id}/name": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Resolve Name
+         * @description For "work for someone who isn't a customer here": teach the checks what the name is, and set the finding aside.
+         *     The same name is then never flagged again, for anyone.
+         */
+        post: operations["resolve_name_api_v1_reports_watchlist_findings__finding_id__name_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reports/watchlist/not-clients": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Not Clients
+         * @description Names in weekly reports someone said aren't clients.
+         */
+        get: operations["list_not_clients_api_v1_reports_watchlist_not_clients_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reports/watchlist/not-clients/{row_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete Not Client
+         * @description Flag the name again when it comes up.
+         */
+        delete: operations["delete_not_client_api_v1_reports_watchlist_not_clients__row_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/reports/employees/{employee_id}/analysis": {
         parameters: {
             query?: never;
@@ -6959,6 +7020,39 @@ export interface components {
             /** Reviews Others */
             reviews_others: boolean;
         };
+        /**
+         * NameIn
+         * @description What a name in weekly reports is: part of a project (it becomes one of the project's other names), or not a
+         *     client at all.
+         */
+        NameIn: {
+            /** Project Id */
+            project_id?: string | null;
+            /**
+             * Not Client
+             * @default false
+             */
+            not_client: boolean;
+            /** Note */
+            note?: string | null;
+        };
+        /** NotClientOut */
+        NotClientOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /** Note */
+            note: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
         /** NotificationOut */
         NotificationOut: {
             /**
@@ -8043,6 +8137,8 @@ export interface components {
             project_type_other_text?: string | null;
             /** Description */
             description?: string | null;
+            /** Aliases */
+            aliases?: string | null;
             /** Start Date */
             start_date?: string | null;
             /** Deadline */
@@ -8202,6 +8298,8 @@ export interface components {
             project_type_other_text: string | null;
             /** Description */
             description: string | null;
+            /** Aliases */
+            aliases?: string | null;
             /** Start Date */
             start_date: string | null;
             /** Deadline */
@@ -8337,6 +8435,8 @@ export interface components {
             project_type_other_text?: string | null;
             /** Description */
             description?: string | null;
+            /** Aliases */
+            aliases?: string | null;
             /** Start Date */
             start_date?: string | null;
             /** Deadline */
@@ -15270,6 +15370,90 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HistoryOut"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    resolve_name_api_v1_reports_watchlist_findings__finding_id__name_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                finding_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NameIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_not_clients_api_v1_reports_watchlist_not_clients_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotClientOut"][];
+                };
+            };
+        };
+    };
+    delete_not_client_api_v1_reports_watchlist_not_clients__row_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                row_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

@@ -28,10 +28,11 @@ def same(a: str, b: str) -> bool:
     return len(short) >= MIN_LENGTH and re.search(rf"(^| ){re.escape(short)}( |$)", long) is not None
 
 
-def named_in(text: str, name: str) -> bool:
-    """Whether `text` names `name` as whole words (case-insensitive). Short names never count: too many false hits."""
+def named_in(text: str, name: str, min_length: int = MIN_LENGTH) -> bool:
+    """Whether `text` names `name` as whole words (case-insensitive). Short names don't count by default: too many
+    false hits. Names a person gave on purpose (a project's other names, like "EDF") can pass a lower `min_length`."""
     k = key(name)
-    if len(k) < MIN_LENGTH:
+    if len(k) < min_length:
         return False
     pattern = r"\W+".join(re.escape(w) for w in k.split())
     return re.search(rf"(?<!\w){pattern}(?!\w)", text, re.IGNORECASE) is not None

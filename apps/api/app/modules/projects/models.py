@@ -39,6 +39,9 @@ class Project(UUIDPk, Authored, Base):
     project_type_category_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("categories.id", ondelete="RESTRICT"))
     project_type_other_text: Mapped[str | None] = mapped_column(String(120))
     description: Mapped[str | None] = mapped_column(Text)
+    # Other names the work goes by in weekly reports, comma separated: the customer's own clients, products, ticket
+    # keys ("EDF, Advizzo, EMH"). Matched in reports and given to the AI (work_reports/mentions.py).
+    aliases: Mapped[str | None] = mapped_column(String(1000))
     start_date: Mapped[date | None]
     deadline: Mapped[date | None]
     contract_value: Mapped[Decimal | None] = mapped_column(Numeric(20, 4))

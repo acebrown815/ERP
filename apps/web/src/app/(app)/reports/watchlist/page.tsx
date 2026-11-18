@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Briefcase, Building2, HandCoins, Siren, UserRound } from "lucide-react";
+import { Briefcase, Building2, HandCoins, Siren, UserRound, X } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -19,8 +19,9 @@ import { Badge, Card, CardContent, Label } from "@/components/ui/misc";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { api, ApiError } from "@/lib/api";
 import { formatAmount } from "@/lib/money";
+import { useProjects } from "@/lib/queries";
 import { useCan } from "@/lib/session";
-import type { Watchlist, WatchFlag, WatchHistory } from "@/lib/types";
+import type { NotClient, Watchlist, WatchFlag, WatchHistory } from "@/lib/types";
 
 type Pattern = Watchlist["customers"][number];
 import { cn, formatDate } from "@/lib/utils";
@@ -56,6 +57,8 @@ function CompanyWatchlist() {
   // Findings someone has seen or snoozed are set aside, so the list shows what still needs attention.
   const [state, setState] = useState<"open" | "seen" | "snoozed" | "all">("open");
   const [acting, setActing] = useState<{ flag: WatchFlag; action: "seen" | "snooze" } | null>(null);
+  // "Work for someone who isn't a customer here": teach the checks what the name is.
+  const [naming, setNaming] = useState<{ flag: WatchFlag; as: "project" | "not_client" } | null>(null);
   const qc = useQueryClient();
   const reopen = useMutation({
     mutationFn: (id: string) => api.post(`/reports/watchlist/findings/${id}`, { action: "reopen" }),
@@ -208,6 +211,12 @@ function CompanyWatchlist() {
                             <div className="mt-2 flex flex-wrap gap-2">
                               {f.state === "open" ? (
                                 <>
+                                  {f.code === "unknown_client" && (
+                                    <>
+                                      <Button size="sm" variant="outline" onClick={() => setNaming({ flag: f, as: "project" })}>Part of a project…</Button>
+                                      <Button size="sm" variant="outline" onClick={() => setNaming({ flag: f, as: "not_client" })}>Not a client</Button>
+                                    </>
+                                  )}
                                   <Button size="sm" variant="outline" onClick={() => setActing({ flag: f, action: "seen" })}>{f.kind === "income" ? "Explained" : "Mark seen"}</Button>
                                   <Button size="sm" variant="ghost" onClick={() => setActing({ flag: f, action: "snooze" })}>Snooze</Button>
                                 </>
@@ -234,12 +243,98 @@ function CompanyWatchlist() {
               })}
             </ul>
           )}
+          <NotClients />
           </>
           )}
         </>
       )}
       {acting && <ActDialog flag={acting.flag} action={acting.action} onClose={() => setActing(null)} />}
+      {naming && <NameDialog flag={naming.flag} as={naming.as} onClose={() => setNaming(null)} />}
     </>
+  );
+}
+
+/** A name in weekly reports that isn't a customer: part of a project (it becomes one of the project's other names), or
+ * not a client at all. Either way the same name isn't flagged again, for anyone. */
+function NameDialog({ flag, as, onClose }: { flag: WatchFlag; as: "project" | "not_client"; onClose: () => void }) {
+  const qc = useQueryClient();
+  const name = flag.subject.split(" · ").slice(1).join(" · ") || flag.subject;
+  const projects = useProjects(as === "project");
+  const [projectId, setProjectId] = useState("");
+  const [note, setNote] = useState("");
+  const save = useMutation({
+    mutationFn: () =>
+      api.post(`/reports/watchlist/findings/${flag.finding_id}/name`, as === "project" ? { project_id: projectId, note } : { not_client: true, note }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["report-watchlist"] });
+      qc.invalidateQueries({ queryKey: ["projects"] });
+      toast.success(as === "project" ? `${name} is now one of the project's other names` : `${name} won't be flagged again`);
+      onClose();
+    },
+    onError: (err) => toast.error(err instanceof ApiError ? err.message : "Could not save"),
+  });
+  const active = (projects.data ?? []).filter((p) => p.status !== "cancelled");
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{as === "project" ? `${name} is part of a project` : `${name} isn't a client`}</DialogTitle>
+          <DialogDescription>
+            {as === "project"
+              ? `${name} is added to the project's "Also known as" names (you can change them on the project), so weekly reports naming it count as work on that project.`
+              : `${name} is set aside as not a client: a person, a partner or a platform. It won't be flagged again, and the AI is told when it reads reports.`}
+          </DialogDescription>
+        </DialogHeader>
+        <div className="flex flex-col gap-4">
+          {as === "project" && (
+            <FormField id="name_project" label="Project" required>
+              <Select id="name_project" value={projectId} onChange={(e) => setProjectId(e.target.value)}>
+                <option value="">Choose…</option>
+                {active.map((p) => <option key={p.id} value={p.id}>{p.name}{p.customer_name ? ` (${p.customer_name})` : ""}</option>)}
+              </Select>
+            </FormField>
+          )}
+          <FormField id="name_note" label="Note" hint="Optional; shown with the finding.">
+            <Textarea id="name_note" rows={2} value={note} onChange={(e) => setNote(e.target.value)}
+              placeholder={as === "project" ? "e.g. EDF is Calisen's client; the demo was for them" : "e.g. Donald runs the Outlier account"} />
+          </FormField>
+        </div>
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose}>Cancel</Button>
+          <Button loading={save.isPending} disabled={as === "project" && !projectId} onClick={() => save.mutate()}>Save</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** Names set aside as not clients: taken off the list, they're flagged again when they come up. */
+function NotClients() {
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ["report-watchlist", "not-clients"], queryFn: () => api.get<NotClient[]>("/reports/watchlist/not-clients") });
+  const remove = useMutation({
+    mutationFn: (id: string) => api.delete(`/reports/watchlist/not-clients/${id}`),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["report-watchlist"] }),
+    onError: (err) => toast.error(err instanceof ApiError ? err.message : "Could not remove"),
+  });
+  if (!q.data?.length) return null;
+  return (
+    <Card className="mt-6">
+      <CardContent className="py-4">
+        <p className="text-sm font-medium">Names set aside as not clients ({q.data.length})</p>
+        <p className="mb-3 text-xs text-muted-foreground">Weekly reports naming these aren&apos;t flagged. Remove one to have it flagged again.</p>
+        <ul className="flex flex-wrap gap-2">
+          {q.data.map((n) => (
+            <li key={n.id} className="flex items-center gap-1 rounded-full border px-3 py-1 text-sm" title={n.note ?? undefined}>
+              {n.name}
+              <button type="button" className="text-muted-foreground hover:text-destructive" aria-label={`Flag ${n.name} again`} onClick={() => remove.mutate(n.id)}>
+                <X className="size-3.5" />
+              </button>
+            </li>
+          ))}
+        </ul>
+      </CardContent>
+    </Card>
   );
 }
 

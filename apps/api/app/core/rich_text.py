@@ -7,6 +7,7 @@ API client, is turned into paragraphs.
 
 import html
 import re
+from html.parser import HTMLParser
 
 import nh3
 
@@ -73,3 +74,67 @@ def text_of(value: str) -> str:
     """The words without the formatting: to tell an empty editor ("<p></p>") from a real answer."""
     text = nh3.clean(value, tags=set()) if is_html(value) else value
     return html.unescape(text).replace("\xa0", " ").strip()
+
+
+class _Outline(HTMLParser):
+    BLOCKS = {"p", "div", "h1", "h2", "h3", "h4", "h5", "h6", "pre", "blockquote", "hr", "ul", "ol"}
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.lines: list[str] = []
+        self.current = ""
+        self.depth = 0  # list nesting
+        self.heading = False
+
+    def _has_words(self) -> bool:
+        return bool(self.current.strip(" \t\xa0-#"))
+
+    def _end_line(self) -> None:
+        indent = self.current[: len(self.current) - len(self.current.lstrip(" "))]
+        text = indent + re.sub(r"[ \t\xa0]+", " ", self.current.lstrip(" ")).rstrip()
+        if text.strip(" -#"):
+            self.lines.append(text)
+        self.current = ""
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag in ("ul", "ol"):
+            self._end_line()
+            self.depth += 1
+        elif tag == "li":
+            self._end_line()
+            self.current = "  " * max(self.depth - 1, 0) + "- "
+        elif tag == "br":
+            if self._has_words():
+                self._end_line()
+                self.current = "## " if self.heading else ""
+        elif tag in self.BLOCKS:
+            # A paragraph opening a list item keeps the item's "- ".
+            if self._has_words():
+                self._end_line()
+            if tag[0] == "h" and tag[1:].isdigit():
+                self.heading = True
+                if "## " not in self.current:
+                    self.current += "## "
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag in ("ul", "ol"):
+            self._end_line()
+            self.depth = max(self.depth - 1, 0)
+        elif tag == "li" or tag in self.BLOCKS:
+            self._end_line()
+            self.heading = False
+
+    def handle_data(self, data: str) -> None:
+        self.current += data.replace("\n", " ")
+
+
+def outline_of(value: str) -> str:
+    """The text with its shape kept: one line per paragraph, line break or list item, headings marked "## " and list
+    items "- " (indented when nested). So a reader (or AI) still sees which lines sit under which heading."""
+    if not is_html(value):
+        return value.strip()
+    parser = _Outline()
+    parser.feed(value)
+    parser.close()
+    parser._end_line()
+    return "\n".join(line for line in parser.lines if line.strip("#- "))

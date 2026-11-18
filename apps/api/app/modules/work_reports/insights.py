@@ -127,9 +127,9 @@ async def history(session: AsyncSession, employee_id: uuid.UUID, today: date) ->
                     for x in lines[r.id]
                 )
             )
-        done = rich_text.text_of(r.done)
+        done = rich_text.outline_of(r.done)  # its headings and sections kept
         if done:
-            out.append(f"What they did: {done[:TEXT_LIMIT]}")
+            out.append(f"What they did:\n{done[:TEXT_LIMIT]}")
         items = plans.get(r.id, [])
         if items:
             out.append("Their plan for the following week, and how each item went:")

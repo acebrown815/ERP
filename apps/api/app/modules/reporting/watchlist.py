@@ -25,6 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import lookup
 from app.core.db import get_session
+from app.core.errors import NotFound, ValidationFailed, field_error
 from app.modules.accounting import api as accounting
 from app.modules.attribution import api as attribution
 from app.modules.auth.api import CurrentUser, require
@@ -34,6 +35,7 @@ from app.modules.payments import api as payments
 from app.modules.projects import api as projects
 from app.modules.reporting import findings
 from app.modules.reporting import income as income_checks
+from app.modules.reporting.models import WatchlistFinding
 from app.modules.reporting.periods import ZERO, PeriodCol, recent_periods
 from app.modules.salary import api as salary
 from app.modules.settings import api as settings
@@ -477,6 +479,76 @@ async def act_on_finding(
     )
     await session.commit()
     return HistoryOut.model_validate(row)
+
+
+class NameIn(BaseModel):
+    """What a name in weekly reports is: part of a project (it becomes one of the project's other names), or not a
+    client at all."""
+
+    project_id: uuid.UUID | None = None
+    not_client: bool = False
+    note: str | None = Field(default=None, max_length=2000)
+
+
+class NotClientOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    name: str
+    note: str | None
+    created_at: datetime
+
+
+@router.post("/reports/watchlist/findings/{finding_id}/name", response_model=HistoryOut)
+async def resolve_name(
+    finding_id: uuid.UUID,
+    body: NameIn,
+    user: CurrentUser = Report,
+    session: AsyncSession = Depends(get_session),
+) -> HistoryOut:
+    """For "work for someone who isn't a customer here": teach the checks what the name is, and set the finding aside.
+    The same name is then never flagged again, for anyone."""
+    row = await session.get(WatchlistFinding, finding_id)
+    if row is None or row.resolved_on is not None or row.code != "unknown_client":
+        raise NotFound("Finding not found, or it isn't about a name in weekly reports")
+    name = row.subject.split(" · ", 1)[-1]
+    extra = f" {body.note.strip()}" if body.note and body.note.strip() else ""
+    if body.project_id is not None:
+        project = await projects.add_alias(session, project_id=body.project_id, name=name, actor_id=user.id)
+        note = f"Part of project {project.name}.{extra}"
+    elif body.not_client:
+        await work_reports.add_not_client(session, name=name, note=body.note, actor_id=user.id)
+        note = f"Not a client.{extra}"
+    else:
+        raise ValidationFailed(
+            "Choose a project, or say it isn't a client", errors=[field_error("project_id", "Choose a project")]
+        )
+    acted = await findings.act(
+        session,
+        finding_id=finding_id,
+        action="seen",
+        days=None,
+        note=note,
+        actor_id=user.id,
+        today=await settings.today(session),
+    )
+    await session.commit()
+    return HistoryOut.model_validate(acted)
+
+
+@router.get("/reports/watchlist/not-clients", response_model=list[NotClientOut])
+async def list_not_clients(_: CurrentUser = Report, session: AsyncSession = Depends(get_session)) -> list[NotClientOut]:
+    """Names in weekly reports someone said aren't clients."""
+    return [NotClientOut.model_validate(r) for r in await work_reports.not_clients(session)]
+
+
+@router.delete("/reports/watchlist/not-clients/{row_id}", status_code=204)
+async def delete_not_client(
+    row_id: uuid.UUID, user: CurrentUser = Report, session: AsyncSession = Depends(get_session)
+) -> None:
+    """Flag the name again when it comes up."""
+    await work_reports.remove_not_client(session, row_id=row_id, actor_id=user.id)
+    await session.commit()
 
 
 async def refresh(session: AsyncSession) -> WatchlistOut:

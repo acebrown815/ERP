@@ -58,6 +58,7 @@ class ProjectOut(BaseModel):
     project_type_category_id: uuid.UUID
     project_type_other_text: str | None
     description: str | None
+    aliases: str | None = None
     start_date: date | None
     deadline: date | None
     contract_value: Decimal | None
@@ -89,6 +90,7 @@ class ProjectCreateIn(BaseModel):
     project_type_category_id: uuid.UUID
     project_type_other_text: str | None = Field(default=None, max_length=120)
     description: str | None = Field(default=None, max_length=10000)
+    aliases: str | None = Field(default=None, max_length=1000)
     start_date: date | None = None
     deadline: date | None = None
     contract_value: Decimal | None = Field(default=None, ge=0, max_digits=20, decimal_places=4)
@@ -109,6 +111,7 @@ class ProjectUpdateIn(BaseModel):
     project_type_category_id: uuid.UUID | None = None
     project_type_other_text: str | None = Field(default=None, max_length=120)
     description: str | None = Field(default=None, max_length=10000)
+    aliases: str | None = Field(default=None, max_length=1000)
     start_date: date | None = None
     deadline: date | None = None
     contract_value: Decimal | None = Field(default=None, ge=0, max_digits=20, decimal_places=4)

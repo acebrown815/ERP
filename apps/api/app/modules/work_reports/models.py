@@ -117,6 +117,19 @@ class WorkReportMention(Base):
     read_at: Mapped[datetime] = mapped_column(server_default=func.now())
 
 
+class NotClientName(UUIDPk, Base):
+    """A name weekly reports mention that someone (on the Watchlist) said isn't a client: a person, a platform, a
+    partner. Never flagged as "work for someone who isn't a customer" again, and the AI is told."""
+
+    __tablename__ = "work_report_not_clients"
+
+    name_key: Mapped[str] = mapped_column(String(200), unique=True)  # app/core/names.key
+    name: Mapped[str] = mapped_column(String(200))
+    note: Mapped[str | None] = mapped_column(Text)
+    created_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+
 class WorkReportInsight(UUIDPk, Base):
     """An AI summary of one person's recent weekly reports (insights.py): what's still open, what to focus on, how they
     prioritise, risks. Kept until their reports change (input_hash), so viewing it again costs nothing."""

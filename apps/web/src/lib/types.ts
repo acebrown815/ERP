@@ -83,6 +83,7 @@ export type Watchlist = S["WatchlistOut"];
 export type Effectiveness = S["EffectivenessOut"];
 export type WatchFlag = S["Flag"];
 export type WatchHistory = S["HistoryOut"];
+export type NotClient = S["NotClientOut"];
 export type EmployeeAnalysis = S["EmployeeAnalysisOut"];
 export type Brokers = S["BrokersOut"];
 export type SystemChecks = S["ChecksOut"];

@@ -2,6 +2,7 @@
 
 The AI service is replaced by a fake that names the clients it was told to find."""
 
+import re
 import uuid
 from collections.abc import Iterator
 from datetime import UTC, date, datetime, timedelta
@@ -81,11 +82,23 @@ class FakeAi:
         self.asked: list[str] = []
 
     async def __call__(self, cfg: Any, *, system: str, user: str, schema: dict, **_: Any) -> Any:
+        """Zenith Labs is a client of their own; Volta is Bright's client, under the Bright Shop work; Mia is a
+        colleague."""
         self.asked.append(user)
+        report = user.split("The weekly report:")[1]
         found = []
-        if "Zenith" in user:
-            found.append({"ref": "", "name": "Zenith Labs", "quote": "Built the Zenith Labs landing page"})
-        return {"clients": found}
+
+        def entry(name: str, relation: str, quote: str, ref: str = "") -> dict:
+            return {"name": name, "relation": relation, "ref": ref, "quote": quote, "reason": "test"}
+
+        if "Zenith" in report:
+            found.append(entry("Zenith Labs", "independent", "Built the Zenith Labs landing page"))
+        if "Volta" in report:
+            bright = re.search(r"^(P\d+): Bright Shop", user, re.M)
+            found.append(entry("Volta", "project", "the Volta demo", bright.group(1) if bright else ""))
+        if "Mia" in report:
+            found.append(entry("Mia", "other", "with Mia"))
+        return {"names": found}
 
 
 @pytest.fixture
@@ -157,7 +170,9 @@ async def test_work_with_no_money_coming_in_is_on_the_watchlist(
     for week in WEEKS:
         new_work = (p_new,) if week >= WEEKS[2] else ()
         zenith = " Built the Zenith Labs landing page." if week == WEEKS[-1] else ""
-        await report(ana, week, f"Product pages and checkout.{zenith}", (p_bright, p_steady, *new_work))
+        # Volta (Bright's own client) and Mia (a colleague) are named too, but aren't clients of Ana's own.
+        extra = " Prepared the Volta demo with Mia." if week == WEEKS[-2] else ""
+        await report(ana, week, f"Product pages and checkout.{zenith}{extra}", (p_bright, p_steady, *new_work))
     for week in WEEKS[-2:]:
         await report(ben, week, "Fixed the checkout for Bright Co.")
     await hired_bid(ana, "Orion booking app", "Orion Ltd", bid_days=50, hired_days=40)
@@ -205,6 +220,22 @@ async def test_work_with_no_money_coming_in_is_on_the_watchlist(
     )
     assert (again["state"], again["note"]) == ("seen", "Bright pays at the end of the project")
 
+    # Zenith Labs turns out to be New Portal's own client: it becomes one of that project's other names, and the
+    # finding goes away (for good: the same name won't be flagged again).
+    res = await finance.post(
+        f"{API}/reports/watchlist/findings/{zenith['finding_id']}/name", json={"project_id": p_new, "note": "Its users"}
+    )
+    assert res.status_code == 200, res.text
+    assert res.json()["note"] == "Part of project New Portal. Its users"
+    assert (await admin.get(f"{API}/projects/{p_new}")).json()["aliases"] == "Zenith Labs"
+    flags = (await finance.get(f"{API}/reports/watchlist")).json()["flags"]
+    assert not any(f["code"] == "unknown_client" for f in flags)
+    # A finding that isn't about a name can't be answered this way.
+    other = await finance.post(
+        f"{API}/reports/watchlist/findings/{orion['finding_id']}/name", json={"not_client": True}
+    )
+    assert other.status_code == 404
+
     # Employees never see these.
     assert (await (await client_as("employee")).get(f"{API}/reports/watchlist")).status_code == 403
 
@@ -226,5 +257,65 @@ async def test_a_submitted_report_is_read_at_once_and_only_again_when_its_text_c
     async with SessionLocal() as s:
         row = (await s.execute(select(WorkReportMention))).scalar_one()
         assert row.content["mentions"] == [
-            {"kind": "unknown", "id": None, "name": "Zenith Labs", "quote": "Built the Zenith Labs landing page"}
+            {
+                "kind": "unknown",
+                "id": None,
+                "name": "Zenith Labs",
+                "quote": "Built the Zenith Labs landing page",
+                "reason": "test",
+            }
         ]
+
+
+async def test_a_name_set_aside_as_not_a_client_isnt_flagged_again(
+    client_as: ClientFactory, admin: httpx.AsyncClient, fake_ai: FakeAi
+) -> None:
+    finance = await client_as("finance_manager")
+    ana = await employee("Ana")
+    await admin.put(f"{API}/settings/ai", json={"provider": "anthropic", "api_key": "sk-ant-test-1234"})
+    for week in WEEKS[-2:]:
+        await report(ana, week, "Built the Zenith Labs landing page.")
+    async with SessionLocal() as s:
+        await work_reports.read_pending(s, WEEKS[0])
+        await s.commit()
+    flag = next(
+        f for f in (await finance.get(f"{API}/reports/watchlist")).json()["flags"] if f["code"] == "unknown_client"
+    )
+    assert flag["severity"] == "medium"  # two weeks
+
+    res = await finance.post(f"{API}/reports/watchlist/findings/{flag['finding_id']}/name", json={"not_client": True})
+    assert res.status_code == 200 and res.json()["note"] == "Not a client."
+    assert not any(
+        f["code"] == "unknown_client" for f in (await finance.get(f"{API}/reports/watchlist")).json()["flags"]
+    )
+    names_ = (await finance.get(f"{API}/reports/watchlist/not-clients")).json()
+    assert [n["name"] for n in names_] == ["Zenith Labs"]
+    # The AI is told, next time it reads a report.
+    await report(ana, WEEKS[0], "More Zenith Labs work.")
+    async with SessionLocal() as s:
+        await work_reports.read_pending(s, WEEKS[0])
+        await s.commit()
+    assert "aren't clients" in fake_ai.asked[-1] and "Zenith Labs" in fake_ai.asked[-1].split("The weekly report:")[0]
+
+    # Taken off the list: flagged again.
+    assert (await finance.delete(f"{API}/reports/watchlist/not-clients/{names_[0]['id']}")).status_code == 204
+    assert any(f["code"] == "unknown_client" for f in (await finance.get(f"{API}/reports/watchlist")).json()["flags"])
+    assert (await (await client_as("employee")).get(f"{API}/reports/watchlist/not-clients")).status_code == 403
+
+
+async def test_a_projects_other_names_count_as_work_for_it(client_as: ClientFactory, admin: httpx.AsyncClient) -> None:
+    """Without AI: a report naming only EDF (Calisen's client, in the project's other names) is work on Calisen."""
+    finance = await client_as("finance_manager")
+    ana = await employee("Ana")
+    calisen = await customer("Calisen")
+    p = await project("Calisen Engineering", calisen, [(ana, D(100))])
+    version = (await admin.get(f"{API}/projects/{p}")).json()["version"]
+    res = await admin.patch(f"{API}/projects/{p}", json={"version": version, "aliases": "EDF, Advizzo"})
+    assert res.status_code == 200 and res.json()["aliases"] == "EDF, Advizzo"
+    await create_and_submit(
+        finance, await receipt_body(party_id=calisen, project_id=p, posting_date=ago(100).isoformat(), amount="900.00")
+    )
+    for week in WEEKS[-4:]:
+        await report(ana, week, "Dashboard for the EDF demo.")
+    flags = (await finance.get(f"{API}/reports/watchlist")).json()["flags"]
+    assert {f["subject"] for f in flags if f["code"] == "unpaid_work"} == {"Ana · Calisen"}
