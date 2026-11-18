@@ -5,9 +5,11 @@ on:
     branches: [main]
   pull_request:
 
+# Runners are pinned: ubuntu-latest moved to 26.04, where Playwright 1.55 can't install Chromium. Move them up
+# together with a Playwright upgrade.
 jobs:
   api:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     services:
       postgres:
         image: postgres:16-alpine
@@ -40,7 +42,7 @@ jobs:
         run: alembic check
 
   web:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     defaults:
       run:
         working-directory: apps/web
@@ -61,7 +63,7 @@ jobs:
 
   e2e:
     # The real screens in a browser, against a production build and its own database.
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     services:
       postgres:
@@ -111,7 +113,7 @@ jobs:
     # Setup: docs/operations.md, "Continuous deployment".
     needs: [api, web, e2e]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     environment: production
     concurrency:
       group: deploy-production
