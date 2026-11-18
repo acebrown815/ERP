@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 
+import { PartnersHeroArt } from "@/components/site/hero-art";
 import { COMPANY } from "@/lib/company";
 import { companyName } from "@/lib/company-name";
 
@@ -81,9 +82,14 @@ export default async function PartnersPage() {
               <a className="text-link" href="#how-it-works">How it works <span aria-hidden="true">↓</span></a>
             </div>
           </div>
-          <div className="pt-fields" aria-label="Fields that can qualify">
-            <p>Professionals who may qualify</p>
-            <ul>{FIELDS.map((f) => <li key={f}>{f}</li>)}</ul>
+          <div className="pt-hero-side">
+            <div className="pt-hero-art">
+              <PartnersHeroArt />
+            </div>
+            <div className="pt-fields" aria-label="Fields that can qualify">
+              <p>Professionals who may qualify</p>
+              <ul>{FIELDS.map((f) => <li key={f}>{f}</li>)}</ul>
+            </div>
           </div>
         </div>
       </header>

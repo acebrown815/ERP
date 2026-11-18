@@ -775,3 +775,32 @@ body:has(.site[data-theme="dark"]){background:#080b15}
 @media(max-width:960px){.site .sv-item{grid-template-columns:1fr;gap:40px;padding:72px 0}.site .sv-flip .sv-art{order:0}.site .sv-art::before,.site .sv-flip .sv-art::before{inset:12px -10px -12px 10px}}
 @media(max-width:760px){.site .sv-hero{padding:56px 0 56px}.site .sv-hero h1{letter-spacing:-1.6px}.site .sv-cta{padding:32px 24px}.site .sv-cta-actions{flex-wrap:wrap}}
 .site .svc-all{margin:28px 0 0}
+
+/* ---- Hero illustrations (components/site/hero-art.tsx) ---- */
+.site .hero-art{display:block;width:100%;height:auto;overflow:visible}
+.site .hero-art text{font-family:var(--font)}
+.site .hero-art .ha-display{font-family:var(--display)}
+.site .ha-card{fill:var(--surface);stroke:var(--line)}
+.site .ha-text{fill:var(--text)}
+.site .ha-muted{fill:var(--muted)}
+.site .ha-accent{fill:var(--violet)}
+.site .ha-bar{fill:var(--chip)}
+.site .ha-chip{fill:var(--chip);stroke:var(--line)}
+.site .ha-track{stroke:var(--chip);stroke-width:4;stroke-linecap:round}
+.site .ha-ring{fill:var(--surface);stroke:var(--line);stroke-width:2}
+.site .ha-orbit{fill:none;stroke:var(--violet);stroke-opacity:.3;stroke-dasharray:3 8}
+.site .ha-orbit-inner{stroke-opacity:.18;stroke-dasharray:2 6}
+.site .ha-flow{stroke:var(--violet);stroke-opacity:.55;stroke-width:2;stroke-dasharray:5 9;animation:ha-dash 1.6s linear infinite}
+.site .ha-spin{animation:ha-spin 70s linear infinite}
+.site .ha-bob{animation:ha-bob 6s ease-in-out infinite}
+@keyframes ha-dash{to{stroke-dashoffset:-28}}
+@keyframes ha-spin{to{transform:rotate(360deg)}}
+@keyframes ha-bob{50%{translate:0 -6px}}
+@media(prefers-reduced-motion:reduce){.site .ha-flow,.site .ha-spin,.site .ha-bob{animation:none}}
+
+.site .sv-hero-grid{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:48px;align-items:center}
+.site .sv-hero-art{position:relative;max-width:560px;justify-self:end;width:100%}
+.site .sv-hero .sv-jump{margin-top:40px}
+.site .pt-hero-side{display:grid;gap:20px}
+.site .pt-hero-art{max-width:520px;width:100%;justify-self:center}
+@media(max-width:960px){.site .sv-hero-grid{grid-template-columns:1fr;gap:24px}.site .sv-hero-art{justify-self:center;max-width:480px}.site .sv-lede{margin-bottom:8px}}

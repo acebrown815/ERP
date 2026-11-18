@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 
+import { ServicesHeroArt } from "@/components/site/hero-art";
 import { ServiceArt } from "@/components/site/service-art";
 import { companyName } from "@/lib/company-name";
 import { SERVICES } from "@/lib/services";
@@ -18,12 +19,19 @@ export default async function ServicesPage() {
     <div className="sv">
       <header className="sv-hero">
         <div className="shell">
+          <div className="sv-hero-grid">
+            <div>
           <p className="legal-eyebrow"><span className="pulse" /> SERVICES</p>
           <h1>Everything we build,<br /><span className="gradient-text">in one place.</span></h1>
           <p className="sv-lede">
             From AI agents and team training to data platforms, enterprise systems, cloud and security. {name} plans,
             builds and supports each one around how your business actually works.
           </p>
+            </div>
+            <div className="sv-hero-art">
+              <ServicesHeroArt />
+            </div>
+          </div>
           <nav className="sv-jump" aria-label="Jump to a service">
             {SERVICES.map((s, i) => (
               <a key={s.slug} href={`#${s.slug}`}><span>{String(i + 1).padStart(2, "0")}</span>{s.title}</a>
