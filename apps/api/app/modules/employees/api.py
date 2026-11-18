@@ -21,7 +21,6 @@ from app.modules.employees.service import (
     is_full_time,
     is_restricted,
     names,
-    normalize_profile_name,
     profile_names,
     set_bidding_profile_names,
 )
@@ -47,7 +46,6 @@ __all__ = [
     "is_full_time",
     "is_restricted",
     "names",
-    "normalize_profile_name",
     "profile_names",
     "set_bidding_profile_names",
 ]

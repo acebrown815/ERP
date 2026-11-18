@@ -81,7 +81,7 @@ export default function OverviewPage() {
               value={cashNow !== undefined ? formatAmount(cashNow) : cash.isError ? "—" : undefined}
               unit={base}
               tone={cashNow !== undefined && sign(cashNow) <= 0 ? "bad" : undefined}
-              hint={<TileLink href="/reports/cash-flow">All money accounts at today&apos;s rates</TileLink>}
+              hint="All money accounts at today's rates"
             />
             <StatTile
               label="Active customers"

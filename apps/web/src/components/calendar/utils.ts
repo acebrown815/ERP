@@ -1,7 +1,5 @@
 /** Calendar date helpers. Dates are "YYYY-MM-DD" strings in the viewer's local time. */
 
-export const DAY_MS = 86_400_000;
-
 export function iso(d: Date): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }

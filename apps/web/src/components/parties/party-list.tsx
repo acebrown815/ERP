@@ -84,7 +84,7 @@ export function PartyList({ kind }: { kind: PartyKind }) {
         </div>
         {tree ? <CustomerTree showInactive={showInactive} /> : <DataTable columns={columns} data={parties.data?.items} isLoading={parties.isLoading} error={parties.error}
           getRowId={(p) => p.id} pagination={parties.data && { page, pageSize: 25, total: parties.data.total, onPageChange: setPage }}
-          empty={<EmptyState title={`No ${label.many.toLowerCase()} yet`} description="Add them here, or import a CSV under Settings → Data Import." />} />}
+          empty={<EmptyState title={`No ${label.many.toLowerCase()} yet`} description="Add them here, or import a CSV under Settings → Data & Backups." />} />}
       </Card>
       {creating && <PartyDialog kind={kind} party={null} onClose={() => setCreating(false)} />}
     </>

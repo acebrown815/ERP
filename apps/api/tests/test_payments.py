@@ -63,9 +63,6 @@ async def test_reference_scenario_receipt(admin, scenario) -> None:  # type: ign
     ]
     assert draft["status"] == "draft" and draft["number"].startswith("PE-2026-")
 
-    saved_preview = (await admin.get(f"{PE}/{draft['id']}/preview")).json()
-    assert saved_preview["ok"] and saved_preview["allocated_total"] == "10000.00"
-
     submitted = (await admin.post(f"{PE}/{draft['id']}/submit", headers=idem())).json()
     assert submitted["status"] == "submitted" and submitted["base_amount"] == "10000.0000"
     assert {a["employee_name"]: a["amount"] for a in submitted["allocations"]} == {

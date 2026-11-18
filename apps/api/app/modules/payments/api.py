@@ -1,8 +1,7 @@
 """Public facade of the payments module."""
 
-from app.modules.payments.models import PaymentAccount, PaymentEntry
+from app.modules.payments.models import PaymentAccount
 from app.modules.payments.service import (
-    create_payment_account,
     employee_project_totals,
     fee_totals,
     has_employee_payments,
@@ -18,8 +17,6 @@ from app.modules.payments.service import (
 
 __all__ = [
     "PaymentAccount",
-    "PaymentEntry",
-    "create_payment_account",
     "employee_project_totals",
     "fee_totals",
     "has_employee_payments",

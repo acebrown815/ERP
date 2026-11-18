@@ -35,9 +35,8 @@ COLUMNS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
 HEADER_ROW = [header for _, header, _ in COLUMNS]
 # A tab of the bids sheet assigned to a platform: the tab gives the platform, and the tab's owner is the person.
 TAB_HEADER_ROW = [header for name, header, _ in COLUMNS if name not in ("platform", "person")]
-# Only these need filling in (Date and Title on every row; Link whenever there is one). The rest is optional: an
+# Only Date and Title must be filled in on every row, and Link whenever there is one. The rest is optional: an
 # empty Status is Submitted, Type follows the platform (service.default_kind), Rate type is None without an amount.
-MAIN_COLUMNS = ["Date", "Title", "Link"]
 
 LABELS = {
     "kind": {"proposal": "Proposal", "application": "Application", "assessment": "Assessment"},

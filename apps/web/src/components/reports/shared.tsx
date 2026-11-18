@@ -3,7 +3,6 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 
-import { Select } from "@/components/ui/input";
 import { formatAmount } from "@/lib/money";
 import { cn } from "@/lib/utils";
 
@@ -23,17 +22,6 @@ export function Basis({ kind }: { kind: "periods" | "dates" | "all" }) {
 
 /** "Oct 2026 (transition)" → "Oct 2026*" for chart axes. */
 export const shortLabel = (label: string) => label.replace(" (transition)", "*");
-
-const monthsLabel = (n: number) => (n === 0 ? "All time" : n === 1 ? "This month" : n === 12 ? "Last year" : n % 12 === 0 ? `Last ${n / 12} years` : `Last ${n} months`);
-
-/** Months to show; 0 means all time (only where the report supports it). */
-export function MonthsSelect({ value, onChange, options = [3, 6, 12, 24] }: { value: number; onChange: (n: number) => void; options?: number[] }) {
-  return (
-    <Select aria-label="Months" className="w-36" value={value} onChange={(e) => onChange(Number(e.target.value))}>
-      {options.map((n) => <option key={n} value={n}>{monthsLabel(n)}</option>)}
-    </Select>
-  );
-}
 
 type Drill = { party_id?: string | null; employee_id?: string | null; payment_account_id?: string | null; direction?: string; from?: string; to?: string };
 

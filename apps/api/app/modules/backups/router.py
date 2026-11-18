@@ -62,16 +62,11 @@ async def list_backups(_: CurrentUser = Depends(require("backups.manage"))) -> B
     )
 
 
-@router.get("/job", response_model=JobOut | None)
-async def current_job(_: CurrentUser = Depends(require("backups.manage"))) -> JobOut | None:
-    return _job_out(service.read_job())
-
-
 @router.post("", response_model=JobOut, status_code=202)
 async def create_backup(
     user: CurrentUser = Depends(require("backups.manage")), session: AsyncSession = Depends(get_session)
 ) -> JobOut:
-    """Start a backup in the background; follow it with GET /backups/job."""
+    """Start a backup in the background; GET /backups shows how it is going."""
     job = service.start_backup(by=user.email)
     await audit.record(session, actor_id=user.id, action="backup.started", entity_type="backup")
     await session.commit()

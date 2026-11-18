@@ -1,11 +1,10 @@
 """Public facade of the accounting module. `post_journal` is the only way to write to the ledger."""
 
-from app.modules.accounting.models import MONEY_ACCOUNT_TYPES, Account, JournalEntry
+from app.modules.accounting.models import MONEY_ACCOUNT_TYPES, Account
 from app.modules.accounting.reports import holdings
 from app.modules.accounting.service import (
     LineIn,
     PLDay,
-    PLLine,
     PreparedLine,
     account_by_code,
     account_by_system_key,
@@ -31,10 +30,8 @@ from app.modules.accounting.service import (
 __all__ = [
     "MONEY_ACCOUNT_TYPES",
     "Account",
-    "JournalEntry",
     "LineIn",
     "PLDay",
-    "PLLine",
     "PreparedLine",
     "account_by_code",
     "account_by_system_key",

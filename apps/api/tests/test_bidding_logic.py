@@ -12,7 +12,7 @@ from typing import Any
 import pytest
 
 from app.modules.bidding import service, sheets, snapshot
-from app.modules.bidding.cache import SnapshotCache, job_tab_names
+from app.modules.bidding.cache import SnapshotCache
 from app.modules.bidding.normalize import job_identity, name_key, parse_date, parse_score, url_key
 from app.modules.bidding.sheets import BidsClient, JobsClient, SheetsError, WebApp
 from tests.bidding_fixtures import BID_HEADER, bid_row, sample_bid_tabs, sample_job_tabs
@@ -197,7 +197,6 @@ def test_jobs_client_pages_through_read_columns() -> None:
     assert [r["company"] for r in tab.rows] == ["", "", ""]  # missing columns are padded
     assert fake.posts[0]["action"] == "read_columns" and fake.posts[1]["offset"] == 2
     assert fake.posts[0]["sheet"] == "US - Software" and fake.posts[0]["token"] == "tok"
-    assert job_tab_names(" US - Software , ,EU - Data") == ["US - Software", "EU - Data"]
 
 
 # ---- joining ------------------------------------------------------------------------------------------------

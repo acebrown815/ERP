@@ -16,7 +16,6 @@ export const TASK_STATUSES = [
   { key: "done", label: "Done" },
 ] as const;
 
-export type TaskStatus = (typeof TASK_STATUSES)[number]["key"];
 
 export const STATUS_LABEL: Record<string, string> = Object.fromEntries(TASK_STATUSES.map((s) => [s.key, s.label]));
 

@@ -161,7 +161,7 @@ External monitoring: point an uptime checker at `https://chonryong.com/api/healt
 
 There are two independent kinds of backup:
 
-| | App backups (Settings → Backups) | Database dumps (`backup` service) |
+| | App backups (Settings → Data & Backups) | Database dumps (`backup` service) |
 |---|---|---|
 | Made by | The worker every night, or **Back up now** | The `backup` container daily at `BACKUP_HOUR` |
 | Contains | All business data and attachment files (not sign-in sessions) | The whole database |
@@ -173,7 +173,7 @@ Both keep nightly copies `BACKUP_KEEP_DAYS` days.
 
 ### App backups
 
-**Settings → Backups** (Administrators, permission `backups.manage`) lists every backup and can make one now, download one, upload one from another installation, delete one, and restore one.
+**Settings → Data & Backups → Backups** (Administrators, permission `backups.manage`) lists every backup and can make one now, download one, upload one from another installation, delete one, and restore one.
 
 Restoring asks for your password, then runs in the background:
 

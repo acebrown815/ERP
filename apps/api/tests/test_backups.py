@@ -23,7 +23,7 @@ def empty_backups_dir() -> None:
 
 async def wait_for_job(c: httpx.AsyncClient) -> dict:
     for _ in range(600):
-        job = (await c.get(f"{B}/job")).json()
+        job = (await c.get(B)).json()["job"]
         if job["state"] != "running":
             return job
         await asyncio.sleep(0.1)

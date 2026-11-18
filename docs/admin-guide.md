@@ -12,11 +12,11 @@ How to set up and run the ERP day to day. For servers, backups and monitoring se
 6. **Custom categories** (Settings → Custom Categories): payment methods, purposes, income/expense categories (with default accounts), project types, event types.
 7. **Users and roles** (Settings → Users / Roles & Permissions): Administrator, Finance Manager, Project Manager, Employee. Link each person's sign-in to their employee record so they see their own salary, tasks and calendar.
 8. **Employees and departments** (Employees → Directory), then **salary formulas** (Employees → Salary Formulas) and assign each employee a formula.
-9. **Opening balances** (Accounting → Journal Entries → Opening balances) if you are moving from another system. Customers, suppliers, employees and projects can be imported (Settings → Data Import).
+9. **Opening balances** (Accounting → Journal Entries → Opening balances) if you are moving from another system. Customers, suppliers, employees and projects can be imported (Settings → Data & Backups → Data Import).
 
 **Bidding** (Settings → Bidding Sheets): under Connections, paste each sheet's web app URL and secret, Test, and Save (details in operations.md → Bidding sheets). Then give each bidder a *bidding profile name* for every tab their extension writes to (its Sheet Tab Name), or let them set their own on My Bidding → Profile. One employee can have several, and their bids are added together. A tab nobody has claimed is listed as unclaimed.
 
-**Backups** (Settings → Backups): a backup is made every night. Download one now and then and keep it off the server. Restoring a backup replaces all data; the data before the restore is kept as a "Before restore" backup. To move everything from one installation to another, back up and download on the old one, then upload and restore on the new one.
+**Backups** (Settings → Data & Backups → Backups): a backup is made every night. Download one now and then and keep it off the server. Restoring a backup replaces all data; the data before the restore is kept as a "Before restore" backup. To move everything from one installation to another, back up and download on the old one, then upload and restore on the new one.
 
 ## 2. Every day
 
@@ -36,7 +36,7 @@ How to set up and run the ERP day to day. For servers, backups and monitoring se
 4. After the month ends, **close the salary period**. Its figures freeze, and receipts or employee expenses dated in it can no longer be submitted or cancelled. Only an Administrator can reopen it (with a reason; audited).
 5. **Close the accounting month** (Settings → Accounting Periods) once the books are checked.
 6. Review **Reports**. Start with:
-   - **Overview**: last month's income and profit against the month before, cash and runway, and a short list of what changed and what needs attention, each linking to the report with the detail.
+   - **Overview**: last month's income and profit against the month before, cash held now, and a short list of what changed and what needs attention, each linking to the report with the detail.
    - **Watchlist**: what left its usual pattern, up to today. "Now" is the last 30 days and "usual" the average 30 days over the six months before, and each employee, customer and project is compared with its own usual level, so small or new ones aren't flagged for being small. Three tabs: *Findings*, and *Customers* and *Projects*, which describe every customer who paid in the last 90 days and every active project: how often they pay (usual gap, and the last 3), how much (usual payment, and the last 3), the last 90 days against the 90 before, and when the next payment is expected.
      - *Employees*: revenue that stopped, fell below half of usual or rose to two and a half times it (worth checking it was credited to the right person); no revenue for 90 days; expenses tagged to them far above their usual, or over half of what they bring in; salary earned with no net revenue or above half of it (the last 3 finished salary periods, as salary is calculated per period); and net revenue under a quarter of the team's middle figure.
      - *Customers* (only those who paid in the last 90 days; anyone silent longer is gone, not an alert): no payment for over twice their usual gap (and at least 30 days); paying less often (the last 3 gaps over twice the usual) or much more often; the last 3 payments under half, or over two and a half times, their usual payment; a last payment under 40% of their usual one; and under half as much in the last 90 days as in the 90 before.
@@ -49,7 +49,6 @@ How to set up and run the ERP day to day. For servers, backups and monitoring se
 
    The other reports:
    - **Monthly Summary**: income, costs, profit and margin per month with a chart, change against the previous month, year to date, and cash in, out and held.
-   - **Cash Flow & Runway**: income received, expenses and salary paid, and owner capital and drawings per month (transfers between your own accounts left out), cash held at each month end (in total and per currency), fees by account, and how many months the cash lasts at the recent pace. Needs opening balances to be right.
    - **Customer Analysis**: revenue per customer per month, how much depends on the biggest customers, and customers who have gone quiet (no payment for 60+ days).
    - **Income & Expense Trends**: per category and per supplier or customer, month by month, with the biggest changes between the last two full months.
    - **Employee Performance**: per person, revenue brought in (net of their tagged expenses), salary earned, what is left for the company, salary as a % of revenue, and revenue per hour logged.

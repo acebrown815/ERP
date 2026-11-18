@@ -136,7 +136,7 @@ export default function TrendsPage() {
         title="Income & expenses"
         description={own
           ? <>Your own share, month by month: the revenue credited to you, and the expenses tagged to you or split with you, per account and category and per customer or supplier.<Basis kind="periods" /></>
-          : <>Month by month per account and category, and per supplier or customer, with what changed most. For cash held and runway, see <Link href="/reports/cash-flow" className="underline">Cash flow &amp; runway</Link>.<Basis kind="periods" /></>}
+          : <>Month by month per account and category, and per supplier or customer, with what changed most.<Basis kind="periods" /></>}
         actions={
           <>
             <DateRange {...range} onChange={setRange} wholePeriods />

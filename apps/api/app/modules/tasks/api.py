@@ -2,7 +2,6 @@
 
 from app.modules.tasks.models import Task
 from app.modules.tasks.service import (
-    Activity,
     activity,
     assignees,
     counts,
@@ -15,7 +14,6 @@ from app.modules.tasks.service import (
 )
 
 __all__ = [
-    "Activity",
     "Task",
     "activity",
     "assignees",

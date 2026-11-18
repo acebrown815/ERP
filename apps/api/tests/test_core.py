@@ -7,7 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import ids
 from app.core.db import SessionLocal
-from app.core.money import allocate, quantize, to_decimal
+from app.core.money import allocate, quantize
 from app.core.numbering import next_number
 from app.core.outbox import OutboxEvent, emit, on_event, process_batch
 
@@ -43,12 +43,6 @@ class TestAllocate:
             allocate(D(1), [D(0)])
         with pytest.raises(ValueError):
             allocate(D(1), [D(-1), D(2)])
-
-
-def test_float_money_rejected() -> None:
-    with pytest.raises(TypeError):
-        to_decimal(0.1)  # type: ignore[arg-type]
-    assert to_decimal("0.1") + to_decimal("0.2") == D("0.3")
 
 
 def test_uuid7_version_and_order() -> None:

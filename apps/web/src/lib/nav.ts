@@ -2,7 +2,6 @@ import { hasGrant, type Scope } from "@/lib/grants";
 import {
   ArrowLeftRight,
   BadgePercent,
-  Banknote,
   BarChart3,
   BookOpenText,
   Briefcase,
@@ -78,6 +77,12 @@ export type NavItem = {
 export const BID_TABS: NavItem[] = [
   { label: "Bidding Sheets", href: "/settings/bidding", icon: Sheet, anyOf: ["bidding.manage"] },
   { label: "Platforms", href: "/settings/bid-platforms", icon: MonitorSmartphone, anyOf: ["platform_bids.manage"] },
+];
+
+/** Settings → Data & Backups: bringing existing data in, and keeping copies of it. */
+export const DATA_TABS: NavItem[] = [
+  { label: "Data Import", href: "/settings/imports", icon: Upload, anyOf: ["imports.manage"] },
+  { label: "Backups", href: "/settings/backups", icon: DatabaseBackup, anyOf: ["backups.manage"] },
 ];
 
 /** Settings → Finance Setup. The first is open to every staff member, so the entry's href always works. */
@@ -182,7 +187,6 @@ export const NAV: NavSection[] = [
       { label: "Watchlist", href: "/reports/watchlist", icon: Radar, anyOf: ["reports.financial", "reports.my_performance"], hideForHire: true },
       { label: "Brokers", href: "/reports/brokers", icon: Network, anyOf: ["reports.financial"] },
       { label: "Monthly Summary", href: "/reports/monthly", icon: CalendarClock, anyOf: ["reports.financial", "salary.read"] },
-      { label: "Cash Flow & Runway", href: "/reports/cash-flow", icon: Banknote, anyOf: ["reports.financial"] },
       // Finance: the whole company. Employees (reports.my_performance): their own share.
       { label: "Customer & Supplier Analysis", href: "/reports/parties", icon: Handshake, anyOf: ["reports.financial", "reports.my_performance"], hideForHire: true },
       { label: "Income & Expenses", href: "/reports/trends", icon: LineChart, anyOf: ["reports.financial", "reports.my_performance"], hideForHire: true },
@@ -206,10 +210,10 @@ export const NAV: NavSection[] = [
       // One entry for the three; the screen shows them as tabs (settings/(money)/layout.tsx).
       { label: "Finance Setup", href: "/settings/currencies", icon: Coins, hideForHire: true, tabs: MONEY_TABS },
       { label: "AI", href: "/settings/ai", icon: Sparkles, anyOf: ["settings.manage"] },
-      { label: "Data Import", href: "/settings/imports", icon: Upload, anyOf: ["imports.manage"] },
       // One entry for both; the screen shows them as tabs (settings/(bids)/layout.tsx).
       { label: "Bids", href: "/settings/bidding", icon: Sheet, anyOf: ["bidding.manage", "platform_bids.manage"], tabs: BID_TABS },
-      { label: "Backups", href: "/settings/backups", icon: DatabaseBackup, anyOf: ["backups.manage"] },
+      // One entry for both; the screen shows them as tabs (settings/(data)/layout.tsx).
+      { label: "Data & Backups", href: "/settings/imports", icon: DatabaseBackup, anyOf: ["imports.manage", "backups.manage"], tabs: DATA_TABS },
       { label: "Audit Log", href: "/settings/audit-logs", icon: History, anyOf: ["audit.read"] },
       { label: "System Checks", href: "/settings/system", icon: HeartPulse, anyOf: ["audit.read:all"] },
     ],

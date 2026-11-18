@@ -155,12 +155,6 @@ class JournalOut(BaseModel):
     lines: list[LineOut] = []
 
 
-class JournalPreviewOut(BaseModel):
-    lines: list[LineOut]
-    total_debit: Decimal
-    total_credit: Decimal
-
-
 # ---- accounts --------------------------------------------------------------------------------------
 
 
@@ -426,18 +420,6 @@ async def get_journal_entry(
 ) -> JournalOut:
     entry, lines = await service.get_entry(session, entry_id)
     return await journal_out(session, entry, lines)
-
-
-@router.post("/journal-entries/preview", response_model=JournalPreviewOut)
-async def preview_journal(
-    body: JournalIn, _: CurrentUser = Depends(require("journals.post")), session: AsyncSession = Depends(get_session)
-) -> JournalPreviewOut:
-    prepared = await service.prepare_lines(session, [ln.to_service() for ln in body.lines])
-    return JournalPreviewOut(
-        lines=await _lines_out(session, prepared),
-        total_debit=sum((p.debit for p in prepared), Decimal(0)),
-        total_credit=sum((p.credit for p in prepared), Decimal(0)),
-    )
 
 
 @router.post("/journal-entries", response_model=JournalOut, status_code=201)

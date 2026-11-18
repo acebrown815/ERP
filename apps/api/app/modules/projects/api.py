@@ -1,11 +1,10 @@
 """Public facade of the projects module."""
 
-from app.modules.projects.models import PRIORITIES, Milestone, Project
+from app.modules.projects.models import Milestone, Project
 from app.modules.projects.service import (
     add_alias,
     alias_list,
     can_manage,
-    can_manage_id,
     create,
     customer_ids_for,
     deadlines_between,
@@ -28,13 +27,11 @@ from app.modules.projects.service import (
 )
 
 __all__ = [
-    "PRIORITIES",
     "Milestone",
     "Project",
     "add_alias",
     "alias_list",
     "can_manage",
-    "can_manage_id",
     "create",
     "customer_ids_for",
     "deadlines_between",

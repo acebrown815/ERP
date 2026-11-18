@@ -726,23 +726,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/journal-entries/preview": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Preview Journal */
-        post: operations["preview_journal_api_v1_journal_entries_preview_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/journal-entries/{entry_id}/reverse": {
         parameters: {
             query?: never;
@@ -1321,23 +1304,6 @@ export interface paths {
         head?: never;
         /** Update Entry */
         patch: operations["update_entry_api_v1_payment_entries__pe_id__patch"];
-        trace?: never;
-    };
-    "/api/v1/payment-entries/{pe_id}/preview": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Preview Saved */
-        get: operations["preview_saved_api_v1_payment_entries__pe_id__preview_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
         trace?: never;
     };
     "/api/v1/payment-entries/{pe_id}/submit": {
@@ -2690,26 +2656,9 @@ export interface paths {
         put?: never;
         /**
          * Create Backup
-         * @description Start a backup in the background; follow it with GET /backups/job.
+         * @description Start a backup in the background; GET /backups shows how it is going.
          */
         post: operations["create_backup_api_v1_backups_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/backups/job": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Current Job */
-        get: operations["current_job_api_v1_backups_job_get"];
-        put?: never;
-        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -6497,15 +6446,6 @@ export interface components {
              * @default []
              */
             lines: components["schemas"]["LineOut"][];
-        };
-        /** JournalPreviewOut */
-        JournalPreviewOut: {
-            /** Lines */
-            lines: components["schemas"]["LineOut"][];
-            /** Total Debit */
-            total_debit: string;
-            /** Total Credit */
-            total_credit: string;
         };
         /** LedgerOut */
         LedgerOut: {
@@ -11771,39 +11711,6 @@ export interface operations {
             };
         };
     };
-    preview_journal_api_v1_journal_entries_preview_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["JournalIn"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["JournalPreviewOut"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     reverse_journal_api_v1_journal_entries__entry_id__reverse_post: {
         parameters: {
             query?: never;
@@ -13276,37 +13183,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EntryOut"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    preview_saved_api_v1_payment_entries__pe_id__preview_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                pe_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PaymentPreviewOut"];
                 };
             };
             /** @description Validation Error */
@@ -15973,26 +15849,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["JobOut"];
-                };
-            };
-        };
-    };
-    current_job_api_v1_backups_job_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["JobOut"] | null;
                 };
             };
         };

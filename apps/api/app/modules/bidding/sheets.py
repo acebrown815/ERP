@@ -12,7 +12,6 @@ read, so retrying is always safe. Ported from job-scraper sheets.py.
 Uses the standard library only (urllib), run in a worker thread so the event loop never blocks.
 """
 
-import asyncio
 import http.client
 import json
 import time
@@ -214,10 +213,6 @@ class JobsClient:
 
     def read_tabs(self, names: list[str]) -> list[JobTab]:
         return [self.read_tab(n) for n in names]
-
-
-async def in_thread[T](fn: Callable[[], T]) -> T:
-    return await asyncio.to_thread(fn)
 
 
 def test_bids(app: WebApp, secret: str) -> list[tuple[str, int]]:

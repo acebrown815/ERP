@@ -104,7 +104,7 @@ describe("an employee's reports", () => {
 
   it("include Customer & Supplier Analysis and Income & Expenses, with their own share", () => {
     expect(hrefs(false)).toEqual(expect.arrayContaining(["/reports/parties", "/reports/trends"]));
-    expect(hrefs(false)).not.toContain("/reports/cash-flow"); // company-only reports stay closed
+    expect(hrefs(false)).not.toContain("/reports/overview"); // company-only reports stay closed
   });
 
   it("leave out Employee Performance when they see only their own salary; My Performance covers it", () => {

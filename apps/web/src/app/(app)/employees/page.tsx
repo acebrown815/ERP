@@ -225,7 +225,7 @@ export default function EmployeesPage() {
         </div>
         <DataTable columns={columns} data={employees.data?.items} isLoading={employees.isLoading} error={employees.error} getRowId={(e) => e.id}
           pagination={employees.data && { page, pageSize: 25, total: employees.data.total, onPageChange: setPage }}
-          empty={<EmptyState title="No employees" description="Add people here or import a CSV under Settings → Data Import." />} />
+          empty={<EmptyState title="No employees" description="Add people here or import a CSV under Settings → Data & Backups." />} />
       </Card>
       {dialog && <EmployeeDialog employee={dialog.employee} onClose={() => setDialog(null)} />}
     </>

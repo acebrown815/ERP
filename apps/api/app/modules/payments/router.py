@@ -806,14 +806,6 @@ async def get_entry(
     return _for_viewer(await _entry_out(session, pe, only_employee=own.id if own else None), user)
 
 
-@router.get("/payment-entries/{pe_id}/preview", response_model=PaymentPreviewOut)
-async def preview_saved(
-    pe_id: uuid.UUID, _: CurrentUser = ReadPayments, session: AsyncSession = Depends(get_session)
-) -> PaymentPreviewOut:
-    pe = await service.get(session, pe_id)
-    return await _preview(session, pe, await attribution.for_payment(session, pe.id))
-
-
 @router.post("/payment-entries", response_model=EntryOut, status_code=201)
 async def create_entry(
     body: EntryCreateIn,

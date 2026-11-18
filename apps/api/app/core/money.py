@@ -3,12 +3,6 @@
 from decimal import ROUND_HALF_UP, Decimal
 
 
-def to_decimal(value: Decimal | int | str) -> Decimal:
-    if isinstance(value, float):
-        raise TypeError("float is not allowed for money; pass str or Decimal")
-    return value if isinstance(value, Decimal) else Decimal(value)
-
-
 def quantize(amount: Decimal, precision: int, rounding: str = ROUND_HALF_UP) -> Decimal:
     return amount.quantize(Decimal(1).scaleb(-precision), rounding=rounding)
 

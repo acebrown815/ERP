@@ -135,8 +135,8 @@ export function overviewFindings(d: OverviewInput): Finding[] {
 
   if (d.cashNow !== undefined && n(d.cashNow) <= 0) {
     out.push({
-      href: "/reports/cash-flow",
-      link: "Cash flow",
+      href: "/settings/payment-accounts",
+      link: "Payment accounts",
       tone: "bad",
       text: `Your accounts add up to ${money(d.cashNow, d.base)}. The balances held before you started using the system are probably missing: enter them as an opening balance.`,
     });

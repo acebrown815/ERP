@@ -172,10 +172,6 @@ class SnapshotCache:
         )
 
 
-def job_tab_names(raw: str) -> list[str]:
-    return [n.strip() for n in raw.split(",") if n.strip()]
-
-
 def from_config(cfg: SourceConfig) -> SnapshotCache:
     bids_reader: BidsReader | None = None
     jobs_reader: JobsReader | None = None

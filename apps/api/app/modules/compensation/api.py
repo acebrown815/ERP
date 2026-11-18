@@ -2,7 +2,6 @@
 
 from app.modules.compensation.engine import FormulaDefinition, Result, calculate
 from app.modules.compensation.service import (
-    Resolved,
     create_assignment,
     default_formula,
     has_assignments,
@@ -15,7 +14,6 @@ from app.modules.compensation.service import (
 
 __all__ = [
     "FormulaDefinition",
-    "Resolved",
     "Result",
     "calculate",
     "create_assignment",
