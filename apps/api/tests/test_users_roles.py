@@ -123,3 +123,48 @@ async def test_permissions_given_automatically_are_not_offered_for_roles(admin) 
     keys = {p["key"] for p in (await admin.get("/api/v1/permissions")).json()}
     assert "payments.read_own" not in keys
     assert {"payments.create", "payments.submit", "payments.cancel"} <= keys
+
+
+async def test_employees_see_no_parties_or_projects_and_project_managers_see_every_party(
+    client_as: ClientFactory,
+) -> None:
+    employee = await client_as("employee")
+    for path in ("/api/v1/parties", "/api/v1/projects", "/api/v1/tasks"):
+        assert (await employee.get(path)).status_code == 403, path
+    me = (await employee.get("/api/v1/auth/me")).json()
+    assert not {"parties.read", "parties.manage", "projects.read", "projects.create_own"} & set(me["permissions"])
+
+    pm = await client_as("project_manager")
+    me = (await pm.get("/api/v1/auth/me")).json()
+    assert me["permissions"]["parties.read"] == "all" and me["permissions"]["parties.manage"] == "all"
+    assert me["permissions"]["projects.read"] == "project"  # still only the projects they're on
+    created = await pm.post("/api/v1/parties", json={"kind": "customer", "name": "Fresh Lead"})
+    assert created.status_code == 201, created.text
+    assert any(p["name"] == "Fresh Lead" for p in (await pm.get("/api/v1/parties")).json()["items"])
+
+
+async def test_employees_choose_only_their_own_projects_when_recording_a_payment(client_as: ClientFactory) -> None:
+    from tests.factories import customer, employee, project
+    from tests.test_employee_payments import grant_employees
+
+    await grant_employees()  # employees record their own payments only once an administrator allows it
+
+    staff = await client_as("employee")
+    me = await employee("Erin Employee", user_id=staff.user_id)  # type: ignore[attr-defined]
+    other = await employee("Oscar Other")
+    abc = await customer("Customer ABC")
+    await project("Erin's Site", abc, [(me, None)])
+    await project("Someone Else's App", abc, [(other, None)])
+
+    assert (await staff.get("/api/v1/projects")).status_code == 403
+    choices = (await staff.get("/api/v1/projects/choices")).json()
+    assert [c["name"] for c in choices] == ["Erin's Site"]
+    assert set(choices[0]) == {
+        "id",
+        "name",
+        "number",
+        "status",
+        "manager_employee_id",
+        "hire_employee_id",
+        "hire_name",
+    }  # names only: no money, team or customer

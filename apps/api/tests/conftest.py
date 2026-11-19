@@ -73,8 +73,35 @@ async def db() -> AsyncIterator[AsyncSession]:
         yield session
 
 
+# Employees see no projects by default. Running one's own project (and selecting a hire) or working tasks on a
+# project is still possible through a custom role an administrator sets up: this one, for the tests of those flows.
+PROJECT_OWNER = "project_owner"
+PROJECT_OWNER_EXTRA = {"projects.read": "project", "projects.create_own": "own", "tasks.update_own": "own"}
+
+
+async def _ensure_project_owner_role(session: AsyncSession) -> None:
+    from sqlalchemy import select
+
+    from app.modules.rbac.models import Role, RolePermission
+
+    if (await session.execute(select(Role).where(Role.key == PROJECT_OWNER))).scalar_one_or_none():
+        return
+    employee = await rbac.role_by_key(session, "employee")  # as seeded and migrated
+    rows = await session.execute(
+        select(RolePermission.permission, RolePermission.scope).where(RolePermission.role_id == employee.id)
+    )
+    grants = {p: s for p, s in rows.all()} | PROJECT_OWNER_EXTRA
+    role = Role(key=PROJECT_OWNER, name="Project Owner", description="Employee who runs own projects (tests)")
+    session.add(role)
+    await session.flush()
+    session.add_all(RolePermission(role_id=role.id, permission=p, scope=s) for p, s in grants.items())
+    await session.flush()
+
+
 async def create_user(email: str, role_key: str | None, *, name: str | None = None, password: str = PASSWORD) -> str:
     async with SessionLocal() as session:
+        if role_key == PROJECT_OWNER:
+            await _ensure_project_owner_role(session)
         role_ids = [(await rbac.role_by_key(session, role_key)).id] if role_key else []
         user = await auth.create_user(
             session,

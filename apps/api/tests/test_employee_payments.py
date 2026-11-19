@@ -38,7 +38,7 @@ class Team:
 @pytest.fixture
 async def team(client_as: ClientFactory) -> Team:
     await grant_employees()
-    me = await client_as("employee")
+    me = await client_as("project_owner")
     me_id = await factories.employee("Me", user_id=me.user_id)  # type: ignore[attr-defined]
     colleague_id = await factories.employee("Colleague")
     customer = await factories.customer("My Client")
@@ -158,7 +158,7 @@ async def test_a_receipt_must_be_for_one_of_their_projects_and_its_customer(team
 
 
 async def test_employees_without_the_permission_cannot_record(client_as: ClientFactory) -> None:
-    me = await client_as("employee")
+    me = await client_as("project_owner")
     await factories.employee("Me", user_id=me.user_id)  # type: ignore[attr-defined]
     assert (await create(me, await expense_body())).status_code == 403
     assert (await me.get(f"{PE}/party-choices", params={"direction": "pay"})).status_code == 403

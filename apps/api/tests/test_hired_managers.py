@@ -82,7 +82,7 @@ async def test_hire_options_give_names_only_and_skip_former_hires(
     former = await _create_hire(admin, "Former Hire", status="terminated")
     await employee("Regular Person")
 
-    staff_view = await client_as("employee")
+    staff_view = await client_as("project_owner")
     await employee("Full Timer", user_id=staff_view.user_id)  # type: ignore[attr-defined]
     res = await staff_view.get(f"{API}/hires/options")
     assert res.status_code == 200, res.text

@@ -61,7 +61,8 @@ DEFAULT_ROLES: list[dict] = [
             "reports.my_performance": OWN,
             "audit.read": OWN,
             "categories.manage.delivery": A,
-            "parties.read": P,
+            "parties.read": A,
+            "parties.manage": A,
             "employees.read": P,
             "revenue.read": OWN,
             "projects.read": P,
@@ -78,7 +79,7 @@ DEFAULT_ROLES: list[dict] = [
     {
         "key": "employee",
         "name": "Employee",
-        "description": "Own profile, tasks, calendar, revenue and salary (read-only).",
+        "description": "Own profile, calendar, revenue and salary (read-only). No parties or projects.",
         "grants": {
             "reports.my_performance": OWN,
             "audit.read": OWN,
@@ -88,8 +89,6 @@ DEFAULT_ROLES: list[dict] = [
             "comp_formulas.read": OWN,
             "salary.read": OWN,
             "hired_managers.read": OWN,
-            "projects.read": P,
-            "projects.create_own": OWN,
             "tasks.update_own": OWN,
             "bidding.read": OWN,
             "platform_bids.read": A,

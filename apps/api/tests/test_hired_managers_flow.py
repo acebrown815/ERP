@@ -42,7 +42,7 @@ async def _ptype() -> str:
 
 
 async def _manager(client_as: ClientFactory, name: str) -> Person:
-    client = await client_as("employee")
+    client = await client_as("project_owner")
     return Person(await employee(name, user_id=client.user_id), client)  # type: ignore[attr-defined]
 
 

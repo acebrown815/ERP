@@ -3,6 +3,7 @@
 import { useQuery } from "@tanstack/react-query";
 
 import { api } from "@/lib/api";
+import { useMeQuery } from "@/lib/session";
 import type {
   Account,
   Company,
@@ -57,11 +58,19 @@ export function useHireOptions(enabled = true) {
   return useQuery({ queryKey: ["hire-options"], queryFn: () => api.get<HireOption[]>("/hires/options"), enabled });
 }
 
+/** Projects to choose from. Without projects.read (employees), the names of the projects they're on, from
+ * /projects/choices: enough to pick one when recording a payment. */
 export function useProjects(enabled = true) {
+  const me = useMeQuery();
+  const full = !!me.data && "projects.read" in me.data.permissions;
+  const choices = !!me.data && "payments.create" in me.data.permissions;
   return useQuery({
-    queryKey: ["projects", "all"],
-    queryFn: async () => (await api.get<Page<Project>>("/projects", { page_size: 200 })).items,
-    enabled,
+    queryKey: ["projects", full ? "all" : "choices"],
+    queryFn: async () =>
+      full
+        ? (await api.get<Page<Project>>("/projects", { page_size: 200 })).items
+        : await api.get<Project[]>("/projects/choices"),
+    enabled: enabled && (full || choices),
   });
 }
 

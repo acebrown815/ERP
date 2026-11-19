@@ -114,9 +114,9 @@ async def test_project_members_and_manager_scope(admin) -> None:  # type: ignore
         listed = (await c.get("/api/v1/projects")).json()
         assert [p["name"] for p in listed["items"]] == ["ABC Portal"]
         assert (await c.get(f"/api/v1/projects/{theirs}")).status_code == 404
-        # Customers visible to a PM are those of their projects.
+        # A PM sees every customer, not only those of their projects.
         parties = (await c.get("/api/v1/parties")).json()
-        assert [p["name"] for p in parties["items"]] == ["ABC"]
+        assert sorted(p["name"] for p in parties["items"]) == ["ABC", "XYZ"]
         team = (await c.get("/api/v1/employees")).json()
         assert {e["full_name"] for e in team["items"]} == {"Peter PM", "A", "B"}
 

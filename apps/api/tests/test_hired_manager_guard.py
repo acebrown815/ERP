@@ -300,7 +300,7 @@ async def test_a_restricted_person_on_a_formula_is_still_calculated_for_staff(
     from app.core.db import SessionLocal
     from app.modules.compensation import api as compensation
 
-    client = await client_as("employee")
+    client = await client_as("project_owner")
     person = await _person(admin, client, "Paid Contractor", "contractor")
     async with SessionLocal() as s:
         formula = await compensation.default_formula(s)
@@ -319,7 +319,7 @@ async def test_a_restricted_person_on_a_formula_is_still_calculated_for_staff(
 async def test_changing_employment_type_changes_access_at_once(
     admin: httpx.AsyncClient, client_as: ClientFactory
 ) -> None:
-    client = await client_as("employee")
+    client = await client_as("project_owner")
     person = await _person(admin, client, "Changing Person", "full_time")
     assert (await client.get(f"{API}/me/salary")).status_code == 200
     current = (await admin.get(f"{API}/employees/{person.id}")).json()
@@ -350,7 +350,7 @@ async def test_only_full_time_employees_can_select_a_hire(
     admin: httpx.AsyncClient, client_as: ClientFactory, employment: str
 ) -> None:
     hire = await _hire(admin, client_as)
-    client = await client_as("employee")
+    client = await client_as("project_owner")
     body = {
         "full_name": "Part Person",
         "employment_type_category_id": await category_id("employment_type", employment),

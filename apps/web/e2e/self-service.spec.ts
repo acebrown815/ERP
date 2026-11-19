@@ -21,6 +21,8 @@ test("with Own records in Settings → Roles, an employee records, cancels and a
   await grantOwn(admin, "Create payment entries");
   await grantOwn(admin, "Submit payment entries");
   await grantOwn(admin, "Cancel and amend payment entries");
+  // Employees see no projects by default; running their own (with a hire) is opted into here too.
+  await grantOwn(admin, "Create and run own projects, and select a hire");
   await admin.getByRole("button", { name: "Save permissions" }).click();
   await expect(admin.getByText("Permissions for Employee saved")).toBeVisible();
   await admin.close();

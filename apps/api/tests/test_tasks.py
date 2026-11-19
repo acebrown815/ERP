@@ -41,7 +41,7 @@ def test_rank_between_is_strictly_between() -> None:
 
 @pytest.fixture
 async def setup(admin, client_as: ClientFactory) -> dict:  # type: ignore[no-untyped-def]
-    staff = await client_as("employee")
+    staff = await client_as("project_owner")
     abc = await customer("Customer ABC")
     a = await employee("Employee A", user_id=staff.user_id)
     b = await employee("Employee B")
@@ -150,7 +150,7 @@ async def test_subtasks_dependencies_time_comments_timeline(admin, setup) -> Non
 
 async def test_outsiders_cannot_see_tasks(admin, client_as: ClientFactory, setup) -> None:  # type: ignore[no-untyped-def]
     t = await new_task(admin, setup["project"], "Secret")
-    outsider = await client_as("employee")  # not linked to an employee on the project
+    outsider = await client_as("project_owner")  # not linked to an employee on the project
     assert (await outsider.get(f"{API}/tasks/{t['id']}")).status_code == 404
     assert (await outsider.get(f"{API}/tasks")).json()["items"] == []
 

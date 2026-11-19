@@ -73,7 +73,7 @@ async def test_an_employee_reads_their_own_log_and_their_hired_managers(client_a
     assert (await avery.client.get("/api/v1/audit-logs/verify")).status_code == 403
 
     # Without an employee record: what they did, and changes to their own sign-in.
-    loner = await client_as("employee")
+    loner = await client_as("project_owner")
     me = loner.user_id  # type: ignore[attr-defined]
     rows = (await loner.get("/api/v1/audit-logs")).json()["items"]
     assert rows and all(r["actor_user_id"] == me or (r["entity_type"], r["entity_id"]) == ("user", me) for r in rows)

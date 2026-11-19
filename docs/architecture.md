@@ -1242,7 +1242,7 @@ Each role grant has a scope: `own` (the user's own employee record), `project` (
 | `periods.reopen`, `salary.reopen_period`, `salary.configure_cycle` | all | — | — | — |
 | `payments.create/submit/cancel` | all | all | — | — |
 | `payments.create/submit/cancel` with scope own (their own customer receipts and expenses; payments/own.py) | — | — | — | off by default |
-| `parties.manage` / `parties.read` | all | all / all | — / project (customers) | — |
+| `parties.manage` / `parties.read` | all | all / all | all / all | — |
 | `employees.read` | all | all | project | own |
 | `employees.read_compensation` | all | all | — | own (read-only) |
 | `revenue.read` | all | all | project | own |
@@ -1250,7 +1250,8 @@ Each role grant has a scope: `own` (the user's own employee record), `project` (
 | `salary.adjust`, `salary.close_period` | all | all | — | — |
 | `salary.read` | all | all | — | own |
 | `projects.manage`, `tasks.manage` | all | — | project | — |
-| `projects.create_own` (own projects: the work and the hire, not the money or team) | all | — | — | own |
+| `projects.read` | all | all | project | — (recording a payment, they choose from the names of their projects: `GET /projects/choices`) |
+| `projects.create_own` (own projects: the work and the hire, not the money or team) | all | — | — | off by default (Settings → Roles) |
 | `hired_managers.read` | all | all | — | own |
 | `projects.read_financials` | all | all | project | — |
 | `tasks.update_own` | all | — | project | own |

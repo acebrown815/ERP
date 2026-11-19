@@ -89,6 +89,12 @@ async def team_ids(session: AsyncSession, project_ids: set[uuid.UUID]) -> set[uu
     return set((await session.execute(member.union(manager, hire))).scalars())
 
 
+async def by_ids(session: AsyncSession, ids: set[uuid.UUID]) -> list[Project]:
+    if not ids:
+        return []
+    return list((await session.execute(select(Project).where(Project.id.in_(ids)))).scalars())
+
+
 async def visible_project_ids(session: AsyncSession, user: CurrentUser) -> set[uuid.UUID]:
     """Projects the user manages, is the hire on, or is a member of (the 'project' permission scope)."""
     employee = await employees.for_user(session, user.id)

@@ -202,6 +202,40 @@ async def my_managers(
     return [PersonOut(id=i, full_name=n) for i, n in sorted(names.items(), key=lambda x: x[1].lower())]
 
 
+class ChoiceOut(BaseModel):
+    id: uuid.UUID
+    name: str
+    number: str
+    status: str
+    manager_employee_id: uuid.UUID | None
+    hire_employee_id: uuid.UUID | None
+    hire_name: str | None
+
+
+@router.get("/choices", response_model=list[ChoiceOut])
+async def project_choices(
+    user: CurrentUser = Depends(require("payments.create")),
+    session: AsyncSession = Depends(get_session),
+) -> list[ChoiceOut]:
+    """Names only, of the projects the user is on: to choose one when recording a payment, for people who can't open
+    the project pages (employees)."""
+    ids = await service.visible_project_ids(session, user)
+    rows = [p for p in await service.by_ids(session, ids) if p.status != "cancelled"]
+    hires = await employees.names(session, [p.hire_employee_id for p in rows if p.hire_employee_id])
+    return [
+        ChoiceOut(
+            id=p.id,
+            name=p.name,
+            number=p.number,
+            status=p.status,
+            manager_employee_id=p.manager_employee_id,
+            hire_employee_id=p.hire_employee_id,
+            hire_name=hires.get(p.hire_employee_id) if p.hire_employee_id else None,
+        )
+        for p in sorted(rows, key=lambda p: p.name.lower())
+    ]
+
+
 @router.get("/{project_id}", response_model=ProjectOut)
 async def get_project(
     project_id: uuid.UUID,
