@@ -1,7 +1,5 @@
 import { expect, test } from "@playwright/test";
 
-import { signIn } from "./helpers";
-
 test("visitors see the company page without signing in; the ERP still needs sign-in", async ({ page, request }) => {
   await page.goto("/");
   await expect(page).toHaveURL(/\/$/);
@@ -64,9 +62,9 @@ test("visitors see the company page without signing in; the ERP still needs sign
   expect(robots).toContain("Allow: /$");
   expect(robots).toContain("Disallow: /");
 
+  // Staff sign in at /login directly: the public site carries no sign-in link.
   await page.goto("/");
-  await page.getByRole("banner").getByRole("link", { name: "Staff sign in" }).click();
-  await expect(page).toHaveURL(/\/login$/);
+  await expect(page.getByRole("link", { name: /Staff sign in|Open dashboard/ })).toHaveCount(0);
 });
 
 test("on a phone the page reads in one column", async ({ browser }) => {
@@ -82,13 +80,6 @@ test("on a phone the page reads in one column", async ({ browser }) => {
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.screenshot({ path: "test-results/site-phone.png", fullPage: true });
   await page.close();
-});
-
-test("staff who are signed in can go straight back to the ERP", async ({ page }) => {
-  await signIn(page, "finance@example.com");
-  await page.goto("/");
-  await page.getByRole("banner").getByRole("link", { name: "Open dashboard" }).click();
-  await expect(page).toHaveURL(/\/dashboard$/);
 });
 
 test("the contact form prepares an email to the company", async ({ page }) => {

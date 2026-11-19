@@ -3,7 +3,6 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
-import { AccountLink } from "@/components/site/account-link";
 import { COMPANY } from "@/lib/company";
 import { LOGO } from "@/lib/site";
 
@@ -14,7 +13,7 @@ const NAV = [
   { href: "/faq", label: "FAQ" },
 ];
 
-/** The public site's header: navigation (a menu on phones) and staff sign-in. */
+/** The public site's header: navigation (a menu on phones). Staff sign in at /login. */
 export function SiteHeader({ name }: { name: string }) {
   const [open, setOpen] = useState(false);
 
@@ -41,7 +40,6 @@ export function SiteHeader({ name }: { name: string }) {
           ))}
         </nav>
         <div className="nav-actions">
-          <AccountLink className="button button-small account-link" />
           <button className="menu-toggle" type="button" aria-expanded={open} aria-controls="site-nav" aria-label="Toggle navigation" onClick={() => setOpen((o) => !o)}>
             <span></span><span></span><span></span>
           </button>

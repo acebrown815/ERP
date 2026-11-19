@@ -2,7 +2,6 @@ import { DM_Sans, Space_Grotesk } from "next/font/google";
 import Link from "next/link";
 import type { ReactNode } from "react";
 
-import { AccountLink } from "@/components/site/account-link";
 import { SiteEffects } from "@/components/site/site-effects";
 import { SiteHeader } from "@/components/site/site-header";
 import { COMPANY } from "@/lib/company";
@@ -58,7 +57,6 @@ export default async function SiteLayout({ children }: { children: ReactNode }) 
                 {COMPANY.email && <a href={`mailto:${COMPANY.email}`}>{COMPANY.email}</a>}
                 {COMPANY.phone && <a href={`tel:${COMPANY.phone.replace(/[^\d+]/g, "")}`}>{COMPANY.phone}</a>}
                 {COMPANY.address && <span className="footer-address">{COMPANY.address}</span>}
-                <AccountLink />
               </div>
             </div>
           </div>

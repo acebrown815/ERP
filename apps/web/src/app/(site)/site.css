@@ -419,7 +419,7 @@ body:has(.site[data-theme="dark"]){background:var(--c-ink-950)}
 .site .brand-logo{height:40px;width:40px;border-radius:50%;background:var(--c-ink-0);object-fit:contain;box-shadow:0 4px 25px color-mix(in srgb,var(--c-violet-400) 27%,transparent);flex-shrink:0}
 .site .core-inner img{width:100px;height:100px;border-radius:50%;background:var(--c-ink-0);padding:6px;box-shadow:0 0 30px rgba(255,255,255,0.4)}
 .site .nav-actions{display:flex;align-items:center;gap:10px}
-.site .account-link{border-color:var(--line)}
+
 /* data science: a chart */
 .site .data-art{display:grid;place-items:center}
 .site .chart-card{width:78%;height:160px;border:1px solid color-mix(in srgb,var(--c-violet-400) 33%,transparent);border-radius:12px;background:linear-gradient(150deg,var(--c-ink-700),var(--c-ink-850));padding:16px 18px;position:relative;transform:rotate(-4deg);box-shadow:0 20px 50px rgba(0,0,0,0.467)}
@@ -459,7 +459,7 @@ body:has(.site[data-theme="dark"]){background:var(--c-ink-950)}
 .site[data-theme="light"] .model{background:var(--c-ink-0);box-shadow:var(--card-shadow)}
 .site[data-theme="light"] .brand-logo{box-shadow:0 4px 18px color-mix(in srgb,var(--c-violet-600) 20%,transparent)}
 @media(max-width:1050px){.site .tech-grid{grid-template-columns:repeat(3,1fr)}.site .tech-grid>div{border-bottom:1px solid var(--line)}}
-@media(max-width:760px){.site .tech-grid{grid-template-columns:1fr}.site .tech-grid>div{border-right:0;border-bottom:1px solid var(--line)}.site .tech-grid>div:last-child{border-bottom:0}.site .models{grid-template-columns:1fr}.site .account-link{display:none}.site .pipe-node{min-width:0;padding:10px 8px}}
+@media(max-width:760px){.site .tech-grid{grid-template-columns:1fr}.site .tech-grid>div{border-right:0;border-bottom:1px solid var(--line)}.site .tech-grid>div:last-child{border-bottom:0}.site .models{grid-template-columns:1fr}.site .pipe-node{min-width:0;padding:10px 8px}}
 .site[data-theme="light"] .menu-toggle span{background:var(--c-ink-700)}
 /* The template's light theme leaves these two bands dark, which hides their headings. */
 .site[data-theme="light"] .work-section{background:var(--c-ink-100)}
@@ -492,7 +492,7 @@ body:has(.site[data-theme="dark"]){background:var(--c-ink-950)}
 .site .svc-track::-webkit-scrollbar{display:none}
 .site .svc-track:focus-visible{outline:2px solid rgba(255,255,255,0.533);outline-offset:6px;border-radius:12px}
 .site .svc-slide{flex:0 0 calc((100% - 48px)/3);scroll-snap-align:start;display:flex}
-.site .svc-card{background:var(--c-ink-0);color:var(--c-ink-800);border-radius:12px;overflow:hidden;display:flex;flex-direction:column;width:100%;transition:transform .25s,box-shadow .25s}
+.site .svc-card{text-decoration:none;background:var(--c-ink-0);color:var(--c-ink-800);border-radius:12px;overflow:hidden;display:flex;flex-direction:column;width:100%;transition:transform .25s,box-shadow .25s}
 .site .svc-card:hover{transform:translateY(-4px);box-shadow:0 20px 45px rgba(0,0,0,0.4)}
 .site .svc-card img{width:100%;height:270px;object-fit:cover;display:block}
 .site .svc-body{padding:24px;display:flex;flex-direction:column;flex:1}

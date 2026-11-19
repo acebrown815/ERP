@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRef } from "react";
 
 export type CarouselService = { title: string; text: string; image: string; href?: string };
@@ -27,14 +28,15 @@ export function ServiceCarousel({ services }: { services: CarouselService[] }) {
       <ul ref={track} className="svc-track" tabIndex={0} aria-label="Services">
         {services.map((s) => (
           <li key={s.title} className="svc-slide">
-            <article className="svc-card">
+            <Link className="svc-card" href={s.href ?? "/services"}>
               {/* eslint-disable-next-line @next/next/no-img-element -- local preview images */}
               <img src={s.image} alt="" loading="lazy" />
               <div className="svc-body">
                 <h3>{s.title}</h3>
                 <p>{s.text}</p>
+                <span className="svc-more" aria-hidden="true">Read more →</span>
               </div>
-            </article>
+            </Link>
           </li>
         ))}
       </ul>
