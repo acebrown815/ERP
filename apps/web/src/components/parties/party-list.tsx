@@ -34,6 +34,10 @@ export function PartyList({ kind }: { kind: PartyKind }) {
     placeholderData: keepPreviousData,
     enabled: !tree,
   });
+  // Totals only (one row each): how many are active and inactive, whatever the search or view.
+  const count = (active: boolean) => api.get<Page<Party>>("/parties", { kind, page_size: 1, is_active: active }).then((r) => r.total);
+  const activeCount = useQuery({ queryKey: ["parties", kind, "count", true], queryFn: () => count(true) });
+  const inactiveCount = useQuery({ queryKey: ["parties", kind, "count", false], queryFn: () => count(false) });
   const columns = useMemo<ColumnDef<Party, unknown>[]>(
     () => [
       {
@@ -66,7 +70,14 @@ export function PartyList({ kind }: { kind: PartyKind }) {
             <Search className="pointer-events-none absolute left-2.5 top-2.5 size-4 text-muted-foreground" aria-hidden />
             <Input aria-label="Search" placeholder="Name, number or email" className="pl-8" value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} />
           </div>
-          <div className="flex items-center gap-4">
+          <div className="flex flex-wrap items-center gap-4">
+            {activeCount.data !== undefined && inactiveCount.data !== undefined && (
+              <span className="text-sm text-muted-foreground" aria-live="polite">
+                <span className="font-medium text-foreground">{activeCount.data}</span> active
+                {" · "}
+                <span className="font-medium text-foreground">{inactiveCount.data}</span> inactive
+              </span>
+            )}
             {kind === "customer" && (
               <div className="flex gap-1 rounded-md border p-0.5 text-sm" role="radiogroup" aria-label="Arrange">
                 {([["tree", "By introducer"], ["flat", "List"]] as const).map(([k, text]) => (

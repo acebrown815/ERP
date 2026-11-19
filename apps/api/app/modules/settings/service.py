@@ -31,10 +31,13 @@ DEFAULT_CURRENCIES: list[tuple[str, str, str | None, int, bool]] = [
 DEFAULT_POLICIES: dict[str, Any] = {
     # F4 in docs/architecture.md: company-paid processor fees reduce attributable revenue.
     "eligible_revenue_basis": "net_of_company_fees",
+    # Months without a payment, open project or edit before a customer is marked inactive (parties module).
+    "customer_inactive_after_months": "6",
 }
 
 POLICY_VALUES: dict[str, set[str]] = {
     "eligible_revenue_basis": {"gross", "net_of_company_fees"},
+    "customer_inactive_after_months": {"off", "6", "12", "24"},
 }
 
 RATE_PLACES = Decimal("0.000000000001")

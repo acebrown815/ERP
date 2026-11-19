@@ -31,6 +31,7 @@ type Form = {
   timezone: string;
   fiscal_year_start_month: number;
   eligible_revenue_basis: string;
+  customer_inactive_after_months: string;
 };
 
 function toForm(c: Company): Form {
@@ -44,6 +45,7 @@ function toForm(c: Company): Form {
     timezone: c.timezone,
     fiscal_year_start_month: c.fiscal_year_start_month,
     eligible_revenue_basis: String(c.policies.eligible_revenue_basis ?? "net_of_company_fees"),
+    customer_inactive_after_months: String(c.policies.customer_inactive_after_months ?? "6"),
   };
 }
 
@@ -63,7 +65,7 @@ export default function CompanySettingsPage() {
 
   const save = useMutation({
     mutationFn: (f: Form) => {
-      const { eligible_revenue_basis, ...rest } = f;
+      const { eligible_revenue_basis, customer_inactive_after_months, ...rest } = f;
       return api.patch<Company>("/settings/company", {
         ...rest,
         version: company.data!.version,
@@ -71,7 +73,7 @@ export default function CompanySettingsPage() {
         email: rest.email || null,
         phone: rest.phone || null,
         website: rest.website || null,
-        policies: { eligible_revenue_basis },
+        policies: { eligible_revenue_basis, customer_inactive_after_months },
       });
     },
     onSuccess: (updated) => {
@@ -185,6 +187,23 @@ export default function CompanySettingsPage() {
                 >
                   <option value="net_of_company_fees">After fees paid by us (net)</option>
                   <option value="gross">Before fees (gross)</option>
+                </Select>
+              </FormField>
+              <FormField
+                id="customer_inactive_after_months"
+                label="Mark customers inactive after"
+                error={errors["policies.customer_inactive_after_months"]}
+                hint="Checked nightly: customers with no payment received, no open project and no edit in this time become inactive. Reactivating one by hand starts a new period."
+              >
+                <Select
+                  id="customer_inactive_after_months"
+                  value={form.customer_inactive_after_months}
+                  onChange={(e) => set("customer_inactive_after_months", e.target.value)}
+                >
+                  <option value="6">6 months</option>
+                  <option value="12">12 months</option>
+                  <option value="24">24 months</option>
+                  <option value="off">Never (manual only)</option>
                 </Select>
               </FormField>
             </CardContent>

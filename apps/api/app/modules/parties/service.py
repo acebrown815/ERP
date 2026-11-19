@@ -1,6 +1,8 @@
 import uuid
+from datetime import date
 from typing import Any
 
+from dateutil.relativedelta import relativedelta
 from sqlalchemy import Select, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -181,6 +183,72 @@ async def update(
             after=a,
         )
     return party
+
+
+OPEN_PROJECT_STATUSES = ("planned", "active", "on_hold")
+
+
+async def deactivate_dormant_customers(session: AsyncSession) -> list[Party]:
+    """Nightly: mark inactive the active customers with no sign of life for the company's set number of months
+    (policy `customer_inactive_after_months`, "off" disables it). A sign of life is a received payment, an open
+    project, or the record being added, edited or reactivated, so switching a customer back on by hand gives them
+    a fresh period. Each change is audited with no actor."""
+    # payments and projects depend on parties: imported here, not at the top.
+    from app.modules.payments import api as payments
+    from app.modules.projects import api as projects
+
+    months = await settings.policy(session, "customer_inactive_after_months")
+    if not months or months == "off":
+        return []
+    cutoff = await settings.today(session) - relativedelta(months=int(months))
+
+    customers = list(
+        (await session.execute(select(Party).where(Party.kind == "customer", Party.is_active.is_(True)))).scalars()
+    )
+    if not customers:
+        return []
+    last_paid = {p: last for p, (_, last) in (await payments.party_first_last(session, direction="receive")).items()}
+    open_project = set(
+        (
+            await session.execute(
+                select(projects.Project.customer_party_id).where(
+                    projects.Project.status.in_(OPEN_PROJECT_STATUSES),
+                    projects.Project.customer_party_id.is_not(None),
+                )
+            )
+        ).scalars()
+    )
+
+    def last_sign_of_life(p: Party) -> date:
+        # The day a record was added counts only for customers who never paid: imported customers are added long
+        # after their last payment. An edit (or reactivation) after it was added always counts.
+        known = [last_paid[p.id]] if p.id in last_paid else [p.created_at.date()]
+        if p.updated_at > p.created_at:
+            known.append(p.updated_at.date())
+        return max(known)
+
+    changed = []
+    for party in customers:
+        if party.id in open_project:
+            continue
+        last = last_sign_of_life(party)
+        if last >= cutoff:
+            continue
+        party.is_active = False
+        party.version += 1
+        party.updated_by = None
+        changed.append(party)
+        await audit.record(
+            session,
+            actor_id=None,
+            action="party.auto_deactivated",
+            entity_type="party",
+            entity_id=party.id,
+            before={"is_active": True},
+            after={"is_active": False, "reason": f"No payment, open project or edit since {last.isoformat()}"},
+        )
+    await session.flush()
+    return changed
 
 
 async def find_by_name(session: AsyncSession, kind: str, name: str) -> Party | None:

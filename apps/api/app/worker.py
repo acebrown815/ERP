@@ -4,7 +4,8 @@
 - every minute: calendar reminders, "due today" task notices, and weekly reports (Friday's reminder, Monday's
   missing reports to their managers)
 - nightly (after 02:00 company time): consistency checks, the Watchlist (new serious findings notify finance and
-  administrators), then an automatic backup (Settings → Backups), removing
+  administrators), customers with no payment, open project or edit for the set period marked inactive (Settings →
+  Company), then an automatic backup (Settings → Backups), removing
   automatic ones older than ERP_BACKUPS_KEEP_DAYS; administrators are notified in the app if either fails
 """
 
@@ -91,6 +92,17 @@ async def nightly_watchlist_job() -> int:
     return new
 
 
+async def nightly_customers_job() -> int:
+    """Mark inactive the customers with no payment, open project or edit for the company's set period."""
+    from app.modules.parties import api as parties
+
+    async with SessionLocal() as session:
+        changed = await parties.deactivate_dormant_customers(session)
+        await session.commit()
+    log.info("customers.deactivated", count=len(changed), names=[p.name for p in changed])
+    return len(changed)
+
+
 async def nightly_backup_job() -> None:
     try:
         await backups.nightly()
@@ -163,6 +175,10 @@ async def run() -> None:
                         await nightly_watchlist_job()
                     except Exception:
                         log.exception("worker.watchlist_failed")
+                    try:
+                        await nightly_customers_job()
+                    except Exception:
+                        log.exception("worker.customers_failed")
                     await nightly_backup_job()
             except Exception:
                 log.exception("worker.nightly_failed")
