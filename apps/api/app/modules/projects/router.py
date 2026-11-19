@@ -210,6 +210,7 @@ class ChoiceOut(BaseModel):
     manager_employee_id: uuid.UUID | None
     hire_employee_id: uuid.UUID | None
     hire_name: str | None
+    manager_name: str | None
 
 
 @router.get("/choices", response_model=list[ChoiceOut])
@@ -221,7 +222,9 @@ async def project_choices(
     the project pages (employees)."""
     ids = await service.visible_project_ids(session, user)
     rows = [p for p in await service.by_ids(session, ids) if p.status != "cancelled"]
-    hires = await employees.names(session, [p.hire_employee_id for p in rows if p.hire_employee_id])
+    people = await employees.names(
+        session, [i for p in rows for i in (p.hire_employee_id, p.manager_employee_id) if i is not None]
+    )
     return [
         ChoiceOut(
             id=p.id,
@@ -230,7 +233,8 @@ async def project_choices(
             status=p.status,
             manager_employee_id=p.manager_employee_id,
             hire_employee_id=p.hire_employee_id,
-            hire_name=hires.get(p.hire_employee_id) if p.hire_employee_id else None,
+            hire_name=people.get(p.hire_employee_id) if p.hire_employee_id else None,
+            manager_name=people.get(p.manager_employee_id) if p.manager_employee_id else None,
         )
         for p in sorted(rows, key=lambda p: p.name.lower())
     ]

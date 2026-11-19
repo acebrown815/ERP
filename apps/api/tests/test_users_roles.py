@@ -167,4 +167,5 @@ async def test_employees_choose_only_their_own_projects_when_recording_a_payment
         "manager_employee_id",
         "hire_employee_id",
         "hire_name",
+        "manager_name",
     }  # names only: no money, team or customer

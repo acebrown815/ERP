@@ -8,7 +8,9 @@ test("visitors see the company page without signing in; the ERP still needs sign
   await expect(page.getByRole("heading", { level: 1 })).toContainText("Your Partner in Building");
   await expect(page.locator('video[src*="hero-preview"]')).toHaveCount(1);
   await expect(page.getByRole("heading", { name: "Our Services" })).toBeVisible();
-  await expect(page.locator("article.svc-card")).toHaveCount(10);
+  // Each service card opens its section on /services.
+  await expect(page.locator("a.svc-card")).toHaveCount(10);
+  await expect(page.locator("a.svc-card").first()).toHaveAttribute("href", /^\/services#[a-z0-9-]+$/);
   await expect(page.locator('img[src*="customers-preview"]').first()).toBeAttached();
   // Our logo and the display name from Settings → Company (lib/company-name.ts), not the template's.
   await expect(page.locator(".site-header .brand")).toHaveAttribute("aria-label", / home$/);
