@@ -186,16 +186,19 @@ async def test_the_report_is_checked(team: Team) -> None:
 async def test_last_weeks_plan_is_marked_in_this_weeks_report(team: Team) -> None:
     week = await this_week(team.me)
     last = week - timedelta(days=7)
-    previous = (await team.me.put(f"{WR}/mine/{last}", json=body(team.project, submit=True))).json()
+    plan = "<p>Finish <strong>sign-up</strong></p><p>Write tests</p>"
+    previous = (await team.me.put(f"{WR}/mine/{last}", json=body(team.project, plan_html=plan, submit=True))).json()
     assert previous["late"] is True  # submitted after last Friday's deadline
 
     mine = (await team.me.get(f"{WR}/mine")).json()
     plans = mine["previous_plans"]
     assert [p["text"] for p in plans] == ["Finish sign-up", "Write tests"]
+    assert mine["previous_plan_html"] == plan  # to mark the items in place
     outcomes = [{"plan_id": plans[0]["id"], "outcome": "done"}, {"plan_id": plans[1]["id"], "outcome": "partly"}]
     report = (await team.me.put(f"{WR}/mine/{week}", json=body(team.project, previous_outcomes=outcomes))).json()
     assert report["completion"] == "0.75"
     assert [p["outcome"] for p in report["previous_plans"]] == ["done", "partly"]
+    assert report["previous_plan_html"] == plan  # shown as written, above the marked items
 
     # Editing a plan line keeps its outcome; plan lines from another week can't be marked.
     kept = [{"id": plans[0]["id"], "text": "Finish sign-up (all of it)"}]

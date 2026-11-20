@@ -177,19 +177,21 @@ async def _openai(cfg: AiConfig, *, system: str, user: str, schema: dict[str, An
 
 # ---- weekly plans ----------------------------------------------------------------------------------------------------
 
-PLAN_SYSTEM = """You read one person's weekly work plan and list the separate tasks it commits to, so that next week \
-they can mark each one as done, partly done or not done.
+PLAN_SYSTEM = """You read one person's weekly work plan and list the items it commits to, so that next week they can \
+mark each one as done, partly done or not done. Their marks are shown next to the lines they wrote, so each item is \
+one line of the plan as written.
 
 Rules:
-- One item per concrete task or commitment someone could check at the end of the week.
-- Headings, section titles, dates, greetings and labels are not tasks. Use a heading only as context for the tasks \
-under it: start such a task with a short prefix naming the project, client, account or person, e.g. \
-"Calisen, EMH-142: deliver a stable MI Triage Dashboard for the EDF demo on Friday".
-- A goal stated as an outcome to reach this week ("Main goal: ...") is a task.
-- Keep each day's item separate when the plan splits work by day, and keep the day: "Notion setup: launch and \
-deliver the user guide (Fri)".
-- Keep the person's own wording, numbers, names and amounts; don't add tasks or details that aren't there; don't merge \
-unrelated tasks; drop exact duplicates.
+- One item per line or bullet that commits to work. Never split a line into several items, even when it lists \
+several tasks ("Fri: Launch, deliver user guide, update Georgia & submit Milestone 7." is one item), and never merge \
+lines.
+- Copy the line word for word, including a day or label in front of it ("Fri: ..."). Don't reword, shorten or \
+correct it.
+- Headings, section titles, dates, greetings and labels are not items. Use a heading only as context for the lines \
+under it: start such an item with a short prefix naming the project, client, account or person, then the line, e.g. \
+"Calisen, EMH-142: Fri: Deliver a stable MI Triage Dashboard for the EDF demo". A heading that is itself a \
+commitment with nothing under it ("3. Upwork Bid - 500 connects") is an item.
+- Drop exact duplicates.
 - Plain text, no markdown or HTML, at most 250 characters per item, in the plan's language.
 - Return an empty list when the plan contains no tasks."""
 

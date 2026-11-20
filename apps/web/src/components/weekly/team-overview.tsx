@@ -66,7 +66,9 @@ export function TeamOverview({ week, onWeek }: { week?: string; onWeek: (week: s
   const helping = d.rows.filter(flagged).length;
   const ticked = d.rows.filter((r) => r.need_help).length;
   const isNow = d.week_start === n.this_week;
-  const todo = attention(n, last.data);
+  // Until last week loads, `last` holds this week's data (the same query at first, then keepPreviousData): leave it out.
+  const lastWeek = last.data && last.data.week_start !== n.week_start ? last.data : undefined;
+  const todo = attention(n, lastWeek);
   const waiting = todo.filter((a) => a.action === "Rate").length;
 
   return (

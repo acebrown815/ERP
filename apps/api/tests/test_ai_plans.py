@@ -169,6 +169,15 @@ async def test_a_plan_saved_before_ai_is_read_when_it_is_to_be_marked(
     assert [p["text"] for p in mine["previous_plans"]] == TASKS and len(fake_ai.calls) == 1
     assert len((await team.me.get(f"{WR}/mine")).json()["previous_plans"]) == 2 and len(fake_ai.calls) == 1
 
+    # Read under earlier instructions (service.PLAN_READING) and nothing marked yet: read again when next needed.
+    async with SessionLocal() as s:
+        await s.execute(
+            text("UPDATE work_reports SET plan_items_hash = 'read-by-v1' WHERE week_start = :w"), {"w": last}
+        )
+        await s.commit()
+    mine = (await team.me.get(f"{WR}/mine")).json()
+    assert len(mine["previous_plans"]) == 2 and len(fake_ai.calls) == 2
+
     # Once an item is marked, the items stay as they are, even if the plan is read differently later.
     first = mine["previous_plans"][0]["id"]
     res = await team.me.put(
@@ -180,7 +189,7 @@ async def test_a_plan_saved_before_ai_is_read_when_it_is_to_be_marked(
         await s.execute(text("UPDATE work_reports SET plan_items_hash = NULL WHERE week_start = :w"), {"w": last})
         await s.commit()
     again = (await team.me.get(f"{WR}/mine")).json()
-    assert [p["outcome"] for p in again["previous_plans"]] == ["done", None] and len(fake_ai.calls) == 1
+    assert [p["outcome"] for p in again["previous_plans"]] == ["done", None] and len(fake_ai.calls) == 2
 
 
 # ---- the AI summary of someone's recent reports -------------------------------------------------------------------

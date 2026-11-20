@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/input";
 import { Badge, Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/misc";
 import { RichInline, RichText } from "@/components/ui/rich-text";
+import { InlinePlan } from "@/components/weekly/inline-plan";
 import {
   OUTCOME,
   type Outcome,
@@ -27,9 +28,36 @@ import {
 } from "@/components/weekly/shared";
 import { api, ApiError } from "@/lib/api";
 import type { WeeklyDetail, WeeklyPlan } from "@/lib/types";
+import { textOf } from "@/lib/rich-text";
 import { formatDateTime } from "@/lib/utils";
 
 const OUTCOME_VARIANT = { done: "success", partly: "warning", not_done: "destructive" } as const;
+
+function OutcomeBadge({ p, className }: { p: WeeklyPlan; className?: string }) {
+  const outcome = p.outcome as Outcome | null;
+  return (
+    <Badge variant={outcome ? OUTCOME_VARIANT[outcome] : "outline"} className={className} title={textOf(p.text)}>
+      {outcome ? OUTCOME[outcome] : "Not marked"}
+    </Badge>
+  );
+}
+
+/** Last week's plan as written, each item's badge at the end of the line it was read from. */
+function MarkedPlan({ html, plans }: { html: string; plans: WeeklyPlan[] }) {
+  return (
+    <InlinePlan
+      html={html}
+      plans={plans}
+      render={(p) => <OutcomeBadge p={p} className="ml-2 align-middle" />}
+      rest={(items) => (
+        <div className="flex flex-col gap-2 border-t pt-3">
+          <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Also on the plan</p>
+          <Plans plans={items} marked />
+        </div>
+      )}
+    />
+  );
+}
 
 function Plans({ plans, marked }: { plans: WeeklyPlan[]; marked?: boolean }) {
   if (!plans.length) return <p className="text-sm text-muted-foreground">Nothing listed.</p>;
@@ -38,9 +66,7 @@ function Plans({ plans, marked }: { plans: WeeklyPlan[]; marked?: boolean }) {
       {plans.map((p) => (
         <li key={p.id} className="flex items-start justify-between gap-3">
           <RichInline value={p.text} />
-          {marked && (p.outcome
-            ? <Badge variant={OUTCOME_VARIANT[p.outcome as Outcome]} className="shrink-0">{OUTCOME[p.outcome as Outcome]}</Badge>
-            : <Badge variant="outline" className="shrink-0">Not marked</Badge>)}
+          {marked && <OutcomeBadge p={p} className="shrink-0" />}
         </li>
       ))}
     </ul>
@@ -172,13 +198,16 @@ export default function WeeklyReportDetailPage() {
                 <CardTitle>Last week&apos;s plan</CardTitle>
                 <CardDescription>Completed: {pct(r.completion)} (partly done counts half)</CardDescription>
               </CardHeader>
-              <CardContent><Plans plans={r.previous_plans} marked /></CardContent>
+              <CardContent>
+                {r.previous_plan_html ? <MarkedPlan html={r.previous_plan_html} plans={r.previous_plans} /> : <Plans plans={r.previous_plans} marked />}
+              </CardContent>
             </Card>
           )}
 
           <Card>
             <CardHeader><CardTitle>Plan for next week</CardTitle></CardHeader>
-            <CardContent><Plans plans={r.plans} /></CardContent>
+            {/* As written in the editor; reports saved before that was kept show the plan's lines. */}
+            <CardContent>{r.plan_html ? <RichText value={r.plan_html} /> : <Plans plans={r.plans} />}</CardContent>
           </Card>
 
           {(r.blockers || r.need_help) && (

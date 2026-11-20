@@ -28,6 +28,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox, Input, Select, Textarea } from "@/components/ui/input";
 import { Badge, Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/misc";
 import { RichInline, RichTextEditor } from "@/components/ui/rich-text";
+import { InlinePlan, taskOnly } from "@/components/weekly/inline-plan";
 import { TeamOverview, teamHref, TeamStrip } from "@/components/weekly/team-overview";
 import {
   addDays,
@@ -109,6 +110,39 @@ function ReportForm({ data, week }: { data: WeeklyMine; week: string }) {
   const setProject = (i: number, patch: Partial<ProjectLine>) => setProjects((rows) => rows.map((row, j) => (j === i ? { ...row, ...patch } : row)));
   const nameOf = (id: string) => data.project_options.find((o) => o.id === id)?.name ?? r?.projects.find((p) => p.project_id === id)?.project_name ?? "?";
 
+  const picker = (p: WeeklyMine["previous_plans"][number]) => (
+    <span role="radiogroup" aria-label={`Outcome: ${textOf(p.text)}`} className="inline-flex shrink-0 gap-1">
+      {(Object.keys(OUTCOME) as Outcome[]).map((o) => (
+        <button
+          key={o}
+          type="button"
+          role="radio"
+          aria-checked={outcomes[p.id] === o}
+          disabled={locked}
+          onClick={() => setOutcomes((cur) => ({ ...cur, [p.id]: cur[p.id] === o ? null : o }))}
+          className={cn(
+            "rounded-md border px-2.5 py-1 text-xs font-medium transition-colors",
+            outcomes[p.id] === o
+              ? o === "done" ? "border-success bg-success/15 text-success" : o === "partly" ? "border-warning bg-warning/20" : "border-destructive bg-destructive/10 text-destructive"
+              : "bg-card hover:bg-muted",
+          )}
+        >
+          {OUTCOME[o]}
+        </button>
+      ))}
+    </span>
+  );
+  const planList = (items: WeeklyMine["previous_plans"]) => (
+    <ul className="flex flex-col gap-3">
+      {items.map((p) => (
+        <li key={p.id} className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+          <RichInline value={p.text} />
+          {picker(p)}
+        </li>
+      ))}
+    </ul>
+  );
+
   return (
     <div className="flex flex-col gap-6">
       {data.previous_plans.length > 0 && (
@@ -118,33 +152,32 @@ function ReportForm({ data, week }: { data: WeeklyMine; week: string }) {
             <CardDescription>Mark each thing you planned. This is how progress is measured over time.</CardDescription>
           </CardHeader>
           <CardContent>
-            <ul className="flex flex-col gap-3">
-              {data.previous_plans.map((p) => (
-                <li key={p.id} className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                  <RichInline value={p.text} />
-                  <div role="radiogroup" aria-label={`Outcome: ${textOf(p.text)}`} className="flex shrink-0 gap-1">
-                    {(Object.keys(OUTCOME) as Outcome[]).map((o) => (
-                      <button
-                        key={o}
-                        type="button"
-                        role="radio"
-                        aria-checked={outcomes[p.id] === o}
-                        disabled={locked}
-                        onClick={() => setOutcomes((cur) => ({ ...cur, [p.id]: cur[p.id] === o ? null : o }))}
-                        className={cn(
-                          "rounded-md border px-2.5 py-1 text-xs font-medium transition-colors",
-                          outcomes[p.id] === o
-                            ? o === "done" ? "border-success bg-success/15 text-success" : o === "partly" ? "border-warning bg-warning/20" : "border-destructive bg-destructive/10 text-destructive"
-                            : "bg-card hover:bg-muted",
-                        )}
-                      >
-                        {OUTCOME[o]}
-                      </button>
-                    ))}
+            {data.previous_plan_html ? (
+              // The plan as written, each item's buttons on the line it was read from; a line with several items
+              // names each one.
+              <InlinePlan
+                html={data.previous_plan_html}
+                plans={data.previous_plans}
+                render={(p, shared) =>
+                  shared ? (
+                    <span className="mt-1.5 flex flex-wrap items-center gap-2 pl-4 font-normal">
+                      <span className="text-muted-foreground">{taskOnly(textOf(p.text))}</span>
+                      {picker(p)}
+                    </span>
+                  ) : (
+                    <span className="ml-2 inline-flex align-middle">{picker(p)}</span>
+                  )
+                }
+                rest={(items) => (
+                  <div className="flex flex-col gap-3 border-t pt-3">
+                    <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Also on the plan</p>
+                    {planList(items)}
                   </div>
-                </li>
-              ))}
-            </ul>
+                )}
+              />
+            ) : (
+              planList(data.previous_plans)
+            )}
           </CardContent>
         </Card>
       )}

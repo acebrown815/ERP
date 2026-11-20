@@ -351,8 +351,13 @@ async def save(
     return report
 
 
+# Raised when the AI is told to read plans differently: plans read before are read again the next time they're needed,
+# unless an item is already marked (ensure_plan_read). 2: one item per line as written, no longer split into tasks.
+PLAN_READING = "2"
+
+
 def _plan_hash(plan_html: str) -> str:
-    return hashlib.sha256(plan_html.encode("utf-8")).hexdigest()
+    return hashlib.sha256(f"{PLAN_READING}\n{plan_html}".encode()).hexdigest()
 
 
 async def _read_plan(session: AsyncSession, report: WorkReport) -> list[PlanLine] | None:

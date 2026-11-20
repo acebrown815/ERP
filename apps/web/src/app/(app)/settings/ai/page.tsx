@@ -120,7 +120,7 @@ export default function AiSettingsPage() {
         <Card>
           <CardHeader><CardTitle>What it does</CardTitle></CardHeader>
           <CardContent className="flex flex-col gap-3 text-sm text-muted-foreground">
-            <p>When someone saves a weekly report, their <strong className="text-foreground">Plan for next week</strong> is sent to the AI, which lists the tasks it commits to: headings become context, not tasks.</p>
+            <p>When someone saves a weekly report, their <strong className="text-foreground">Plan for next week</strong> is sent to the AI, which lists the lines that commit to work, each one as written (a line listing several tasks stays one item): headings become context, not items.</p>
             <p>Next week, those are the items they mark as done, partly done or not done. A plan is read again only when it changes, and plans saved earlier are read the first time they&apos;re about to be marked.</p>
             <p>On a person&apos;s <strong className="text-foreground">progress page</strong> (theirs, and their reviewers&apos;), a summary of their last 8 weeks of reports: what&apos;s still open, what to focus on next, how they prioritise, and risks. It&apos;s made again only when their reports change; its first line also shows in the team view.</p>
             <p>The reports&apos; text (not people&apos;s names) is sent to the provider above. If the AI can&apos;t be reached, plans are read line by line, as without AI, and the summary waits.</p>

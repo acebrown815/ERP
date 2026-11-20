@@ -1052,6 +1052,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/choices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Project Choices
+         * @description Names only, of the projects the user is on: to choose one when recording a payment, for people who can't open
+         *     the project pages (employees).
+         */
+        get: operations["project_choices_api_v1_projects_choices_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project_id}": {
         parameters: {
             query?: never;
@@ -4353,6 +4374,28 @@ export interface components {
             /** Checks */
             checks: components["schemas"]["CheckOut"][];
         };
+        /** ChoiceOut */
+        ChoiceOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /** Number */
+            number: string;
+            /** Status */
+            status: string;
+            /** Manager Employee Id */
+            manager_employee_id: string | null;
+            /** Hire Employee Id */
+            hire_employee_id: string | null;
+            /** Hire Name */
+            hire_name: string | null;
+            /** Manager Name */
+            manager_name: string | null;
+        };
         /** CommentIn */
         CommentIn: {
             /** Body */
@@ -6951,6 +6994,11 @@ export interface components {
             report: components["schemas"]["ReportOut"] | null;
             /** Previous Plans */
             previous_plans: components["schemas"]["PlanOut"][];
+            /**
+             * Previous Plan Html
+             * @default
+             */
+            previous_plan_html: string;
             /** Daily Notes */
             daily_notes: components["schemas"]["DailyNoteOut"][];
             /** Project Options */
@@ -8618,6 +8666,11 @@ export interface components {
             plans: components["schemas"]["PlanOut"][];
             /** Previous Plans */
             previous_plans: components["schemas"]["PlanOut"][];
+            /**
+             * Previous Plan Html
+             * @default
+             */
+            previous_plan_html: string;
             /** Completion */
             completion: string | null;
         };
@@ -12496,6 +12549,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["app__modules__projects__router__PersonOut"][];
+                };
+            };
+        };
+    };
+    project_choices_api_v1_projects_choices_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChoiceOut"][];
                 };
             };
         };

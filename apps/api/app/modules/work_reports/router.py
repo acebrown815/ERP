@@ -100,6 +100,7 @@ class ReportOut(BaseModel):
     projects: list[ProjectLineOut]
     plans: list[PlanOut]
     previous_plans: list[PlanOut]  # last week's plan, marked in this report
+    previous_plan_html: str = ""  # last week's plan as written, shown above its marked items
     completion: Decimal | None  # of previous_plans
 
 
@@ -124,6 +125,7 @@ class MyWeekOut(BaseModel):
     due_text: str  # "Friday 18:00 (Europe/London)": the deadline in company time
     report: ReportOut | None
     previous_plans: list[PlanOut]  # to mark, even before this week's report exists
+    previous_plan_html: str = ""  # last week's plan as written, the items marked in place
     daily_notes: list[DailyNoteOut]
     project_options: list[Ref]
     can_edit: bool
@@ -264,6 +266,7 @@ async def _report_out(session: AsyncSession, report: WorkReport) -> ReportOut:
         ],
         plans=_plan_out(plans.get(report.id, [])),
         previous_plans=_plan_out(prev_plans),
+        previous_plan_html=previous.plan_html if previous and prev_plans else "",
         completion=service.completion(prev_plans),
     )
 
@@ -324,6 +327,7 @@ async def my_week(
         due_text=_due_text(service.due_at(start, tz)),
         report=await _report_out(session, report) if report else None,
         previous_plans=_plan_out(prev_plans),
+        previous_plan_html=previous.plan_html if previous and prev_plans else "",
         daily_notes=[
             DailyNoteOut(day=n.day, text=n.text) for n in await service.daily_notes(session, employee.id, start)
         ],

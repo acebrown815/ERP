@@ -101,7 +101,7 @@ test("an employee submits a weekly report; their manager is told, rates it and c
   await expect(bob.getByRole("heading", { name: "Employee A's weekly report" })).toBeVisible();
   await expect(bob.getByText("Shipped the checkout page")).toBeVisible();
   await expect(bob.locator(".rich-text strong")).toHaveText("login timeout"); // the formatting is kept
-  await expect(bob.locator("li em")).toHaveText("integration"); // in the plan too, one item per bullet
+  await expect(bob.locator(".rich-text em")).toHaveText("integration"); // the plan too, shown as it was typed
   await expect(bob.getByText("Load testing")).toBeVisible();
   await expect(bob.getByText("At risk")).toBeVisible();
   await bob.screenshot({ path: "test-results/weekly-detail.png", fullPage: true });
