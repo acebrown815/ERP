@@ -267,6 +267,44 @@ async def test_need_help_reaches_the_manager_straight_away(team: Team) -> None:
     assert row["need_help"] is False and row["help_note"] == "Payment not confirmed"
 
 
+async def test_they_mark_their_own_blocker_resolved_and_it_shows_in_their_progress(team: Team) -> None:
+    week = await this_week(team.me)
+    last = week - timedelta(days=7)
+    report = (
+        await team.me.put(f"{WR}/mine/{last}", json=body(team.project, blockers="No API keys", submit=True))
+    ).json()
+    url = f"{WR}/{report['id']}/help"
+    assert (
+        await team.manager.post(url, json={"resolved": True})
+    ).status_code == 403  # theirs to mark, not the manager's
+    # Still open: this week's page reminds them of it.
+    assert (await team.me.get(f"{WR}/mine")).json()["previous_help"]["blockers"] == "No API keys"
+
+    done = await team.me.post(url, json={"resolved": True})
+    assert done.status_code == 200, done.text
+    assert done.json()["help_resolved_at"] and done.json()["help_resolved_by_name"]
+    assert "work_report_help_resolved" in await kinds(team.manager)
+    assert (await team.me.get(f"{WR}/mine")).json()["previous_help"] is None
+    row = (await team.manager.get(f"{WR}/team", params={"week": str(last)})).json()["rows"][0]
+    assert row["help_note"] == "No API keys" and row["help_resolved"] is True
+    trend = (await team.manager.get(f"{WR}/people/{team.me_id}/trend")).json()["weeks"][-2]
+    assert (trend["blockers"], trend["help_resolved"]) == (True, True)
+    history = (await team.me.get(f"{WR}/mine/history")).json()[0]
+    assert (history["blockers"], history["help_resolved"]) == (True, True)
+
+    # Open again.
+    reopened = (await team.me.post(url, json={"resolved": False})).json()
+    assert reopened["help_resolved_at"] is None and reopened["help_resolved_by_name"] is None
+    row = (await team.manager.get(f"{WR}/team", params={"week": str(last)})).json()["rows"][0]
+    assert row["help_resolved"] is False
+
+
+async def test_a_report_without_blockers_has_nothing_to_resolve(team: Team) -> None:
+    week = await this_week(team.me)
+    report = (await team.me.put(f"{WR}/mine/{week}", json=body(team.project, submit=True))).json()
+    assert (await team.me.post(f"{WR}/{report['id']}/help", json={"resolved": True})).status_code == 422
+
+
 async def test_without_a_manager_administrators_review(team: Team, client_as: ClientFactory) -> None:
     admin = await client_as("admin")
     await set_manager(team.me_id, None)

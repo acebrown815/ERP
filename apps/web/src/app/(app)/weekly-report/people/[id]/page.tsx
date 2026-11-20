@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { ArrowLeft, HandHelping } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useState } from "react";
@@ -12,7 +12,7 @@ import { ErrorState, TableSkeleton } from "@/components/erp/states";
 import { Button } from "@/components/ui/button";
 import { Badge, Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/misc";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
-import { pct, Rating, ShareBar, shortWeek, StateBadge } from "@/components/weekly/shared";
+import { HelpBadge, pct, Rating, ShareBar, shortWeek, StateBadge } from "@/components/weekly/shared";
 import { api } from "@/lib/api";
 import { InsightCard } from "@/components/weekly/insight-card";
 import type { WeeklyMine, WeeklyTrend } from "@/lib/types";
@@ -98,7 +98,7 @@ export default function WeeklyProgressPage() {
                     <TD className="text-right"><Rating value={w.manager_rating} /></TD>
                     <TD>
                       <span className="flex flex-wrap gap-1">
-                        {w.need_help && <Badge variant="warning"><HandHelping className="size-3" aria-hidden /> Asked for help</Badge>}
+                        <HelpBadge w={w} />
                         {w.blocked.map((b) => <Badge key={b} variant="destructive">Blocked: {b}</Badge>)}
                       </span>
                     </TD>

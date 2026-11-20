@@ -138,6 +138,8 @@ async def history(session: AsyncSession, employee_id: uuid.UUID, today: date) ->
             out.append(f"Blockers: {r.blockers.strip()[:1000]}")
         if r.need_help:
             out.append("They asked their manager for help this week.")
+        if (r.need_help or r.blockers.strip()) and r.help_resolved_at:
+            out.append("They have since marked these blockers / this help request resolved.")
     return "\n".join(out)
 
 

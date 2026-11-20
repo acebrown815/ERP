@@ -26,8 +26,8 @@ const sent = (r: WeeklyTeamRow) => r.state === "submitted" || r.state === "late"
 const toRate = (r: WeeklyTeamRow) => !!r.report_id && !r.manager_rating;
 /** "Blockers / help needed": they ticked "I need help", or wrote something in that field. */
 const flagged = (r: WeeklyTeamRow) => r.need_help || !!r.help_note;
-/** Open until the reviewer has rated that week's report. */
-const helpOpen = (r: WeeklyTeamRow) => flagged(r) && !r.manager_rating;
+/** Open until they mark it resolved (on their report). */
+const helpOpen = (r: WeeklyTeamRow) => flagged(r) && !r.help_resolved;
 const flagLabel = (r: WeeklyTeamRow) => (r.need_help ? "Asked for help" : "Reported a blocker");
 
 type Attention = { key: string; row: WeeklyTeamRow; week: string; text: string; note?: string | null; tone: "warning" | "destructive" | "default"; href: string; action: string };
@@ -99,7 +99,7 @@ export function TeamOverview({ week, onWeek }: { week?: string; onWeek: (week: s
           <Card>
             <CardHeader>
               <CardTitle>Needs your attention</CardTitle>
-              <CardDescription>Blockers and help requests, reports to rate and missing reports, this week and last. A blocker stays here until you rate that report.</CardDescription>
+              <CardDescription>Blockers and help requests, reports to rate and missing reports, this week and last. A blocker stays here until they mark it resolved.</CardDescription>
             </CardHeader>
             <CardContent className="p-0">
               {todo.length === 0 ? (
@@ -144,7 +144,9 @@ export function TeamOverview({ week, onWeek }: { week?: string; onWeek: (week: s
                       )}
                       <StateBadge state={r.state} />
                       {flagged(r) && (
-                        <Badge variant="warning" title={r.help_note ?? undefined}><HandHelping className="size-3" aria-hidden /> {flagLabel(r)}</Badge>
+                        <Badge variant={r.help_resolved ? "success" : "warning"} title={r.help_note ?? undefined}>
+                          <HandHelping className="size-3" aria-hidden /> {flagLabel(r)}{r.help_resolved && ": resolved"}
+                        </Badge>
                       )}
                       {r.blocked > 0 && <Badge variant="destructive">{r.blocked} blocked</Badge>}
                       {sent(r) && r.projects.length > 0 && <span className="max-w-64 truncate text-xs text-muted-foreground">{r.projects.join(", ")}</span>}

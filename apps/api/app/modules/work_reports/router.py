@@ -90,6 +90,8 @@ class ReportOut(BaseModel):
     plan_html: str  # the plan as written; "" for reports saved before it was kept
     blockers: str
     need_help: bool
+    help_resolved_at: datetime | None = None  # they marked their blockers / help request resolved
+    help_resolved_by_name: str | None = None
     week_rating: int | None
     submitted_at: datetime | None
     late: bool
@@ -126,6 +128,7 @@ class MyWeekOut(BaseModel):
     report: ReportOut | None
     previous_plans: list[PlanOut]  # to mark, even before this week's report exists
     previous_plan_html: str = ""  # last week's plan as written, the items marked in place
+    previous_help: ReportOut | None = None  # last week's report, when it raised a blocker still open
     daily_notes: list[DailyNoteOut]
     project_options: list[Ref]
     can_edit: bool
@@ -140,6 +143,8 @@ class HistoryRow(BaseModel):
     week_rating: int | None
     manager_rating: int | None
     need_help: bool
+    blockers: bool = False  # wrote something under "Blockers / help needed"
+    help_resolved: bool = False
     completion: Decimal | None
     comments: int
 
@@ -152,6 +157,7 @@ class TeamRow(BaseModel):
     submitted_at: datetime | None
     need_help: bool  # asked for help this week (a draft counts: the reviewer is notified on save)
     help_note: str | None = None  # "Blockers / help needed": submitted, or a draft that asked for help
+    help_resolved: bool = False  # they marked it resolved
     blocked: int
     week_rating: int | None
     manager_rating: int | None
@@ -203,6 +209,8 @@ class TrendWeek(BaseModel):
     manager_rating: int | None
     completion: Decimal | None
     need_help: bool
+    blockers: bool = False  # wrote something under "Blockers / help needed" (submitted)
+    help_resolved: bool = False  # they marked it resolved
     blocked: list[str]
     shares: list[ProjectLineOut]
 
@@ -236,6 +244,7 @@ async def _report_out(session: AsyncSession, report: WorkReport) -> ReportOut:
     names = await projects.names(session, [x.project_id for x in lines.get(report.id, [])])
     prev_plans = plans.get(previous.id, []) if previous else []
     reviewer = (await auth.get_user(session, report.reviewed_by)).full_name if report.reviewed_by else None
+    resolver = (await auth.get_user(session, report.help_resolved_by)).full_name if report.help_resolved_by else None
     return ReportOut(
         id=report.id,
         employee_id=report.employee_id,
@@ -247,6 +256,8 @@ async def _report_out(session: AsyncSession, report: WorkReport) -> ReportOut:
         plan_html=report.plan_html,
         blockers=report.blockers,
         need_help=report.need_help,
+        help_resolved_at=report.help_resolved_at,
+        help_resolved_by_name=resolver,
         week_rating=report.week_rating,
         submitted_at=report.submitted_at,
         late=report.late,
@@ -328,6 +339,11 @@ async def my_week(
         report=await _report_out(session, report) if report else None,
         previous_plans=_plan_out(prev_plans),
         previous_plan_html=previous.plan_html if previous and prev_plans else "",
+        previous_help=(
+            await _report_out(session, previous)
+            if previous and service.raised_help(previous) and previous.help_resolved_at is None
+            else None
+        ),
         daily_notes=[
             DailyNoteOut(day=n.day, text=n.text) for n in await service.daily_notes(session, employee.id, start)
         ],
@@ -405,6 +421,8 @@ async def my_history(
                 week_rating=r.week_rating,
                 manager_rating=r.manager_rating,
                 need_help=r.need_help,
+                blockers=bool(r.blockers.strip()),
+                help_resolved=r.help_resolved_at is not None,
                 completion=service.completion(plans.get(previous.id, [])) if previous else None,
                 comments=counts.get(r.id, 0),
             )
@@ -469,6 +487,7 @@ async def team_week(
                 # Their "Blockers / help needed" text: from a submitted report, or from a draft once they ticked
                 # "I need help" (it was sent to the reviewer then). Other drafts stay private.
                 help_note=(r.blockers.strip() or None) if r and (submitted or r.need_help) else None,
+                help_resolved=bool(r and r.help_resolved_at),
                 blocked=sum(1 for x in mine if x.status == "blocked") if submitted else 0,
                 week_rating=r.week_rating if submitted and r else None,
                 manager_rating=r.manager_rating if r else None,
@@ -517,6 +536,26 @@ async def review_report(
     if not reviewer:
         raise Forbidden("Only their manager reviews a report")
     await service.review(session, user=user, report=report, rating=body.rating)
+    await session.commit()
+    return await _report_out(session, report)
+
+
+class HelpResolvedIn(BaseModel):
+    resolved: bool
+
+
+@router.post("/work-reports/{report_id}/help", response_model=ReportOut)
+async def resolve_help(
+    report_id: uuid.UUID,
+    body: HelpResolvedIn,
+    user: CurrentUser = Depends(current_user),
+    session: AsyncSession = Depends(get_session),
+) -> ReportOut:
+    """The author marks their blockers / help request resolved, or open again; their reviewer is told."""
+    report, reviewer = await service.readable(session, user, report_id)
+    if reviewer:
+        raise Forbidden("Only they can mark their own blocker resolved")
+    await service.resolve_help(session, user=user, report=report, resolved=body.resolved)
     await session.commit()
     return await _report_out(session, report)
 
@@ -645,6 +684,8 @@ async def employee_trend(
                 completion=p.completion if submitted else None,
                 # Asked as soon as it's saved (the reviewer is notified then), so a draft's request counts too.
                 need_help=bool(r and r.need_help),
+                blockers=bool(submitted and r and r.blockers.strip()),
+                help_resolved=bool(r and r.help_resolved_at),
                 blocked=[names.get(b, "?") for b in p.blocked] if submitted else [],
                 shares=[
                     ProjectLineOut(

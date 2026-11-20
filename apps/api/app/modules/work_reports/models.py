@@ -40,6 +40,9 @@ class WorkReport(UUIDPk, Authored, Base):
     plan_items_hash: Mapped[str | None] = mapped_column(String(70))
     blockers: Mapped[str] = mapped_column(Text, default="")
     need_help: Mapped[bool] = mapped_column(default=False, server_default=text("false"))
+    # Their blockers / help request, marked resolved by a reviewer (None: still open, or nothing was raised).
+    help_resolved_at: Mapped[datetime | None]
+    help_resolved_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
     week_rating: Mapped[int | None] = mapped_column(SmallInteger)  # how the week went, their own view
     submitted_at: Mapped[datetime | None]
     late: Mapped[bool] = mapped_column(default=False, server_default=text("false"))  # submitted after the deadline

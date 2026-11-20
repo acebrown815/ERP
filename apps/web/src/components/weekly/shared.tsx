@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { ChevronLeft, ChevronRight, HandHelping } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/misc";
@@ -112,5 +112,16 @@ export function ShareBar({ share }: { share: number }) {
       </span>
       <span className="tabular text-xs text-muted-foreground">{share}%</span>
     </span>
+  );
+}
+
+/** A week's blockers / help request, open or resolved by their reviewer; nothing when none was raised. */
+export function HelpBadge({ w }: { w: { need_help: boolean; blockers?: boolean; help_resolved?: boolean } }) {
+  if (!w.need_help && !w.blockers) return null;
+  const label = w.need_help ? "Asked for help" : "Blocker";
+  return (
+    <Badge variant={w.help_resolved ? "success" : "warning"} title={w.help_resolved ? "Marked resolved" : "Not resolved yet"}>
+      <HandHelping className="size-3" aria-hidden /> {label}: {w.help_resolved ? "resolved" : "open"}
+    </Badge>
   );
 }

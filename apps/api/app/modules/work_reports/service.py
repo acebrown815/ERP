@@ -475,6 +475,39 @@ async def review(
     return report
 
 
+def raised_help(report: WorkReport) -> bool:
+    """They wrote under "Blockers / help needed", or ticked "I need help"."""
+    return report.need_help or bool(report.blockers.strip())
+
+
+async def resolve_help(
+    session: AsyncSession, *, user: CurrentUser, report: WorkReport, resolved: bool, now: datetime | None = None
+) -> WorkReport:
+    """The author marks their report's blockers / help request resolved (or open again). Their reviewers hear when
+    it's resolved."""
+    if not raised_help(report):
+        raise ValidationFailed("This report raised no blockers or help request")
+    if resolved == (report.help_resolved_at is not None):
+        return report
+    now = now or datetime.now(UTC)
+    report.help_resolved_at = now if resolved else None
+    report.help_resolved_by = user.id if resolved else None
+    report.version += 1
+    employee = await employees.get(session, report.employee_id)
+    if resolved:
+        await _notify(
+            session,
+            await reviewer_user_ids(session, employee),
+            kind="work_report_help_resolved",
+            title=f"{employee.full_name} marked their blockers / help request resolved",
+            body=_week_label(report.week_start).capitalize(),
+            link=_link(report),
+            key=f"work_report_help_resolved:{report.id}:{now.isoformat()}",
+        )
+    await session.flush()
+    return report
+
+
 async def add_comment(
     session: AsyncSession, *, user: CurrentUser, report: WorkReport, body: str, by_reviewer: bool
 ) -> WorkReportComment:

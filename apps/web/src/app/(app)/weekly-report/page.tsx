@@ -6,6 +6,7 @@ import {
   ArrowRight,
   CalendarClock,
   ChartLine,
+  CircleCheck,
   HandHelping,
   MessageSquare,
   Pencil,
@@ -32,6 +33,7 @@ import { InlinePlan, taskOnly } from "@/components/weekly/inline-plan";
 import { TeamOverview, teamHref, TeamStrip } from "@/components/weekly/team-overview";
 import {
   addDays,
+  HelpBadge,
   OUTCOME,
   type Outcome,
   PROJECT_STATUS,
@@ -56,6 +58,33 @@ type ProjectLine = { project_id: string; status: ProjectStatus; share: string; n
 
 function toastError(err: unknown) {
   toast.error(err instanceof ApiError ? [err.message, ...err.errors.map((e) => e.message)].join(" · ") : "Could not save");
+}
+
+/** Last week's blockers / help request, still open: theirs to mark resolved once it is (their manager is told). */
+function OpenBlocker({ report }: { report: NonNullable<WeeklyMine["previous_help"]> }) {
+  const qc = useQueryClient();
+  const resolve = useMutation({
+    mutationFn: () => api.post(`/work-reports/${report.id}/help`, { resolved: true }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["weekly"] });
+      toast.success("Marked resolved. Your manager has been notified.");
+    },
+    onError: toastError,
+  });
+  return (
+    <Card className="border-warning">
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2"><HandHelping className="size-4" aria-hidden /> Last week&apos;s blocker</CardTitle>
+        <CardDescription>Still open. Mark it resolved once it is, so your progress shows it.</CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <p className="whitespace-pre-wrap text-sm">{report.blockers || "You asked for help, with no details."}</p>
+        <Button size="sm" className="shrink-0" disabled={resolve.isPending} onClick={() => resolve.mutate()}>
+          <CircleCheck aria-hidden /> Mark resolved
+        </Button>
+      </CardContent>
+    </Card>
+  );
 }
 
 function ReportForm({ data, week }: { data: WeeklyMine; week: string }) {
@@ -145,6 +174,7 @@ function ReportForm({ data, week }: { data: WeeklyMine; week: string }) {
 
   return (
     <div className="flex flex-col gap-6">
+      {data.previous_help && <OpenBlocker report={data.previous_help} />}
       {data.previous_plans.length > 0 && (
         <Card>
           <CardHeader>
@@ -467,7 +497,7 @@ function Overview({ d }: { d: WeeklyMine }) {
                           <span className="w-36 shrink-0 text-sm font-medium tabular">{weekLabel(w.week_start)}</span>
                           <StateBadge state={w.state} />
                           {sent && <CompletionBar value={w.completion} />}
-                          {w.need_help && <Badge variant="warning"><HandHelping className="size-3" aria-hidden /> Asked for help</Badge>}
+                          <HelpBadge w={w} />
                         </div>
                         <div className="flex items-center gap-4 text-sm">
                           {sent && (

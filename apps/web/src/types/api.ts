@@ -3266,6 +3266,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/work-reports/{report_id}/help": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Resolve Help
+         * @description The author marks their blockers / help request resolved, or open again; their reviewer is told.
+         */
+        post: operations["resolve_help_api_v1_work_reports__report_id__help_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/work-reports/{report_id}/comments": {
         parameters: {
             query?: never;
@@ -6066,6 +6086,11 @@ export interface components {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
         };
+        /** HelpResolvedIn */
+        HelpResolvedIn: {
+            /** Resolved */
+            resolved: boolean;
+        };
         /**
          * HireOptionOut
          * @description All an employee learns about hires when picking one for their project.
@@ -6237,6 +6262,16 @@ export interface components {
             manager_rating: number | null;
             /** Need Help */
             need_help: boolean;
+            /**
+             * Blockers
+             * @default false
+             */
+            blockers: boolean;
+            /**
+             * Help Resolved
+             * @default false
+             */
+            help_resolved: boolean;
             /** Completion */
             completion: string | null;
             /** Comments */
@@ -6999,6 +7034,7 @@ export interface components {
              * @default
              */
             previous_plan_html: string;
+            previous_help?: components["schemas"]["ReportOut"] | null;
             /** Daily Notes */
             daily_notes: components["schemas"]["DailyNoteOut"][];
             /** Project Options */
@@ -8646,6 +8682,10 @@ export interface components {
             blockers: string;
             /** Need Help */
             need_help: boolean;
+            /** Help Resolved At */
+            help_resolved_at?: string | null;
+            /** Help Resolved By Name */
+            help_resolved_by_name?: string | null;
             /** Week Rating */
             week_rating: number | null;
             /** Submitted At */
@@ -9600,6 +9640,11 @@ export interface components {
             need_help: boolean;
             /** Help Note */
             help_note?: string | null;
+            /**
+             * Help Resolved
+             * @default false
+             */
+            help_resolved: boolean;
             /** Blocked */
             blocked: number;
             /** Week Rating */
@@ -9818,6 +9863,16 @@ export interface components {
             completion: string | null;
             /** Need Help */
             need_help: boolean;
+            /**
+             * Blockers
+             * @default false
+             */
+            blockers: boolean;
+            /**
+             * Help Resolved
+             * @default false
+             */
+            help_resolved: boolean;
             /** Blocked */
             blocked: string[];
             /** Shares */
@@ -17083,6 +17138,41 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["ReviewIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    resolve_help_api_v1_work_reports__report_id__help_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                report_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HelpResolvedIn"];
             };
         };
         responses: {

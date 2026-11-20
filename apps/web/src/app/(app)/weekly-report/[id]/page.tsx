@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, ChartLine, HandHelping, Pencil, Send } from "lucide-react";
+import { ArrowLeft, ChartLine, CircleCheck, HandHelping, Pencil, Send } from "lucide-react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useState } from "react";
@@ -70,6 +70,48 @@ function Plans({ plans, marked }: { plans: WeeklyPlan[]; marked?: boolean }) {
         </li>
       ))}
     </ul>
+  );
+}
+
+/** "Blockers / help needed", open until they (the author) mark it resolved; their progress shows which. */
+function Blockers({ d }: { d: WeeklyDetail }) {
+  const r = d.report;
+  const qc = useQueryClient();
+  const resolved = !!r.help_resolved_at;
+  const mark = useMutation({
+    mutationFn: (to: boolean) => api.post(`/work-reports/${r.id}/help`, { resolved: to }),
+    onSuccess: (_, to) => {
+      qc.invalidateQueries({ queryKey: ["weekly"] });
+      toast.success(to ? "Marked resolved. Your manager has been notified." : "Marked open again");
+    },
+    onError: (err) => toast.error(err instanceof ApiError ? err.message : "Could not save"),
+  });
+  return (
+    <Card className={resolved ? undefined : r.need_help ? "border-warning" : undefined}>
+      <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
+        <CardTitle>Blockers / help needed</CardTitle>
+        {resolved ? (
+          <Badge variant="success"><CircleCheck className="size-3" aria-hidden /> Resolved</Badge>
+        ) : (
+          <Badge variant="warning">Open</Badge>
+        )}
+      </CardHeader>
+      <CardContent className="flex flex-col gap-3">
+        <p className="whitespace-pre-wrap text-sm">{r.blockers || "Asked for help, with no details."}</p>
+        {resolved && (
+          <p className="text-xs text-muted-foreground">
+            Resolved{r.help_resolved_by_name ? ` by ${r.help_resolved_by_name}` : ""}, {formatDateTime(r.help_resolved_at!)}
+          </p>
+        )}
+        {d.is_author && (
+          <div>
+            <Button size="sm" variant={resolved ? "outline" : "default"} disabled={mark.isPending} onClick={() => mark.mutate(!resolved)}>
+              {resolved ? "Reopen" : <><CircleCheck aria-hidden /> Mark resolved</>}
+            </Button>
+          </div>
+        )}
+      </CardContent>
+    </Card>
   );
 }
 
@@ -210,12 +252,7 @@ export default function WeeklyReportDetailPage() {
             <CardContent>{r.plan_html ? <RichText value={r.plan_html} /> : <Plans plans={r.plans} />}</CardContent>
           </Card>
 
-          {(r.blockers || r.need_help) && (
-            <Card className={r.need_help ? "border-warning" : undefined}>
-              <CardHeader><CardTitle>Blockers / help needed</CardTitle></CardHeader>
-              <CardContent><p className="whitespace-pre-wrap text-sm">{r.blockers || "Asked for help, with no details."}</p></CardContent>
-            </Card>
-          )}
+          {(r.blockers || r.need_help) && <Blockers d={d} />}
         </div>
 
         <div className="flex flex-col gap-6">
