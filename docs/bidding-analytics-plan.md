@@ -36,7 +36,7 @@ The job-scraper's `Code.gs` needs no change. Note that its `getSheet_` creates a
 
 ## 4. How status is worked out (joining the two sheets)
 
-Jobs are matched by **normalized URL**: lowercase host, no `utm_*`/`gclid`/`fbclid`/`ref` parameters, no fragment and no trailing `/`, the same idea as the extension's `normalizeUrlForCache`. When the URLs don't match, the ERP falls back to **company + title** (port of `job_scraper/scrape.job_identity`).
+Jobs are matched by **normalized URL**: lowercase host, no `utm_*`/`gclid`/`fbclid`/`ref` parameters, no fragment and no trailing `/`, the same idea as the extension's `normalizeUrlForCache`. When the URLs differ, a bid still matches if company + title (port of `job_scraper/scrape.job_identity`) **and** the posting id inside both links agree: Greenhouse `gh_jid` or `/jobs/<id>`, `ashby_jid`, an Ashby or Lever UUID, a Workday R-number. A link without such an id matches by URL only: the same company and title under another link may be a repost, which is another posting.
 
 | Where the job is found | Status shown |
 |---|---|
@@ -134,7 +134,7 @@ Nothing blocking. Open for later: whether employees should also see team-wide nu
 |---|---|
 | `sheets.py` | Clients for both web apps (stdlib `urllib`, the Apps Script redirect handling and retries from job-scraper) |
 | `normalize.py` | `url_key` (port of the extension's `normalizeUrlForCache`), `job_identity` (port of the scraper's), tab-name matching, cell parsing |
-| `snapshot.py` | Builds the joined picture: bids → jobs by URL, then company + title; leaves out links only queued for Auto-Bid; duplicates |
+| `snapshot.py` | Builds the joined picture: bids → jobs by URL, then company + title + posting id; leaves out links only queued for Auto-Bid; duplicates |
 | `cache.py`, `deps.py` | In-memory snapshot, one shared fetch, keeps the last good data when a sheet fails. A background task started with the API reads the sheets at startup and at each age limit, so requests answer from memory |
 | `service.py`, `schemas.py`, `router.py` | Numbers and endpoints: `stats`, `daily`, `bids`, `jobs`, `/export` for daily (CSV/Excel/PDF) and bids (CSV/Excel); export the job list from its Google Sheet, `me/profile`, `employees/{id}/profile`, `sources`, `refresh` |
 

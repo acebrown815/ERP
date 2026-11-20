@@ -13,7 +13,7 @@ import pytest
 
 from app.modules.bidding import service, sheets, snapshot
 from app.modules.bidding.cache import SnapshotCache
-from app.modules.bidding.normalize import job_identity, name_key, parse_date, parse_score, url_key
+from app.modules.bidding.normalize import job_id, job_identity, name_key, parse_date, parse_score, url_key
 from app.modules.bidding.sheets import BidsClient, JobsClient, SheetsError, WebApp
 from tests.bidding_fixtures import BID_HEADER, bid_row, sample_bid_tabs, sample_job_tabs
 
@@ -209,7 +209,7 @@ def test_build_joins_bids_to_jobs() -> None:
     acme = jobs["https://boards.greenhouse.io/acme/jobs/1"]
     assert acme.status == "applied" and acme.duplicate and {b.tab for b in acme.bids} == {"Alice Smith", "bob  jones"}
     beta = jobs["workday:Beta:R9"]
-    assert beta.status == "applied" and [b.tab for b in beta.bids] == ["Alice Smith"]  # by company + title
+    assert beta.status == "applied" and [b.tab for b in beta.bids] == ["Alice Smith"]  # by its url, not its key
     assert jobs["https://jobs.lever.co/omega/3"].status == "not_bid"
 
     alice = [b for b in snap.bids if b.tab == "Alice Smith"]
@@ -218,6 +218,85 @@ def test_build_joins_bids_to_jobs() -> None:
     assert {t.name: t.applied for t in snap.tabs}["Alice Smith"] == 3
     assert acme.region == "US" and acme.role == "Software"
     assert acme.tabs == ["US - Software", "EU - Software"]  # the same key in a second tab adds a listing
+
+
+@pytest.mark.parametrize(
+    ("link", "expected"),
+    [
+        ("https://acme.com/careers?gh_jid=4012345&utm_source=x", "4012345"),
+        ("https://job-boards.greenhouse.io/acme/jobs/4012345", "4012345"),
+        ("https://boards.greenhouse.io/acme/jobs/4012345/application", "4012345"),
+        (
+            "https://jobs.ashbyhq.com/1password/443F9EF6-13a7-4edb-ace5-16be7e630041/application",
+            "443f9ef6-13a7-4edb-ace5-16be7e630041",
+        ),
+        (
+            "https://acme.com/careers/job?ashby_jid=443f9ef6-13a7-4edb-ace5-16be7e630041",
+            "443f9ef6-13a7-4edb-ace5-16be7e630041",
+        ),
+        (
+            "https://jobs.lever.co/acme/0b9d3c4e-1f2a-4b5c-9d8e-7f6a5b4c3d2e/apply",
+            "0b9d3c4e-1f2a-4b5c-9d8e-7f6a5b4c3d2e",
+        ),
+        ("https://acme.wd1.myworkdayjobs.com/en-US/ext/job/Remote-USA/Data-Engineer_R12345/apply", "r12345"),
+        ("https://acme.com/careers/data-engineer", ""),
+        ("not a link", ""),
+    ],
+)
+def test_job_id_from_a_link(link: str, expected: str) -> None:
+    assert job_id(link) == expected
+
+
+def test_a_careers_page_link_matches_by_company_title_and_the_posting_id() -> None:
+    from tests.bidding_fixtures import job_row
+
+    board = "https://job-boards.greenhouse.io/acme/jobs/4012345"
+
+    def bid(tab: str, link: str, title: str = "Data Engineer") -> sheets.BidTab:
+        return sheets.BidTab(
+            tab, BID_HEADER, [bid_row(2, link, date="2026-11-20", title=title, company="Acme", resume="1")]
+        )
+
+    snap = snapshot.build(
+        [
+            bid("Knox", "https://acme.com/careers?gh_jid=4012345"),  # careers page, same id, company and title
+            bid("Max", "https://acme.com/careers?gh_jid=4012345", title="Data Scientist"),  # same id, other title
+            bid("Lee", "https://acme.com/careers?gh_jid=999999"),  # same company and title, another id
+        ],
+        [sheets.JobTab("US - Data", [], [job_row(board, "Data Engineer", "Acme Inc", "2026-11-19")])],
+        now=NOW,
+        bids_source=snapshot.SourceState(True, NOW),
+        jobs_source=snapshot.SourceState(True, NOW),
+    )
+    job = snap.jobs[0]
+    assert job.status == "applied" and [b.tab for b in job.bids] == ["Knox"] and not job.duplicate
+    assert not any(b.duplicate for b in snap.bids)
+
+
+def test_without_a_posting_id_only_the_link_matches() -> None:
+    from tests.bidding_fixtures import job_row
+
+    def bid(row: int, link: str) -> dict[str, Any]:
+        return bid_row(row, link, date="2026-11-20", title="Developer", company="1Password", resume="1")
+
+    old, repost = "https://jobs.ashbyhq.com/1password/old", "https://jobs.ashbyhq.com/1password/new"
+    snap = snapshot.build(
+        # Knox and Max bid on the old posting; Lee on the repost, through a link with tracking and /application.
+        [
+            sheets.BidTab("Knox", BID_HEADER, [bid(2, old)]),
+            sheets.BidTab("Max", BID_HEADER, [bid(2, old + "/")]),
+            sheets.BidTab("Lee", BID_HEADER, [bid(2, repost + "/application?utm_source=x")]),
+        ],
+        [sheets.JobTab("US - Software", [], [job_row(repost, "Developer", "1password", "2026-11-20")])],
+        now=NOW,
+        bids_source=snapshot.SourceState(True, NOW),
+        jobs_source=snapshot.SourceState(True, NOW),
+    )
+    job = snap.jobs[0]
+    assert job.status == "applied" and [b.tab for b in job.bids] == ["Lee"] and not job.duplicate
+    by_tab = {b.tab: b for b in snap.bids}
+    assert by_tab["Knox"].duplicate and by_tab["Max"].duplicate  # same link, two tabs
+    assert not by_tab["Lee"].duplicate  # same company and title, but another link
 
 
 # ---- cache --------------------------------------------------------------------------------------------------

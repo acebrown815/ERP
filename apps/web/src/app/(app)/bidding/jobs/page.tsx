@@ -110,7 +110,7 @@ function JobList() {
     <>
       <PageHeader
         title="Job list"
-        description="Every job the scraper found, and who bid on it. Bids are matched by link, then by company and title."
+        description="Every job the scraper found, and who bid on it. Bids are matched by job link, or by company, title and the job ID in the link (such as gh_jid)."
       />
       <DataBar data={r?.data} />
       <Card>

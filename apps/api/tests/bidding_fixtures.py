@@ -71,10 +71,10 @@ def sample_bid_tabs() -> list[BidTab]:
                     score=87,
                     resume="2",
                 ),
-                # matched by company + title only
+                # matched by link: Workday's language prefix and /apply are not part of the job
                 bid_row(
                     3,
-                    "https://acme.wd1.myworkdayjobs.com/en-US/acme/job/R1/apply",
+                    "https://beta.wd5.myworkdayjobs.com/en-US/beta/job/R9/apply",
                     date="2026-11-03",
                     title="Data Engineer (Remote)",
                     company="Beta Inc",

@@ -3,7 +3,10 @@
 A bid is a row in an employee's tab with a Link and something else filled in by "Mark as Applied". A row with
 only a Link is queued for Auto-Bid, not applied to yet, and is left out (same rule as the web app's listPending).
 Status of a scraped job: applied if it has a bid, otherwise not_bid.
-Bids are matched to scraped jobs by url_key, then by company + title.
+Bids are matched to scraped jobs by job link (url_key); when the links differ, by company + title + the posting id
+inside the links (posting_key: Greenhouse gh_jid, an Ashby/Lever UUID, a Workday R-number), so a bid made through
+the company's careers page still counts. Without an id in the link, only the link matches: the same company and
+title under another link may be a repost, which is a new posting.
 """
 
 from dataclasses import dataclass, field
@@ -12,6 +15,7 @@ from typing import Any, Literal
 
 from app.modules.bidding.normalize import (
     cell_text,
+    job_id,
     job_identity,
     name_key,
     parse_bool,
@@ -43,7 +47,7 @@ class ScrapedJob:
     first_seen: date | None
     url: str
     url_key: str
-    identity: str
+    identity: str  # company + title, and the posting id from the link: "" without an id (see posting_key)
     bids: list["Bid"] = field(default_factory=list)
     tabs: list[str] = field(default_factory=list)  # every tab listing this job; tab, region and role are the first
 
@@ -74,7 +78,7 @@ class Bid:
     title: str
     link: str
     url_key: str
-    identity: str
+    identity: str  # company + title, and the posting id from the link: "" without an id (see posting_key)
     company: str
     location: str
     salary: str
@@ -154,7 +158,7 @@ def parse_bid(tab: str, row: dict[str, Any]) -> Bid | None:
         title=title,
         link=link,
         url_key=url_key(link),
-        identity=job_identity(company, title),
+        identity=posting_key(company, title, link),
         company=company,
         location=location,
         salary=salary,
@@ -188,9 +192,25 @@ def parse_job(tab: str, row: dict[str, Any]) -> ScrapedJob | None:
         first_seen=parse_date(row.get("first_seen")),
         url=url,
         url_key=url_key(url) or url_key(key),
-        identity=job_identity(company, title),
+        identity=posting_key(company, title, url, key),
         tabs=[tab],
     )
+
+
+def posting_key(company: str, title: str, *links: str) -> str:
+    """Company + title + the posting id in the first link that has one; "" when no link carries an id, and then
+    only the link itself can match."""
+    identity = job_identity(company, title)
+    ids = (job_id(link) for link in links)
+    jid = next((i for i in ids if i), "")
+    return f"{identity}#{jid}" if identity and jid else ""
+
+
+def _same_job(b: Bid) -> str:
+    """Bids with the same answer are on one posting: duplicates when they come from different tabs."""
+    if b.job:
+        return f"job:{b.job.key}"
+    return f"id:{b.identity}" if b.identity else f"url:{b.url_key or b.link}"
 
 
 def build(
@@ -220,8 +240,9 @@ def build(
                 continue
             by_key[job.key] = job
             jobs.append(job)
-            if job.url_key:
-                by_url.setdefault(job.url_key, job)
+            for link in {job.url_key, url_key(job.key)}:  # the posting's link, and the key when that is a link too
+                if link:
+                    by_url.setdefault(link, job)
             if job.identity:
                 by_ident.setdefault(job.identity, job)
 
@@ -256,10 +277,8 @@ def build(
         if job is not None:
             b.job = job
             job.bids.append(b)
-        match = f"job:{job.key}" if job else f"url:{b.url_key or b.link}"
-        tabs_by_key.setdefault(match, set()).add(b.tab_key)
+        tabs_by_key.setdefault(_same_job(b), set()).add(b.tab_key)
     for b in bids:
-        match = f"job:{b.job.key}" if b.job else f"url:{b.url_key or b.link}"
-        b.duplicate = len(tabs_by_key[match]) > 1
+        b.duplicate = len(tabs_by_key[_same_job(b)]) > 1
 
     return Snapshot(jobs=jobs, bids=bids, tabs=tabs, bids_source=bids_source, jobs_source=jobs_source, built_at=now)

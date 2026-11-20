@@ -3,7 +3,10 @@
 url_key   ports BidExtension lib/urlKey.mjs (normalizeUrlForCache) so the ERP and the extension agree on
           "same job". It is a little more lenient for cross-source matching: http/https and a leading "www."
           are treated as the same site.
-job_identity  ports job-scraper scrape.job_identity (company + title), the fallback when URLs differ.
+job_identity  ports job-scraper scrape.job_identity (company + title).
+job_id    the posting's own id inside a link (Greenhouse gh_jid, an Ashby/Lever UUID, a Workday R-number), so a bid
+          through the company's careers page matches the job board's link. Used with job_identity: an id alone
+          could repeat across companies, and a repost gets a new id.
 name_key  how a sheet tab name is compared with an employee's bidding profile name.
 """
 
@@ -74,6 +77,37 @@ def url_key(raw: object) -> str:
             path = path[: -len(suffix)] or "/"
             break
     return urlunsplit(("https", host, path, urlencode(params), ""))
+
+
+_ID_PARAMS = ("gh_jid", "ashby_jid", "lever_jid", "jobid", "job_id", "jid", "jobreqid", "req_id", "reqid")
+_UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+_GREENHOUSE_PATH = re.compile(r"/jobs/(\d{4,})(?:/|$)")
+_WORKDAY_REQ = re.compile(r"_((?:jr|r|req)[-_]?\d{3,}(?:-\d+)?)$", re.IGNORECASE)
+
+
+def job_id(raw: object) -> str:
+    """The job board's id for the posting, lowercase, or "" when the link carries none we recognize."""
+    text = str(raw or "").strip()
+    try:
+        parts = urlsplit(text)
+    except ValueError:
+        return ""
+    if parts.scheme.lower() not in ("http", "https") or not parts.hostname:
+        return ""
+    params = {k.lower(): v.strip() for k, v in parse_qsl(parts.query, keep_blank_values=True)}
+    for name in _ID_PARAMS:
+        if params.get(name):
+            return params[name].lower()
+    host, path = parts.hostname.lower(), parts.path.rstrip("/")
+    if host.endswith("greenhouse.io") and (m := _GREENHOUSE_PATH.search(path + "/")):
+        return m.group(1)
+    if _WORKDAY_HOST.search(host):
+        path = _WORKDAY_APPLY.sub("", path)
+        if m := _WORKDAY_REQ.search(path):
+            return m.group(1).lower()
+    if m := _UUID.search(path.lower()):  # Ashby, Lever, and many others
+        return m.group(0)
+    return ""
 
 
 _COMPANY_SUFFIXES = re.compile(r"\b(inc|llc|ltd|limited|corp|corporation|co|gmbh|hq|careers|jobs)\b")
