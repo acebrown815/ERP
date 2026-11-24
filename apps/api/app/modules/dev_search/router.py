@@ -1,7 +1,8 @@
 """Developer search (GitHub): your tokens, search runs (start, stop, resume) and the developers found.
 
-Everyone with dev_search.use sees every developer found, by anyone (shared findings), and their own searches; with
-it at scope all (administrators), everyone's searches too.
+Shared with everyone who has dev_search.use: every developer found, every search (with its progress), and every
+token's details (never its value). Only the person who started a search stops or resumes it (or an administrator,
+with dev_search.use at scope all); only a token's owner checks or removes it, and a search uses its owner's tokens.
 """
 
 import uuid
@@ -41,6 +42,14 @@ class TokenOut(BaseModel):
     created_at: datetime
 
 
+class SharedTokenOut(TokenOut):
+    """A token in everyone's list: whose it is. Never the token itself."""
+
+    user_id: uuid.UUID
+    owner_name: str = ""
+    mine: bool = False
+
+
 class TokenIn(BaseModel):
     label: str = Field(default="", max_length=80)
     token: str = Field(min_length=1, max_length=500)
@@ -72,6 +81,8 @@ class RunOut(BaseModel):
     stale: bool  # running, yet nothing happened for a while: is the background worker running?
     created_at: datetime
     finished_at: datetime | None
+    mine: bool  # started by the viewer
+    can_manage: bool  # the viewer may stop / resume it
 
 
 class CandidateOut(BaseModel):
@@ -105,7 +116,9 @@ class FinderOut(BaseModel):
     found: int
 
 
-async def _run_out(session: AsyncSession, run: DevSearchRun, names: dict[uuid.UUID, str] | None = None) -> RunOut:
+async def _run_out(
+    session: AsyncSession, user: CurrentUser, run: DevSearchRun, names: dict[uuid.UUID, str] | None = None
+) -> RunOut:
     if names is None or run.user_id not in names:
         names = {**(names or {}), run.user_id: (await get_user(session, run.user_id)).full_name}
     now = datetime.now(UTC)
@@ -134,6 +147,8 @@ async def _run_out(session: AsyncSession, run: DevSearchRun, names: dict[uuid.UU
         stale=going and (run.last_activity_at is None or now - run.last_activity_at > STALE_AFTER),
         created_at=run.created_at,
         finished_at=run.finished_at,
+        mine=run.user_id == user.id,
+        can_manage=service.can_manage(user, run),
     )
 
 
@@ -143,6 +158,22 @@ async def _run_out(session: AsyncSession, run: DevSearchRun, names: dict[uuid.UU
 @router.get("/tokens", response_model=list[TokenOut])
 async def list_tokens(user: CurrentUser = User, session: AsyncSession = Depends(get_session)) -> list[TokenOut]:
     return [TokenOut.model_validate(t) for t in await service.tokens_of(session, user.id)]
+
+
+@router.get("/tokens/everyone", response_model=list[SharedTokenOut])
+async def list_everyones_tokens(
+    user: CurrentUser = User, session: AsyncSession = Depends(get_session)
+) -> list[SharedTokenOut]:
+    """Every person's tokens: label, last 4 characters, account, status. The token itself is never returned."""
+    rows = await service.all_tokens(session)
+    names = await lookup.resolve(session, "user", (t.user_id for t in rows))
+    out = [
+        SharedTokenOut.model_validate(t).model_copy(
+            update={"owner_name": names.get(t.user_id, "Unknown"), "mine": t.user_id == user.id}
+        )
+        for t in rows
+    ]
+    return sorted(out, key=lambda t: (not t.mine, t.owner_name.lower(), t.created_at))
 
 
 @router.post("/tokens", response_model=TokenOut, status_code=201)
@@ -175,13 +206,17 @@ async def delete_token(
 
 @router.get("/runs", response_model=Page[RunOut])
 async def list_runs(
-    params: PageParams = Depends(page_params), user: CurrentUser = User, session: AsyncSession = Depends(get_session)
+    mine: bool = False,
+    params: PageParams = Depends(page_params),
+    user: CurrentUser = User,
+    session: AsyncSession = Depends(get_session),
 ) -> Page[RunOut]:
-    rows, total = await paginate(session, service.runs_stmt(user), params)
+    """Everyone's searches, newest first; `mine=true`: only yours."""
+    rows, total = await paginate(session, service.runs_stmt(user, mine=mine), params)
     names: dict[uuid.UUID, str] = {}
     items = []
     for run in rows:
-        out = await _run_out(session, run, names)
+        out = await _run_out(session, user, run, names)
         names[run.user_id] = out.user_name
         items.append(out)
     return Page(items=items, total=total, page=params.page, page_size=params.page_size)
@@ -191,19 +226,19 @@ async def list_runs(
 async def start_run(body: RunIn, user: CurrentUser = User, session: AsyncSession = Depends(get_session)) -> RunOut:
     run = await service.start_run(session, user=user, locations=body.locations, keywords=body.keywords)
     await session.commit()
-    return await _run_out(session, run)
+    return await _run_out(session, user, run)
 
 
 @router.get("/runs/{run_id}", response_model=RunOut)
 async def get_run(run_id: uuid.UUID, user: CurrentUser = User, session: AsyncSession = Depends(get_session)) -> RunOut:
-    return await _run_out(session, await service.get_run(session, user, run_id))
+    return await _run_out(session, user, await service.get_run(session, user, run_id))
 
 
 @router.post("/runs/{run_id}/stop", response_model=RunOut)
 async def stop_run(run_id: uuid.UUID, user: CurrentUser = User, session: AsyncSession = Depends(get_session)) -> RunOut:
     run = await service.stop_run(session, user, run_id)
     await session.commit()
-    return await _run_out(session, run)
+    return await _run_out(session, user, run)
 
 
 @router.post("/runs/{run_id}/resume", response_model=RunOut)
@@ -212,7 +247,7 @@ async def resume_run(
 ) -> RunOut:
     run = await service.resume_run(session, user, run_id)
     await session.commit()
-    return await _run_out(session, run)
+    return await _run_out(session, user, run)
 
 
 # ---- developers found -----------------------------------------------------------------------------------------------

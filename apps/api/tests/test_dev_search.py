@@ -314,7 +314,7 @@ async def test_without_a_working_token_it_waits(admin: httpx.AsyncClient, gh: Fa
     assert paused["status"] == "paused" and "GitHub → Tokens" in paused["note"]
 
 
-async def test_developers_found_are_shared_while_searches_stay_personal(
+async def test_developers_searches_and_tokens_are_shared_and_only_owners_act_on_them(
     admin: httpx.AsyncClient, client_as: ClientFactory, gh: FakeGitHub
 ) -> None:
     employee = await client_as("employee")
@@ -333,11 +333,24 @@ async def test_developers_found_are_shared_while_searches_stay_personal(
     mine = (await me.get(f"{DS}/candidates")).json()["items"]
     assert [c["login"] for c in mine] == ["ann"] and mine[0]["found_by"] == run["user_id"]
 
-    # Someone else: none of my searches or tokens, but everything I found, with who found it.
+    # Someone else sees my search and my token (never its value), but can't stop, resume, check or remove them.
     other = await client_as("sourcer")
-    assert (await other.get(f"{DS}/runs")).json()["total"] == 0
-    assert (await other.post(f"{DS}/runs/{run['id']}/stop")).status_code == 404
-    assert (await other.get(f"{DS}/tokens")).json() == []  # tokens are always one's own
+    seen = (await other.get(f"{DS}/runs")).json()["items"]
+    assert [(r["id"], r["user_name"], r["mine"], r["can_manage"]) for r in seen] == [
+        (run["id"], run["user_name"], False, False)
+    ]
+    assert (await other.get(f"{DS}/runs", params={"mine": "true"})).json()["total"] == 0
+    assert (await other.get(f"{DS}/runs/{run['id']}")).status_code == 200
+    assert (await other.post(f"{DS}/runs/{run['id']}/stop")).status_code == 403
+    assert (await other.post(f"{DS}/runs/{run['id']}/resume")).status_code == 403
+    assert (await other.get(f"{DS}/tokens")).json() == []  # one's own, for searching and managing
+    shared_tokens = await employee.get(f"{DS}/tokens/everyone")
+    assert GOOD not in shared_tokens.text and "token_encrypted" not in shared_tokens.text
+    [t] = shared_tokens.json()
+    assert (t["owner_name"], t["hint"], t["mine"], t["user_id"]) == (run["user_name"], GOOD[-4:], False, run["user_id"])
+    assert (await other.post(f"{DS}/tokens/{t['id']}/check")).status_code == 404
+    assert (await other.delete(f"{DS}/tokens/{t['id']}")).status_code == 404
+    assert (await me.get(f"{DS}/tokens/everyone")).json()[0]["mine"] is True
     for viewer in (other, employee):
         shared = (await viewer.get(f"{DS}/candidates")).json()["items"]
         assert [(c["login"], c["found_by_name"]) for c in shared] == [("ann", run["user_name"])]
@@ -349,7 +362,7 @@ async def test_developers_found_are_shared_while_searches_stay_personal(
     assert csv[0].endswith(",found_by") and csv[1].endswith(f",{run['user_name']}")
 
     everyone = (await admin.get(f"{DS}/runs")).json()["items"]
-    assert [r["id"] for r in everyone] == [run["id"]] and everyone[0]["user_name"]
+    assert [(r["id"], r["can_manage"]) for r in everyone] == [(run["id"], True)]  # administrators can stop any
     assert (await admin.get(f"{DS}/candidates")).json()["total"] == 1
 
 

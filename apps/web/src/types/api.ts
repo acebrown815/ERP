@@ -3366,6 +3366,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/dev-search/tokens/everyone": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Everyones Tokens
+         * @description Every person's tokens: label, last 4 characters, account, status. The token itself is never returned.
+         */
+        get: operations["list_everyones_tokens_api_v1_dev_search_tokens_everyone_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/dev-search/tokens/{token_id}/check": {
         parameters: {
             query?: never;
@@ -3407,7 +3427,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List Runs */
+        /**
+         * List Runs
+         * @description Everyone's searches, newest first; `mine=true`: only yours.
+         */
         get: operations["list_runs_api_v1_dev_search_runs_get"];
         put?: never;
         /** Start Run */
@@ -9240,6 +9263,10 @@ export interface components {
             created_at: string;
             /** Finished At */
             finished_at: string | null;
+            /** Mine */
+            mine: boolean;
+            /** Can Manage */
+            can_manage: boolean;
         };
         /** Runway */
         Runway: {
@@ -9418,6 +9445,53 @@ export interface components {
             cache_seconds: number;
             /** Version */
             version: number;
+        };
+        /**
+         * SharedTokenOut
+         * @description A token in everyone's list: whose it is. Never the token itself.
+         */
+        SharedTokenOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Label */
+            label: string;
+            /** Hint */
+            hint: string;
+            /** Github Login */
+            github_login: string | null;
+            /** Status */
+            status: string;
+            /** Limited Until */
+            limited_until: string | null;
+            /** Expires At */
+            expires_at: string | null;
+            /** Last Used At */
+            last_used_at: string | null;
+            /** Last Error */
+            last_error: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * User Id
+             * Format: uuid
+             */
+            user_id: string;
+            /**
+             * Owner Name
+             * @default
+             */
+            owner_name: string;
+            /**
+             * Mine
+             * @default false
+             */
+            mine: boolean;
         };
         /** SheetTabIn */
         SheetTabIn: {
@@ -17762,6 +17836,26 @@ export interface operations {
             };
         };
     };
+    list_everyones_tokens_api_v1_dev_search_tokens_everyone_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SharedTokenOut"][];
+                };
+            };
+        };
+    };
     check_token_api_v1_dev_search_tokens__token_id__check_post: {
         parameters: {
             query?: never;
@@ -17825,6 +17919,7 @@ export interface operations {
     list_runs_api_v1_dev_search_runs_get: {
         parameters: {
             query?: {
+                mine?: boolean;
                 page?: number;
                 page_size?: number;
             };

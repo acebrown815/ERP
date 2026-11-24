@@ -24,7 +24,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import lookup, secrets
-from app.core.errors import NotFound, ValidationFailed, field_error
+from app.core.errors import Forbidden, NotFound, ValidationFailed, field_error
 from app.modules.auth.api import CurrentUser
 from app.modules.dev_search import github
 from app.modules.dev_search.models import DevCandidate, DevCheckedLogin, DevSearchRun, GithubToken
@@ -55,6 +55,17 @@ def sees_all(user: CurrentUser) -> bool:
 
 
 # ---- tokens ---------------------------------------------------------------------------------------------------------
+
+
+async def all_tokens(session: AsyncSession) -> list[GithubToken]:
+    """Everyone's tokens, for the shared list (never their value): by owner, in the order they were added."""
+    return list(
+        (
+            await session.execute(
+                select(GithubToken).order_by(GithubToken.user_id, GithubToken.created_at, GithubToken.id)
+            )
+        ).scalars()
+    )
 
 
 async def tokens_of(session: AsyncSession, user_id: uuid.UUID) -> list[GithubToken]:
@@ -189,14 +200,27 @@ async def start_run(
 
 
 async def get_run(session: AsyncSession, user: CurrentUser, run_id: uuid.UUID) -> DevSearchRun:
+    """Everyone with dev_search.use sees every search (shared, like the developers found)."""
     run = await session.get(DevSearchRun, run_id)
-    if run is None or (run.user_id != user.id and not sees_all(user)):
+    if run is None:
         raise NotFound("Search not found")
     return run
 
 
-async def stop_run(session: AsyncSession, user: CurrentUser, run_id: uuid.UUID) -> DevSearchRun:
+def can_manage(user: CurrentUser, run: DevSearchRun) -> bool:
+    """Stop / resume: whoever started it, or an administrator (dev_search.use at scope all)."""
+    return run.user_id == user.id or sees_all(user)
+
+
+async def _managed_run(session: AsyncSession, user: CurrentUser, run_id: uuid.UUID) -> DevSearchRun:
     run = await get_run(session, user, run_id)
+    if not can_manage(user, run):
+        raise Forbidden("Only the person who started this search can stop or resume it")
+    return run
+
+
+async def stop_run(session: AsyncSession, user: CurrentUser, run_id: uuid.UUID) -> DevSearchRun:
+    run = await _managed_run(session, user, run_id)
     if run.status in ACTIVE:
         run.status, run.note, run.resume_at = "stopped", "Stopped", None
         await session.flush()
@@ -204,7 +228,7 @@ async def stop_run(session: AsyncSession, user: CurrentUser, run_id: uuid.UUID) 
 
 
 async def resume_run(session: AsyncSession, user: CurrentUser, run_id: uuid.UUID) -> DevSearchRun:
-    run = await get_run(session, user, run_id)
+    run = await _managed_run(session, user, run_id)
     if run.status == "done":
         raise ValidationFailed("This search has finished: start a new one")
     if run.status != "running":
@@ -218,9 +242,10 @@ async def resume_run(session: AsyncSession, user: CurrentUser, run_id: uuid.UUID
     return run
 
 
-def runs_stmt(user: CurrentUser) -> Select[Any]:
+def runs_stmt(user: CurrentUser, *, mine: bool = False) -> Select[Any]:
+    """Everyone's searches (shared), newest first; `mine`: only the user's own."""
     stmt = select(DevSearchRun).order_by(DevSearchRun.created_at.desc(), DevSearchRun.id)
-    return stmt if sees_all(user) else stmt.where(DevSearchRun.user_id == user.id)
+    return stmt.where(DevSearchRun.user_id == user.id) if mine else stmt
 
 
 def total_searches(run: DevSearchRun) -> int:

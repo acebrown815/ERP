@@ -152,35 +152,62 @@ function NewRun({ latest }: { latest: DevSearchRun | undefined }) {
   );
 }
 
-function PastRuns({ runs }: { runs: DevSearchRun[] }) {
+/** Everyone's searches (shared): who started each, its conditions and progress. Stop / Resume only where allowed. */
+function AllRuns({ runs, total }: { runs: DevSearchRun[]; total: number }) {
   const act = useRunAction();
   if (runs.length === 0) return null;
   return (
     <Card>
-      <CardHeader><CardTitle>Earlier searches</CardTitle></CardHeader>
+      <CardHeader>
+        <CardTitle>Everyone&apos;s searches</CardTitle>
+        <CardDescription>
+          All searches by the team{total > runs.length ? ` (latest ${runs.length} of ${total})` : ""}. Only whoever started a search can stop or resume it.
+        </CardDescription>
+      </CardHeader>
       <CardContent className="p-0">
-        <Table>
+        <Table className="table-fixed">
           <THead>
-            <TR><TH>Started</TH><TH>By</TH><TH>Conditions</TH><TH>Status</TH><TH className="text-right">Searches</TH><TH className="text-right">Found</TH><TH /></TR>
+            <TR>
+              <TH>Started by</TH>
+              <TH>Conditions</TH>
+              <TH style={{ width: 120 }}>Status</TH>
+              <TH style={{ width: 150 }}>Progress</TH>
+              <TH style={{ width: 80 }} className="text-right">Found</TH>
+              <TH style={{ width: 110 }} />
+            </TR>
           </THead>
           <TBody>
-            {runs.map((r) => (
-              <TR key={r.id}>
-                <TD className="whitespace-nowrap">{formatDateTime(r.created_at)}</TD>
-                <TD>{r.user_name}</TD>
-                <TD className="max-w-80 truncate text-muted-foreground" title={`${r.locations.join(", ")} × ${r.keywords.join(", ")}`}>
-                  {r.locations.length} locations × {r.keywords.length} skills
-                </TD>
-                <TD><StatusBadge run={r} /></TD>
-                <TD className="text-right tabular">{r.searches_done}/{r.searches_total}</TD>
-                <TD className="text-right tabular">{r.saved}</TD>
-                <TD className="text-right">
-                  {r.status === "stopped" && (
-                    <Button size="sm" variant="outline" disabled={act.isPending} onClick={() => act.mutate({ id: r.id, action: "resume" })}><Play /> Resume</Button>
-                  )}
-                </TD>
-              </TR>
-            ))}
+            {runs.map((r) => {
+              const conditions = `${r.locations.join(", ")} × ${r.keywords.join(", ")}`;
+              return (
+                <TR key={r.id}>
+                  <TD className="overflow-hidden">
+                    <p className="truncate font-medium" title={r.user_name}>{r.user_name}{r.mine && <span className="font-normal text-muted-foreground"> (you)</span>}</p>
+                    <p className="truncate text-xs text-muted-foreground">{formatDateTime(r.created_at)}</p>
+                  </TD>
+                  <TD className="overflow-hidden">
+                    <p className="truncate" title={conditions}>{r.locations.length} locations × {r.keywords.length} skills</p>
+                    <p className="truncate text-xs text-muted-foreground" title={conditions}>
+                      {r.current_location ? `Now on ${r.current_location} · ${r.current_keyword}` : conditions}
+                    </p>
+                  </TD>
+                  <TD><StatusBadge run={r} /></TD>
+                  <TD className="overflow-hidden text-xs text-muted-foreground tabular">
+                    <p className="truncate">{r.searches_done}/{r.searches_total} searches</p>
+                    <p className="truncate">{r.checked.toLocaleString()} users checked</p>
+                  </TD>
+                  <TD className="text-right tabular">{r.saved.toLocaleString()}</TD>
+                  <TD className="text-right">
+                    {r.can_manage && active(r) && (
+                      <Button size="sm" variant="outline" disabled={act.isPending} onClick={() => act.mutate({ id: r.id, action: "stop" })}><Pause /> Stop</Button>
+                    )}
+                    {r.can_manage && r.status === "stopped" && (
+                      <Button size="sm" variant="outline" disabled={act.isPending} onClick={() => act.mutate({ id: r.id, action: "resume" })}><Play /> Resume</Button>
+                    )}
+                  </TD>
+                </TR>
+              );
+            })}
           </TBody>
         </Table>
       </CardContent>
@@ -191,31 +218,37 @@ function PastRuns({ runs }: { runs: DevSearchRun[] }) {
 /** GitHub → Searches: search GitHub for developers by location and skill, in the background. What they find is
  * shared on GitHub → Developers. */
 export default function SearchesPage() {
-  const runs = useQuery({
-    queryKey: ["dev-search", "runs"],
-    queryFn: () => api.get<Page<DevSearchRun>>("/dev-search/runs", { page_size: 20 }),
+  // Yours (the current search and the form start from it) and everyone's (the shared list).
+  const mine = useQuery({
+    queryKey: ["dev-search", "runs", "mine"],
+    queryFn: () => api.get<Page<DevSearchRun>>("/dev-search/runs", { mine: true, page_size: 10 }),
     // While a search is going, keep its progress live.
     refetchInterval: (query) => (query.state.data?.items.some(active) ? 4000 : false),
   });
+  const runs = useQuery({
+    queryKey: ["dev-search", "runs", "everyone"],
+    queryFn: () => api.get<Page<DevSearchRun>>("/dev-search/runs", { page_size: 50 }),
+    refetchInterval: (query) => (query.state.data?.items.some(active) ? 8000 : 60000),
+  });
   const tokens = useQuery({ queryKey: ["dev-search", "tokens"], queryFn: () => api.get<GithubToken[]>("/dev-search/tokens") });
-  const items = runs.data?.items ?? [];
+  const own = mine.data?.items ?? [];
   const notice = tokensNotice(tokens.data);
-  const current = items.find(active) ?? items[0];
+  const current = own.find(active) ?? own[0];
   return (
     <>
       <PageHeader
         title="GitHub Searches"
-        description="Finds developers on GitHub by location and skill, with your own GitHub token. Searches keep going in the background until they finish; stop one, or start another with different conditions. Everyone's findings are shared on the Developers page."
+        description="Finds developers on GitHub by location and skill, with your own GitHub token. Searches keep going in the background until they finish; stop one, or start another with different conditions. Everyone's searches are listed below, and everyone's findings are shared on the Developers page."
         actions={
           <>
             <Button variant="outline" asChild><Link href="/github/developers"><Users /> Developers found</Link></Button>
-            <Button variant="outline" asChild><Link href="/github/tokens">Your tokens</Link></Button>
+            <Button variant="outline" asChild><Link href="/github/tokens">Tokens</Link></Button>
           </>
         }
       />
-      {runs.isError ? (
-        <ErrorState error={runs.error} onRetry={() => runs.refetch()} />
-      ) : !runs.data ? (
+      {mine.isError || runs.isError ? (
+        <ErrorState error={mine.error ?? runs.error} onRetry={() => { mine.refetch(); runs.refetch(); }} />
+      ) : !mine.data || !runs.data ? (
         <TableSkeleton rows={4} />
       ) : (
         <div className="flex flex-col gap-6">
@@ -227,11 +260,11 @@ export default function SearchesPage() {
           )}
           <div className="grid items-start gap-6 xl:grid-cols-2">
             {current ? <CurrentRun run={current} /> : (
-              <Card><CardContent className="py-10 text-center text-sm text-muted-foreground">No searches yet. Start one with the form.</CardContent></Card>
+              <Card><CardContent className="py-10 text-center text-sm text-muted-foreground">You haven&apos;t searched yet. Start one with the form.</CardContent></Card>
             )}
             <NewRun latest={current} />
           </div>
-          <PastRuns runs={items.filter((r) => r.id !== current?.id)} />
+          <AllRuns runs={runs.data.items} total={runs.data.total} />
         </div>
       )}
     </>

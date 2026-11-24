@@ -15,7 +15,7 @@ import { Badge, Card, CardContent, CardDescription, CardHeader, CardTitle } from
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { api, ApiError } from "@/lib/api";
 import { tokensNotice, tokenState } from "@/lib/github-tokens";
-import type { GithubToken } from "@/lib/types";
+import type { GithubToken, SharedGithubToken } from "@/lib/types";
 import { formatDateTime } from "@/lib/utils";
 
 const NEW_TOKEN_URL = "https://github.com/settings/tokens/new?description=ERP%20developer%20search";
@@ -43,7 +43,62 @@ function status(t: GithubToken) {
   return <Badge variant="success">Working</Badge>;
 }
 
-/** GitHub → Tokens: your own tokens, used only by your developer searches (GitHub → Developers). */
+/** Every person's tokens, read-only: whose, label, last 4 characters, status. Never the token itself. */
+function EveryonesTokens() {
+  const q = useQuery({
+    queryKey: ["dev-search", "tokens", "everyone"],
+    queryFn: () => api.get<SharedGithubToken[]>("/dev-search/tokens/everyone"),
+    refetchInterval: 60000,
+  });
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Everyone&apos;s tokens</CardTitle>
+        <CardDescription>
+          The tokens the team has added{q.data ? ` (${q.data.length})` : ""}. Only the last 4 characters are ever shown; each person&apos;s searches use their own tokens, and only they can check or remove them.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="p-0">
+        {q.isError ? (
+          <ErrorState error={q.error} onRetry={() => q.refetch()} />
+        ) : !q.data ? (
+          <TableSkeleton rows={3} />
+        ) : q.data.length === 0 ? (
+          <EmptyState title="No tokens yet" description="Nobody has added a GitHub token." />
+        ) : (
+          <Table className="table-fixed">
+            <THead>
+              <TR>
+                <TH>Owner</TH>
+                <TH>Label</TH>
+                <TH>GitHub account</TH>
+                <TH style={{ width: 80 }}>Token</TH>
+                <TH style={{ width: 190 }}>Status</TH>
+                <TH style={{ width: 160 }}>Last used</TH>
+              </TR>
+            </THead>
+            <TBody>
+              {q.data.map((t) => (
+                <TR key={t.id}>
+                  <TD className="overflow-hidden">
+                    <p className="truncate font-medium" title={t.owner_name}>{t.owner_name}{t.mine && <span className="font-normal text-muted-foreground"> (you)</span>}</p>
+                  </TD>
+                  <TD className="overflow-hidden"><p className="truncate" title={t.label}>{t.label}</p></TD>
+                  <TD className="overflow-hidden"><p className="truncate" title={t.github_login ?? ""}>{t.github_login ?? "—"}</p></TD>
+                  <TD className="font-mono text-xs">…{t.hint}</TD>
+                  <TD className="overflow-hidden">{status(t)}</TD>
+                  <TD className="text-muted-foreground">{t.last_used_at ? formatDateTime(t.last_used_at) : "Not yet"}</TD>
+                </TR>
+              ))}
+            </TBody>
+          </Table>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+/** GitHub → Tokens: your own tokens (used only by your searches), and everyone's, read-only. */
 export default function GithubTokensPage() {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["dev-search", "tokens"], queryFn: () => api.get<GithubToken[]>("/dev-search/tokens") });
@@ -91,7 +146,7 @@ export default function GithubTokensPage() {
     <>
       <PageHeader
         title="GitHub Tokens"
-        description="Your own GitHub tokens, used by your developer searches. A search uses one at a time and switches to the next when one stops working or reaches GitHub's rate limit; a token at its limit is used again once the limit lifts."
+        description="Your own GitHub tokens, used by your developer searches, and everyone else's below. A search uses one of its owner's tokens at a time and switches to the next when one stops working or reaches GitHub's rate limit; a token at its limit is used again once the limit lifts."
       />
       {notice && (
         <p className={`mb-6 flex items-start gap-2 rounded-md border p-3 text-sm ${notice.tone === "bad" ? "border-destructive bg-destructive/10" : "border-warning bg-warning/10"}`}>
@@ -140,6 +195,8 @@ export default function GithubTokensPage() {
             )}
           </CardContent>
         </Card>
+
+        <EveryonesTokens />
 
         <Card className="max-w-2xl">
           <CardHeader>
