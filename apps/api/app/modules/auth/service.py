@@ -194,6 +194,14 @@ async def change_password(
 # ---- user administration -------------------------------------------------------------------------
 
 
+async def active_user_ids(session: AsyncSession, ids: set[uuid.UUID]) -> set[uuid.UUID]:
+    """Of these users, the ones still active (not deactivated)."""
+    if not ids:
+        return set()
+    rows = await session.execute(select(User.id).where(User.id.in_(ids), User.is_active.is_(True)))
+    return set(rows.scalars())
+
+
 async def get_user(session: AsyncSession, user_id: uuid.UUID) -> User:
     user = await session.get(User, user_id)
     if user is None:

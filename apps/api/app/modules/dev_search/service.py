@@ -13,9 +13,11 @@ been through every location and keyword, survives restarts, and stops or pauses 
 
 import csv
 import io
+import random
+import re
 import uuid
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
 
 import structlog
@@ -25,7 +27,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import lookup, secrets
 from app.core.errors import Conflict, Forbidden, NotFound, ValidationFailed, field_error
-from app.modules.auth.api import CurrentUser
+from app.modules.auth.api import CurrentUser, active_user_ids
 from app.modules.dev_search import github
 from app.modules.dev_search.models import DevCandidate, DevCheckedLogin, DevSearchRun, GithubToken
 from app.modules.rbac.api import Scope
@@ -42,9 +44,10 @@ MAX_TERMS = 200
 # Pacing. GitHub gives a token 5,000 requests an hour ("core") and 30 searches a minute ("search"). After each reply
 # the token's remaining budget is spread evenly until it resets: a full hourly budget allows a request every 0.72s
 # (slower than the worker's 1s step, so no wait), a nearly spent one waits longer, so a token slows down instead of
-# hitting the limit while the run uses the person's next token meanwhile. Searches come out at about one every 2s.
-# Kept in memory: the worker is one process, and a restart only forgets a few seconds of pacing.
-_paced_until: dict[tuple[uuid.UUID, str], datetime] = {}
+# hitting the limit while searches use the other tokens meanwhile. Searches come out at about one every 2s. Kept per
+# GitHub account (its tokens share one limit), and in memory: the worker is one process, and a restart only forgets a
+# few seconds of pacing.
+_paced_until: dict[tuple[str, str], datetime] = {}  # (GitHub account, resource) -> not before
 # Secondary (anti-abuse) limits in a row, per token: each waits twice as long as the last (GitHub's advice).
 _strikes: dict[uuid.UUID, int] = {}
 SECONDARY_MAX_WAIT = timedelta(hours=1)
@@ -143,16 +146,30 @@ async def delete_token(session: AsyncSession, *, user: CurrentUser, token_id: uu
     await session.flush()
 
 
+def _account(token: GithubToken) -> str:
+    """GitHub counts limits per account, not per token: tokens of one account share its pace."""
+    return (token.github_login or str(token.id)).lower()
+
+
 def _paced(token: GithubToken, resource: str, now: datetime) -> bool:
-    return _paced_until.get((token.id, resource), now) > now
+    return _paced_until.get((_account(token), resource), now) > now
 
 
-async def _usable_token(
-    session: AsyncSession, user_id: uuid.UUID, now: datetime, resource: str
-) -> tuple[GithubToken, str] | None:
-    """Their first working token not at its limit nor slowed down for `resource`, in the order they were added: one
-    at a time, the next only when it stops working, runs out, or waits for its pace."""
-    for row in await tokens_of(session, user_id):
+async def _token_pool(session: AsyncSession) -> list[GithubToken]:
+    """The tokens every search may use: everyone's (shared), but not those of someone deactivated (a person who left
+    shouldn't have their GitHub account keep working for the team)."""
+    rows = list((await session.execute(select(GithubToken).order_by(GithubToken.created_at, GithubToken.id))).scalars())
+    active = await active_user_ids(session, {t.user_id for t in rows})
+    return [t for t in rows if t.user_id in active]
+
+
+async def _usable_token(session: AsyncSession, now: datetime, resource: str) -> tuple[GithubToken, str] | None:
+    """A random working token of the shared pool, not at its limit nor slowed down for `resource`: picked again for
+    every request, which spreads the work over all of them. Pacing is per GitHub account, so every search using an
+    account's tokens shares its one budget."""
+    pool = await _token_pool(session)
+    random.shuffle(pool)
+    for row in pool:
         if row.status == "ok" and row.expires_at and row.expires_at <= now:
             row.status, row.last_error = "invalid", f"Expired on {row.expires_at:%Y-%m-%d}"
         if row.status != "ok" or (row.limited_until and row.limited_until > now):
@@ -312,11 +329,69 @@ class CandidateFilter:
     keyword: str | None = None
     found_by: uuid.UUID | None = None
     email_source: str | None = None  # "profile" (public on their profile) or "commit" (taken from a public commit)
+    lives_in: str | None = None  # text in the location on their GitHub profile
+    min_followers: int | None = None
+    min_repos: int | None = None
+    hireable: bool | None = None  # True: only those marked available for hire
+    has_website: bool | None = None  # True: only those with a website / blog
+    added_from: date | None = None  # saved on or after this day (UTC)
+    added_to: date | None = None  # saved on or before this day (UTC)
+    sort: str = "newest"  # see SORTS
+
+
+MAX_SEARCH_WORDS = 8
+# The developer list's orders; each ends on the id, so pages never repeat or skip a row.
+SORTS: dict[str, tuple[Any, ...]] = {
+    "newest": (DevCandidate.created_at.desc(), DevCandidate.id),
+    "oldest": (DevCandidate.created_at.asc(), DevCandidate.id),
+    "followers": (DevCandidate.followers.desc(), DevCandidate.created_at.desc(), DevCandidate.id),
+    "repos": (DevCandidate.public_repos.desc(), DevCandidate.created_at.desc(), DevCandidate.id),
+    "name": (func.lower(func.coalesce(DevCandidate.name, DevCandidate.login)), DevCandidate.id),
+}
+
+
+def _like(word: str) -> str:
+    """`word` anywhere, matched literally (% and _ typed in a search are not wildcards)."""
+    return "%" + word.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+
+
+def _word_matches(word: str) -> Any:
+    like = _like(word)
+    return or_(
+        *(
+            column.ilike(like, escape="\\")
+            for column in (
+                DevCandidate.login,
+                DevCandidate.name,
+                DevCandidate.email,
+                DevCandidate.location,
+                DevCandidate.company,
+                DevCandidate.bio,
+                DevCandidate.blog,
+                DevCandidate.found_keyword,
+                DevCandidate.found_location,
+            )
+        )
+    )
 
 
 def candidates_stmt(f: CandidateFilter) -> Select[Any]:
     """The developers found, shared: everyone with dev_search.use sees what everyone found."""
-    stmt = select(DevCandidate).order_by(DevCandidate.created_at.desc(), DevCandidate.id)
+    stmt = select(DevCandidate).order_by(*SORTS.get(f.sort, SORTS["newest"]))
+    if f.lives_in and f.lives_in.strip():
+        stmt = stmt.where(DevCandidate.location.ilike(_like(f.lives_in.strip()), escape="\\"))
+    if f.min_followers:
+        stmt = stmt.where(DevCandidate.followers >= f.min_followers)
+    if f.min_repos:
+        stmt = stmt.where(DevCandidate.public_repos >= f.min_repos)
+    if f.hireable:
+        stmt = stmt.where(DevCandidate.hireable.is_(True))
+    if f.has_website:
+        stmt = stmt.where(DevCandidate.blog.is_not(None), DevCandidate.blog != "")
+    if f.added_from:
+        stmt = stmt.where(DevCandidate.created_at >= datetime.combine(f.added_from, time.min, UTC))
+    if f.added_to:
+        stmt = stmt.where(DevCandidate.created_at < datetime.combine(f.added_to + timedelta(days=1), time.min, UTC))
     if f.found_by:
         stmt = stmt.where(DevCandidate.found_by == f.found_by)
     if f.email_source == "profile":
@@ -330,23 +405,37 @@ def candidates_stmt(f: CandidateFilter) -> Select[Any]:
     if f.keyword:
         stmt = stmt.where(DevCandidate.found_keyword == f.keyword)
     if f.q and f.q.strip():
-        like = f"%{f.q.strip()}%"
-        matches = [
-            DevCandidate.login.ilike(like),
-            DevCandidate.name.ilike(like),
-            DevCandidate.email.ilike(like),
-            DevCandidate.location.ilike(like),
-            DevCandidate.company.ilike(like),
-            DevCandidate.bio.ilike(like),
-        ]
-        # Typing where the email came from finds those too ("commit", "public", "profile").
-        word = f.q.strip().lower()
-        if word in ("commit", "from a commit", "private"):
-            matches.append(DevCandidate.email_commit_url.is_not(None))
-        elif word in ("public", "profile", "public on profile"):
-            matches.append(DevCandidate.email_commit_url.is_(None))
-        stmt = stmt.where(or_(*matches))
+        # Every word must match somewhere (name, login, email, location, company, bio, website, the search that found
+        # them): "python berlin" finds Python people in Berlin. "Exact phrases" in quotes stay one word.
+        text = f.q.strip()
+        words = [quoted or bare for quoted, bare in re.findall(r'"([^"]+)"|(\S+)', text)][:MAX_SEARCH_WORDS]
+        lowered = text.lower()
+        if lowered in ("commit", "from a commit", "private"):  # where the email came from, typed
+            stmt = stmt.where(or_(_word_matches(text), DevCandidate.email_commit_url.is_not(None)))
+        elif lowered in ("public", "profile", "public on profile"):
+            stmt = stmt.where(or_(_word_matches(text), DevCandidate.email_commit_url.is_(None)))
+        else:
+            stmt = stmt.where(*(_word_matches(w) for w in words))
     return stmt
+
+
+@dataclass
+class Facets:
+    keywords: list[tuple[str, int]]  # the skills developers were found with, and how many each
+    locations: list[tuple[str, int]]  # the searched locations, and how many each
+
+
+async def facets(session: AsyncSession) -> Facets:
+    """What the Skill and Searched location filters offer: every value found, most developers first."""
+
+    async def counts(column: Any) -> list[tuple[str, int]]:
+        n = func.count()
+        rows = await session.execute(select(column, n).group_by(column).order_by(n.desc(), column))
+        return [(str(v), int(c)) for v, c in rows.all() if v]
+
+    return Facets(
+        keywords=await counts(DevCandidate.found_keyword), locations=await counts(DevCandidate.found_location)
+    )
 
 
 CSV_COLUMNS = [
@@ -475,7 +564,7 @@ def _pace(token: GithubToken, reply: github.Reply, now: datetime) -> None:
     budget = reply.budget
     if budget is None:
         return
-    key = (token.id, budget.resource)
+    key = (_account(token), budget.resource)
     if budget.remaining <= 0:
         _paced_until[key] = max(budget.reset_at, now)
         return
@@ -572,15 +661,15 @@ async def step(session: AsyncSession, run: DevSearchRun, now: datetime | None = 
     if run.status != "running":
         return
     resource = "core" if run.queue else "search"
-    picked = await _usable_token(session, run.user_id, now, resource)
+    picked = await _usable_token(session, now, resource)
     if picked is None:
-        working = [t for t in await tokens_of(session, run.user_id) if t.status == "ok"]
+        working = [t for t in await _token_pool(session) if t.status == "ok"]
         if any(_paced(t, resource, now) and not (t.limited_until and t.limited_until > now) for t in working):
             return  # slowed down to stay within GitHub's limit: carries on at a later step
         tokens = [t for t in working if t.limited_until]
         if tokens:
             until = min(t.limited_until for t in tokens if t.limited_until)
-            _pause(run, until, f"All your GitHub tokens are at GitHub's rate limit; continues at {until:%H:%M} UTC")
+            _pause(run, until, f"All GitHub tokens are at GitHub's rate limit; continues at {until:%H:%M} UTC")
         else:
             _pause(run, now + NO_TOKEN_RETRY, "No working GitHub token: add one under GitHub → Tokens")
         return

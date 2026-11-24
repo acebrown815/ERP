@@ -16,7 +16,7 @@ import { Badge, Card, CardContent, CardDescription, CardHeader, CardTitle } from
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { api, ApiError } from "@/lib/api";
 import { tokensNotice } from "@/lib/github-tokens";
-import type { DevDuplicateCheck, DevSearchRun, GithubToken, Page } from "@/lib/types";
+import type { DevDuplicateCheck, DevSearchRun, Page, SharedGithubToken } from "@/lib/types";
 import { formatDateTime } from "@/lib/utils";
 
 // The lists the GitHub User Collector script started from; edit them before starting.
@@ -287,15 +287,16 @@ export default function SearchesPage() {
     queryFn: () => api.get<Page<DevSearchRun>>("/dev-search/runs", { page_size: 50 }),
     refetchInterval: (query) => (query.state.data?.items.some(active) ? 8000 : 60000),
   });
-  const tokens = useQuery({ queryKey: ["dev-search", "tokens"], queryFn: () => api.get<GithubToken[]>("/dev-search/tokens") });
+  // Every search uses the shared tokens, so the notice is about all of them.
+  const tokens = useQuery({ queryKey: ["dev-search", "tokens", "everyone"], queryFn: () => api.get<SharedGithubToken[]>("/dev-search/tokens/everyone") });
   const own = mine.data?.items ?? [];
-  const notice = tokensNotice(tokens.data);
+  const notice = tokensNotice(tokens.data?.filter((t) => t.owner_active));
   const current = own.find(active) ?? own[0];
   return (
     <>
       <PageHeader
         title="GitHub Searches"
-        description="Finds developers on GitHub by location and skill, with your own GitHub token. Searches keep going in the background until they finish; stop one, or start another with different conditions. Everyone's searches are listed below, and everyone's findings are shared on the Developers page."
+        description="Finds developers on GitHub by location and skill, using the team's GitHub tokens (any working one). Searches keep going in the background until they finish; stop one, or start another with different conditions. Everyone's searches are listed below, and everyone's findings are shared on the Developers page."
         actions={
           <>
             <Button variant="outline" asChild><Link href="/github/developers"><Users /> Developers found</Link></Button>
@@ -312,7 +313,7 @@ export default function SearchesPage() {
           {notice && (
             <p className={`flex items-start gap-2 rounded-md border p-3 text-sm ${notice.tone === "bad" ? "border-destructive bg-destructive/10" : "border-warning bg-warning/10"}`}>
               <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
-              <span>{notice.text} <Link className="underline" href="/github/tokens">See your tokens</Link></span>
+              <span>{notice.text} <Link className="underline" href="/github/tokens">See the tokens</Link></span>
             </p>
           )}
           <div className="grid items-start gap-6 xl:grid-cols-2">

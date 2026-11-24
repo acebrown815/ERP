@@ -1,7 +1,8 @@
 """Developer search: finding GitHub developers by location and skill (a port of the AI-Collaboration GitHub User
 Collector Apps Script; see collector.py).
 
-- GithubToken: a person's GitHub tokens (encrypted), used only for that person's runs.
+- GithubToken: a person's GitHub tokens (encrypted). Every search uses any of them (a random working one per
+  request); only the owner checks or removes one.
 - DevSearchRun: one search, its conditions and its place in them, worked through by the background worker.
 - DevCandidate: a developer found with a public profile or public commit email, once per GitHub account.
 - DevCheckedLogin: users looked up who showed no email, so searches never look them up again.
@@ -73,6 +74,12 @@ class DevCandidate(UUIDPk, Base):
         Index("uq_dev_candidates_login", func.lower("login"), unique=True),
         Index("ix_dev_candidates_run", "run_id"),
         Index("ix_dev_candidates_found_by", "found_by"),
+        # The developer list's sorts and filters (migration 0034).
+        Index("ix_dev_candidates_created", "created_at"),
+        Index("ix_dev_candidates_followers", "followers"),
+        Index("ix_dev_candidates_repos", "public_repos"),
+        Index("ix_dev_candidates_found_keyword", "found_keyword"),
+        Index("ix_dev_candidates_found_location", "found_location"),
     )
 
     login: Mapped[str] = mapped_column(String(100))

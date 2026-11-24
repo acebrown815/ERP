@@ -2,11 +2,12 @@
 
 Shared with everyone who has dev_search.use: every developer found, every search (with its progress), and every
 token's details (never its value). Only the person who started a search stops or resumes it (or an administrator,
-with dev_search.use at scope all); only a token's owner checks or removes it, and a search uses its owner's tokens.
+with dev_search.use at scope all); only a token's owner checks or removes it. Searches share every token (a
+random working one per request).
 """
 
 import uuid
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Query, Response
@@ -16,7 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core import lookup
 from app.core.db import get_session
 from app.core.pagination import Page, PageParams, page_params, paginate
-from app.modules.auth.api import CurrentUser, get_user, require
+from app.modules.auth.api import CurrentUser, active_user_ids, get_user, require
 from app.modules.dev_search import service
 from app.modules.dev_search.models import DevSearchRun
 
@@ -48,6 +49,7 @@ class SharedTokenOut(TokenOut):
     user_id: uuid.UUID
     owner_name: str = ""
     mine: bool = False
+    owner_active: bool = True  # false: its owner was deactivated, so searches no longer use it
 
 
 class TokenIn(BaseModel):
@@ -169,9 +171,14 @@ async def list_everyones_tokens(
     """Every person's tokens: label, last 4 characters, account, status. The token itself is never returned."""
     rows = await service.all_tokens(session)
     names = await lookup.resolve(session, "user", (t.user_id for t in rows))
+    active = await active_user_ids(session, {t.user_id for t in rows})
     out = [
         SharedTokenOut.model_validate(t).model_copy(
-            update={"owner_name": names.get(t.user_id, "Unknown"), "mine": t.user_id == user.id}
+            update={
+                "owner_name": names.get(t.user_id, "Unknown"),
+                "mine": t.user_id == user.id,
+                "owner_active": t.user_id in active,
+            }
         )
         for t in rows
     ]
@@ -289,9 +296,50 @@ def _filter(
     keyword: Annotated[str | None, Query(max_length=200)] = None,
     found_by: uuid.UUID | None = None,
     email_source: Literal["profile", "commit"] | None = None,
+    lives_in: Annotated[str | None, Query(max_length=200)] = None,
+    min_followers: Annotated[int | None, Query(ge=0)] = None,
+    min_repos: Annotated[int | None, Query(ge=0)] = None,
+    hireable: bool | None = None,
+    has_website: bool | None = None,
+    added_from: date | None = None,
+    added_to: date | None = None,
+    sort: Literal["newest", "oldest", "followers", "repos", "name"] = "newest",
 ) -> service.CandidateFilter:
     return service.CandidateFilter(
-        q=q, run_id=run_id, location=location, keyword=keyword, found_by=found_by, email_source=email_source
+        q=q,
+        run_id=run_id,
+        location=location,
+        keyword=keyword,
+        found_by=found_by,
+        email_source=email_source,
+        lives_in=lives_in,
+        min_followers=min_followers,
+        min_repos=min_repos,
+        hireable=hireable,
+        has_website=has_website,
+        added_from=added_from,
+        added_to=added_to,
+        sort=sort,
+    )
+
+
+class FacetOut(BaseModel):
+    value: str
+    count: int
+
+
+class FacetsOut(BaseModel):
+    keywords: list[FacetOut]
+    locations: list[FacetOut]
+
+
+@router.get("/candidates/facets", response_model=FacetsOut)
+async def candidate_facets(_: CurrentUser = User, session: AsyncSession = Depends(get_session)) -> FacetsOut:
+    """The skills and searched locations developers were found with, and how many each: the list's filters."""
+    found = await service.facets(session)
+    return FacetsOut(
+        keywords=[FacetOut(value=v, count=n) for v, n in found.keywords],
+        locations=[FacetOut(value=v, count=n) for v, n in found.locations],
     )
 
 

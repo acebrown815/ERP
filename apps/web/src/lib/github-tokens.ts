@@ -24,18 +24,18 @@ export function tokenState(t: GithubToken, now: Date = new Date()): TokenState {
   return { kind: "ok", text: "Working" };
 }
 
-/** What to tell the person about their tokens as a whole, or null when all is well. */
+/** What to tell people about the shared tokens as a whole (every search uses any of them), or null when all is well. */
 export function tokensNotice(tokens: GithubToken[] | undefined, now: Date = new Date()): { tone: "bad" | "warn"; text: string } | null {
   if (!tokens) return null;
-  if (tokens.length === 0) return { tone: "bad", text: "You have no GitHub token yet: searches wait until you add one." };
+  if (tokens.length === 0) return { tone: "bad", text: "There's no GitHub token yet: searches wait until someone adds one." };
   const states = tokens.map((t) => tokenState(t, now));
   const usable = states.filter((s) => s.kind !== "broken");
   const broken = states.length - usable.length;
   if (usable.length === 0) {
-    return { tone: "bad", text: `None of your GitHub tokens work (${broken === 1 ? "it is" : "all are"} expired or refused): searches wait until you fix or add one.` };
+    return { tone: "bad", text: `None of the GitHub tokens work (${broken === 1 ? "it is" : "all are"} expired or refused): searches wait until someone fixes or adds one.` };
   }
   const parts: string[] = [];
-  if (broken) parts.push(`${broken} of your tokens ${broken === 1 ? "doesn't" : "don't"} work`);
+  if (broken) parts.push(`${broken} of the ${states.length} tokens ${broken === 1 ? "doesn't" : "don't"} work`);
   const expiring = states.filter((s) => s.kind === "expiring").length;
   if (expiring) parts.push(`${expiring} ${expiring === 1 ? "expires" : "expire"} within ${EXPIRY_WARNING_DAYS} days`);
   if (usable.every((s) => s.kind === "limited")) parts.push("all working tokens are at GitHub's rate limit for now");

@@ -45,7 +45,7 @@ function status(t: GithubToken, mine: boolean) {
   return <Badge variant="success">Working</Badge>;
 }
 
-/** GitHub → Tokens: everyone's tokens in one list (never the token itself). Each person's searches use their own;
+/** GitHub → Tokens: everyone's tokens in one list (never the token itself). Every search uses any working one;
  * only the owner can check or remove theirs. */
 export default function GithubTokensPage() {
   const qc = useQueryClient();
@@ -93,13 +93,13 @@ export default function GithubTokensPage() {
     },
     onError: (err) => toast.error(err instanceof ApiError ? err.message : "Could not remove it"),
   });
-  const notice = tokensNotice(q.data?.filter((t) => t.mine));
+  const notice = tokensNotice(q.data?.filter((t) => t.owner_active));
 
   return (
     <>
       <PageHeader
         title="GitHub Tokens"
-        description="Everyone's GitHub tokens. Each person's searches use their own: one at a time, switching to the next when one stops working or reaches GitHub's rate limit (used again once the limit lifts)."
+        description="The team's GitHub tokens, shared: every search uses a random working one for each request, skipping any that stopped working or reached GitHub's rate limit (used again once the limit lifts)."
       />
       {notice && (
         <p className={`mb-6 flex items-start gap-2 rounded-md border p-3 text-sm ${notice.tone === "bad" ? "border-destructive bg-destructive/10" : "border-warning bg-warning/10"}`}>
@@ -142,7 +142,9 @@ export default function GithubTokensPage() {
                       <TD className="overflow-hidden"><p className="truncate" title={t.label}>{t.label}</p></TD>
                       <TD className="overflow-hidden"><p className="truncate" title={t.github_login ?? ""}>{t.github_login ?? "—"}</p></TD>
                       <TD className="font-mono text-xs">…{t.hint}</TD>
-                      <TD className="overflow-hidden">{status(t, t.mine)}</TD>
+                      <TD className="overflow-hidden">
+                        {t.owner_active ? status(t, t.mine) : <Badge variant="muted" title="Its owner was deactivated, so searches no longer use it">Not used (owner deactivated)</Badge>}
+                      </TD>
                       <TD className="text-muted-foreground">{t.expires_at ? formatDateTime(t.expires_at) : "No expiry date"}</TD>
                       <TD className="text-muted-foreground">{t.last_used_at ? formatDateTime(t.last_used_at) : "Not yet"}</TD>
                       <TD className="whitespace-nowrap text-right">
@@ -171,7 +173,7 @@ export default function GithubTokensPage() {
             <CardDescription>
               Create one on GitHub (
               <a className="underline" href={NEW_TOKEN_URL} target="_blank" rel="noreferrer">Settings → Developer settings → Tokens</a>
-              ). No scopes are needed: it only reads public profiles. It&apos;s checked with GitHub before it&apos;s saved, and only your searches use it.
+              ). No scopes are needed: it only reads public profiles. It&apos;s checked with GitHub before it&apos;s saved, and then shared: everyone&apos;s searches can use it.
             </CardDescription>
           </CardHeader>
           <CardContent>

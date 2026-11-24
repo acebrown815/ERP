@@ -32,12 +32,12 @@ describe("a GitHub token's state", () => {
   });
 });
 
-describe("the notice about one's tokens", () => {
+describe("the notice about the shared tokens", () => {
   it("says nothing when all is well, and what's wrong otherwise", () => {
     expect(tokensNotice([token()], NOW)).toBeNull();
     expect(tokensNotice([], NOW)?.tone).toBe("bad");
     expect(tokensNotice([token({ status: "invalid" })], NOW)?.tone).toBe("bad");
-    expect(tokensNotice([token(), token({ status: "invalid" })], NOW)).toEqual({ tone: "warn", text: "1 of your tokens doesn't work." });
+    expect(tokensNotice([token(), token({ status: "invalid" })], NOW)).toEqual({ tone: "warn", text: "1 of the 2 tokens doesn't work." });
     expect(tokensNotice([token({ expires_at: "2026-11-26T00:00:00Z" })], NOW)?.text).toContain("expires within 7 days");
     expect(tokensNotice([token({ limited_until: "2026-11-24T13:00:00Z" })], NOW)?.text).toContain("rate limit");
   });

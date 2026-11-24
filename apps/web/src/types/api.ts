@@ -3512,6 +3512,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/dev-search/candidates/facets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Candidate Facets
+         * @description The skills and searched locations developers were found with, and how many each: the list's filters.
+         */
+        get: operations["candidate_facets_api_v1_dev_search_candidates_facets_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/dev-search/candidates": {
         parameters: {
             query?: never;
@@ -6030,6 +6050,13 @@ export interface components {
             /** Attendee Ids */
             attendee_ids?: string[] | null;
         };
+        /** FacetOut */
+        FacetOut: {
+            /** Value */
+            value: string;
+            /** Count */
+            count: number;
+        };
         /** Facets */
         Facets: {
             /** Regions */
@@ -6040,6 +6067,13 @@ export interface components {
             ats: string[];
             /** Skill Levels */
             skill_levels: string[];
+        };
+        /** FacetsOut */
+        FacetsOut: {
+            /** Keywords */
+            keywords: components["schemas"]["FacetOut"][];
+            /** Locations */
+            locations: components["schemas"]["FacetOut"][];
         };
         /** FeeRow */
         FeeRow: {
@@ -9526,6 +9560,11 @@ export interface components {
              * @default false
              */
             mine: boolean;
+            /**
+             * Owner Active
+             * @default true
+             */
+            owner_active: boolean;
         };
         /** SheetTabIn */
         SheetTabIn: {
@@ -18142,6 +18181,26 @@ export interface operations {
             };
         };
     };
+    candidate_facets_api_v1_dev_search_candidates_facets_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FacetsOut"];
+                };
+            };
+        };
+    };
     list_candidates_api_v1_dev_search_candidates_get: {
         parameters: {
             query?: {
@@ -18151,6 +18210,14 @@ export interface operations {
                 keyword?: string | null;
                 found_by?: string | null;
                 email_source?: ("profile" | "commit") | null;
+                lives_in?: string | null;
+                min_followers?: number | null;
+                min_repos?: number | null;
+                hireable?: boolean | null;
+                has_website?: boolean | null;
+                added_from?: string | null;
+                added_to?: string | null;
+                sort?: "newest" | "oldest" | "followers" | "repos" | "name";
                 page?: number;
                 page_size?: number;
             };
@@ -18189,6 +18256,14 @@ export interface operations {
                 keyword?: string | null;
                 found_by?: string | null;
                 email_source?: ("profile" | "commit") | null;
+                lives_in?: string | null;
+                min_followers?: number | null;
+                min_repos?: number | null;
+                hireable?: boolean | null;
+                has_website?: boolean | null;
+                added_from?: string | null;
+                added_to?: string | null;
+                sort?: "newest" | "oldest" | "followers" | "repos" | "name";
             };
             header?: never;
             path?: never;
@@ -18245,6 +18320,14 @@ export interface operations {
                 keyword?: string | null;
                 found_by?: string | null;
                 email_source?: ("profile" | "commit") | null;
+                lives_in?: string | null;
+                min_followers?: number | null;
+                min_repos?: number | null;
+                hireable?: boolean | null;
+                has_website?: boolean | null;
+                added_from?: string | null;
+                added_to?: string | null;
+                sort?: "newest" | "oldest" | "followers" | "repos" | "name";
             };
             header?: never;
             path?: never;

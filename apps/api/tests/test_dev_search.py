@@ -1,6 +1,7 @@
 """Developer search (GitHub): tokens, runs worked through by the background worker's step, stop/resume, rate limits,
 and who sees what. GitHub is faked with an httpx.MockTransport."""
 
+import uuid
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -8,10 +9,11 @@ from urllib.parse import parse_qs, urlsplit
 
 import httpx
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from app.core import secrets
 from app.core.db import SessionLocal
+from app.modules.auth.models import User
 from app.modules.dev_search import github, service
 from app.modules.dev_search.models import GithubToken
 from tests.conftest import ClientFactory
@@ -61,7 +63,7 @@ class FakeGitHub:
             )
         if path == "/user":
             headers = {"github-authentication-token-expiration": self.expiry[token]} if token in self.expiry else {}
-            return httpx.Response(200, json={"login": "me-on-github"}, headers=headers)
+            return httpx.Response(200, json={"login": f"account-{token[-4:]}"}, headers=headers)  # one per token
         if path == "/search/users":
             q = parse_qs(urlsplit(str(request.url)).query)["q"][0]
             self.queries.append(q)
@@ -91,9 +93,14 @@ class FakeGitHub:
 
 
 @pytest.fixture
-def gh() -> Iterator[FakeGitHub]:
+def gh(monkeypatch: pytest.MonkeyPatch) -> Iterator[FakeGitHub]:
     fake = FakeGitHub()
     github.transport = httpx.MockTransport(fake.handler)
+    # Tokens are picked at random; tests take them in the order they were added, unless they say otherwise.
+    monkeypatch.setattr(service.random, "shuffle", lambda pool: None)
+    # Pacing and back-off are kept in memory by GitHub account: each test starts afresh.
+    service._paced_until.clear()
+    service._strikes.clear()
     yield fake
     github.transport = None
 
@@ -133,7 +140,7 @@ async def test_tokens_are_checked_stored_encrypted_and_never_returned(admin: htt
     added = await admin.post(f"{DS}/tokens", json={"label": "personal", "token": GOOD})
     assert added.status_code == 201, added.text
     body = added.json()
-    assert body["hint"] == GOOD[-4:] and body["github_login"] == "me-on-github" and "token" not in body
+    assert body["hint"] == GOOD[-4:] and body["github_login"] == f"account-{GOOD[-4:]}" and "token" not in body
     async with SessionLocal() as s:
         row = (await s.execute(select(GithubToken))).scalar_one()
         assert GOOD not in row.token_encrypted and secrets.decrypt(row.token_encrypted) == GOOD
@@ -237,6 +244,54 @@ async def test_the_same_search_again_needs_confirming(
     assert (await me.post(f"{DS}/runs", json=wider)).status_code == 201
 
 
+async def test_the_developer_list_searches_filters_and_sorts(admin: httpx.AsyncClient, gh: FakeGitHub) -> None:
+    await admin.post(f"{DS}/tokens", json={"token": GOOD})
+    gh.results = {("Texas", "python"): ["ann", "bob"], ("Ohio", "rust"): ["cid"]}
+    gh.profiles = {
+        "ann": profile("ann", "ann@example.com", location="Austin, TX", followers=50, public_repos=3, hireable=True),
+        "bob": profile("bob", "bob@example.com", location="Dallas", followers=5, public_repos=40, blog="bob.dev"),
+        "cid": profile("cid", "cid@example.com", location="Columbus, Ohio", company="100%_Rust", followers=20),
+    }
+    await admin.post(f"{DS}/runs", json={"locations": ["Texas", "Ohio"], "keywords": ["python", "rust"]})
+    await steps()
+
+    async def logins(**params: Any) -> list[str]:
+        res = await admin.get(f"{DS}/candidates", params=params)
+        assert res.status_code == 200, res.text
+        return [c["login"] for c in res.json()["items"]]
+
+    assert sorted(await logins()) == ["ann", "bob", "cid"]
+    # Every word must match somewhere: the found skill, the place they live, their name...
+    assert sorted(await logins(q="python")) == ["ann", "bob"]
+    assert await logins(q="python austin") == ["ann"]
+    assert await logins(q='"columbus, ohio"') == ["cid"]
+    assert await logins(q="100%_") == ["cid"]  # % and _ are plain characters
+    assert await logins(q="50%") == []
+    # Filters.
+    assert await logins(lives_in="dallas") == ["bob"]
+    assert sorted(await logins(min_followers=20)) == ["ann", "cid"]
+    assert await logins(min_repos=10) == ["bob"]
+    assert await logins(hireable="true") == ["ann"]
+    assert await logins(has_website="true") == ["bob"]
+    assert await logins(keyword="rust") == ["cid"] and await logins(location="Texas", keyword="rust") == []
+    today = datetime.now(UTC).date()
+    assert len(await logins(added_from=today.isoformat(), added_to=today.isoformat())) == 3
+    assert await logins(added_from=(today + timedelta(days=1)).isoformat()) == []
+    # Sorts.
+    assert await logins(sort="followers") == ["ann", "cid", "bob"]
+    assert await logins(sort="repos") == ["bob", "cid", "ann"]  # 40, 5 (the default), 3
+    assert await logins(sort="name") == ["ann", "bob", "cid"]
+    assert (await admin.get(f"{DS}/candidates", params={"sort": "random"})).status_code == 422
+    assert (await admin.get(f"{DS}/candidates", params={"min_followers": -1})).status_code == 422
+    # The filters' choices, with counts; the counts by email source follow the other filters.
+    facets = (await admin.get(f"{DS}/candidates/facets")).json()
+    assert facets["keywords"] == [{"value": "python", "count": 2}, {"value": "rust", "count": 1}]
+    assert facets["locations"] == [{"value": "Texas", "count": 2}, {"value": "Ohio", "count": 1}]
+    assert (await admin.get(f"{DS}/candidates/email-sources", params={"min_followers": 20})).json()["profile"] == 2
+    csv = (await admin.get(f"{DS}/candidates/export", params={"keyword": "rust"})).text.strip().splitlines()
+    assert len(csv) == 2 and csv[1].startswith("cid,")
+
+
 async def test_stop_resume_and_a_new_search_replacing_the_last(admin: httpx.AsyncClient, gh: FakeGitHub) -> None:
     await admin.post(f"{DS}/tokens", json={"token": GOOD})
     gh.results = {("Texas", "python"): ["ann", "bob"]}
@@ -313,6 +368,25 @@ async def test_a_token_low_on_budget_slows_down_and_the_next_token_carries_on(
     assert (await admin.get(f"{DS}/runs/{run['id']}")).json()["status"] == "done"
 
 
+async def test_tokens_of_one_github_account_share_its_pace(admin: httpx.AsyncClient, gh: FakeGitHub) -> None:
+    await admin.post(f"{DS}/tokens", json={"token": GOOD})
+    await admin.post(f"{DS}/tokens", json={"token": SPARE})
+    async with SessionLocal() as s:  # both made on the same GitHub account
+        await s.execute(update(GithubToken).values(github_login="same-person"))
+        await s.commit()
+    gh.results = {("Texas", "python"): ["ann", "bob"]}
+    gh.profiles = {x: profile(x, f"{x}@example.com") for x in ("ann", "bob")}
+    now = datetime.now(UTC)
+    reset = now + timedelta(seconds=1000)
+    gh.budget = {GOOD: (10, reset), SPARE: (10, reset)}  # one budget: 10 left for 1,000s
+    run = (await admin.post(f"{DS}/runs", json={"locations": ["Texas"], "keywords": ["python"]})).json()
+
+    await service.work_once(SessionLocal, now)  # the search page
+    await service.work_once(SessionLocal, now)  # ann
+    await service.work_once(SessionLocal, now + timedelta(seconds=50))  # the other token waits too: same account
+    assert (await admin.get(f"{DS}/runs/{run['id']}")).json()["checked"] == 1
+
+
 async def test_a_repeated_secondary_limit_waits_longer_each_time(admin: httpx.AsyncClient, gh: FakeGitHub) -> None:
     await admin.post(f"{DS}/tokens", json={"label": "first", "token": GOOD})
     gh.results = {("Texas", "python"): ["ann"]}
@@ -329,6 +403,48 @@ async def test_a_repeated_secondary_limit_waits_longer_each_time(admin: httpx.As
         waits.append(round((until - now).total_seconds()))
         now = until + timedelta(seconds=1)
     assert waits == [60, 120, 240]  # at least GitHub's retry-after (30s), at least a minute, doubling
+
+
+async def test_searches_share_everyones_tokens_picked_at_random(
+    admin: httpx.AsyncClient, client_as: ClientFactory, gh: FakeGitHub, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import random
+
+    monkeypatch.setattr(service.random, "shuffle", random.Random(7).shuffle)  # random, but the same every run
+    await admin.post(f"{DS}/tokens", json={"label": "admin's", "token": GOOD})
+    await admin.post(f"{DS}/tokens", json={"label": "admin's spare", "token": SPARE})
+    logins = [f"dev{i}" for i in range(30)]
+    gh.results = {("Texas", "python"): logins}
+    gh.profiles = {x: profile(x, f"{x}@example.com") for x in logins}
+
+    # Someone with no token of their own: their search runs on the others' tokens, spread over all of them.
+    me = await sourcer(admin, client_as)
+    assert (await me.get(f"{DS}/tokens")).json() == []
+    run = (await me.post(f"{DS}/runs", json={"locations": ["Texas"], "keywords": ["python"]})).json()
+    await steps(100)
+    state = (await me.get(f"{DS}/runs/{run['id']}")).json()
+    assert (state["status"], state["saved"]) == ("done", 30)
+    used = [t for t, p in gh.calls if p.startswith("/users/") or p == "/search/users"]
+    assert set(used) == {GOOD, SPARE} and min(used.count(GOOD), used.count(SPARE)) >= 5
+
+
+async def test_a_deactivated_persons_token_is_no_longer_used(
+    admin: httpx.AsyncClient, client_as: ClientFactory, gh: FakeGitHub
+) -> None:
+    me = await sourcer(admin, client_as)
+    assert (await me.post(f"{DS}/tokens", json={"token": GOOD})).status_code == 201
+    my_id = (await me.get("/api/v1/auth/me")).json()["id"]
+    async with SessionLocal() as s:  # they leave
+        await s.execute(update(User).where(User.id == uuid.UUID(my_id)).values(is_active=False))
+        await s.commit()
+
+    run = (await admin.post(f"{DS}/runs", json={"locations": ["Texas"], "keywords": ["python"]})).json()
+    await steps()
+    paused = (await admin.get(f"{DS}/runs/{run['id']}")).json()
+    assert paused["status"] == "paused" and "No working GitHub token" in paused["note"]
+    assert not [c for c in gh.calls if c[1] == "/search/users"]
+    [t] = (await admin.get(f"{DS}/tokens/everyone")).json()
+    assert t["owner_active"] is False
 
 
 async def test_without_a_working_token_it_waits(admin: httpx.AsyncClient, gh: FakeGitHub) -> None:
@@ -422,11 +538,12 @@ async def test_a_developer_someone_else_found_is_not_looked_up_again(
     gh.profiles["cid"] = profile("cid", "cid@example.com")
     me = await sourcer(admin, client_as)
     await me.post(f"{DS}/tokens", json={"token": SPARE})
+    before = len(gh.calls)
     run = (
         await me.post(f"{DS}/runs", json={"locations": ["Texas"], "keywords": ["python"], "confirm_duplicate": True})
     ).json()
     await steps()
-    assert [p for t, p in gh.calls if t == SPARE and p.startswith("/users/")] == ["/users/cid"]
+    assert [p for _, p in gh.calls[before:] if p.startswith("/users/")] == ["/users/cid"]
     state = (await me.get(f"{DS}/runs/{run['id']}")).json()
     assert (state["status"], state["checked"], state["saved"]) == ("done", 1, 1)
     found = (await me.get(f"{DS}/candidates")).json()["items"]
