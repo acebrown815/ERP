@@ -42,8 +42,10 @@ class Settings(BaseSettings):
     worker_poll_seconds: float = 1.0
     worker_batch_size: int = 50
 
-    # Encrypts credentials kept in the database (GitHub tokens; app/core/secrets.py). Required in production.
+    # Encrypts credentials kept in the database (GitHub tokens; app/core/secrets.py). Optional: without it, production
+    # makes a random key once and keeps it in secrets_dir (its own volume, not in the backups).
     secrets_key: str = ""
+    secrets_dir: str = "./var/secrets"
 
 
 @lru_cache

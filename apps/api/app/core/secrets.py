@@ -1,11 +1,21 @@
-"""Encryption for credentials kept in the database (GitHub tokens): Fernet, keyed by ERP_SECRETS_KEY.
+"""Encryption for credentials kept in the database (GitHub tokens): Fernet.
 
-Production must set ERP_SECRETS_KEY (any long random string; it is hashed into a Fernet key). Dev and tests fall back
-to a fixed key so a fresh checkout works. Changing the key makes the stored secrets unreadable: people re-enter them.
+The key, in order:
+1. ERP_SECRETS_KEY, when set (any long random string; it is hashed into a Fernet key).
+2. In production otherwise: a random key the server makes once and keeps in ERP_SECRETS_DIR (its own Docker volume,
+   which the app's backups leave out, so a database dump or backup alone never holds a usable token).
+3. Dev and tests: a fixed key, so a fresh checkout works.
+
+Losing or changing the key makes the stored secrets unreadable: people add their tokens again.
 """
 
 import base64
+import contextlib
 import hashlib
+import os
+import secrets as random
+from functools import lru_cache
+from pathlib import Path
 
 from cryptography.fernet import Fernet, InvalidToken
 
@@ -13,19 +23,47 @@ from app.core.config import get_settings
 from app.core.errors import ValidationFailed
 
 DEV_KEY = "erp-dev-secrets-key-not-for-production"
+KEY_FILE = "secrets.key"
 
 
 class SecretUnreadable(Exception):
-    """Stored with another ERP_SECRETS_KEY (or damaged)."""
+    """Stored with another key (or damaged)."""
+
+
+@lru_cache
+def _server_key(directory: str) -> str:
+    """The key kept in `directory`, made on first use. The API and the worker may both get here at once: the key is
+    written to a temporary file and linked into place, so exactly one wins and the other reads the winner's."""
+    folder = Path(directory)
+    path = folder / KEY_FILE
+    try:
+        if not path.exists():
+            folder.mkdir(parents=True, exist_ok=True)
+            tmp = folder / f".{KEY_FILE}.{os.getpid()}.tmp"
+            tmp.write_text(random.token_urlsafe(48))
+            tmp.chmod(0o600)
+            try:
+                os.link(tmp, path)
+            except FileExistsError:
+                pass  # the other process made it first
+            finally:
+                with contextlib.suppress(OSError):
+                    tmp.unlink()
+        key = path.read_text().strip()
+    except OSError as e:
+        raise ValidationFailed(
+            f"The server can't keep its encryption key in {directory} ({type(e).__name__}). Ask the admin."
+        ) from e
+    if not key:
+        raise ValidationFailed(f"The encryption key file in {directory} is empty. Ask the admin.")
+    return key
 
 
 def _fernet() -> Fernet:
     settings = get_settings()
     key = settings.secrets_key
     if not key:
-        if settings.env == "prod":
-            raise ValidationFailed("The server has no ERP_SECRETS_KEY set, so it can't store secrets. Ask the admin.")
-        key = DEV_KEY
+        key = _server_key(settings.secrets_dir) if settings.env == "prod" else DEV_KEY
     return Fernet(base64.urlsafe_b64encode(hashlib.sha256(key.encode()).digest()))
 
 
@@ -37,4 +75,4 @@ def decrypt(value: str) -> str:
     try:
         return _fernet().decrypt(value.encode()).decode()
     except InvalidToken as e:
-        raise SecretUnreadable("stored with a different ERP_SECRETS_KEY") from e
+        raise SecretUnreadable("stored with a different encryption key") from e

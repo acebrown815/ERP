@@ -28,7 +28,7 @@ services:
       ERP_COOKIE_SECURE: ${ERP_COOKIE_SECURE:-true}
       ERP_LOG_JSON: "true"
       ERP_BACKUPS_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
-      ERP_SECRETS_KEY: ${ERP_SECRETS_KEY:-}   # encrypts GitHub tokens (GitHub → Tokens)
+      ERP_SECRETS_KEY: ${ERP_SECRETS_KEY:-}   # optional: encrypts GitHub tokens; else a key made once in `secrets`
     depends_on:
       postgres:
         condition: service_healthy
@@ -40,6 +40,7 @@ services:
     volumes:
       - attachments:/data/attachments
       - app_backups:/data/backups    # Settings → Backups (restore swaps the database from here)
+      - secrets:/data/secrets        # the key for stored GitHub tokens; kept out of the backups on purpose
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -58,6 +59,7 @@ services:
     volumes:
       - attachments:/data/attachments
       - app_backups:/data/backups
+      - secrets:/data/secrets
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -113,3 +115,4 @@ volumes:
   caddy_data:
   backups:
   app_backups:
+  secrets:
