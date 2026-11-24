@@ -23,6 +23,7 @@ dependencies = [
     "anthropic>=2.8",
     "openai>=3.51",
     "cryptography>=44",
+    "httpx>=0.28",  # GitHub API calls (dev_search)
 ]
 
 [project.optional-dependencies]
