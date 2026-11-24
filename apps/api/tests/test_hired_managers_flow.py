@@ -3,7 +3,7 @@
 import uuid
 from collections.abc import Iterator
 from dataclasses import dataclass
-from datetime import date
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 
 import httpx
@@ -13,6 +13,7 @@ from app.core import clock
 from app.core.db import SessionLocal
 from app.modules.compensation import api as compensation
 from app.modules.payments import checks
+from app.modules.reporting.router import HIRE_STALE_DAYS
 from app.modules.salary import service as salary_service
 from tests.conftest import ClientFactory
 from tests.factories import category_id, customer, employee, payment_account_id, project, receipt_body
@@ -941,7 +942,8 @@ async def test_the_report_lists_a_hire_with_no_work_yet_and_flags_inactivity(
 
     manager = await _manager(client_as, "Avery Manager")
     await _own_project(manager, hire=idle)
-    clock.freeze(date(2026, 11, 30))
+    # The project was just updated (real time): a week and a day later it counts as inactive.
+    clock.freeze(datetime.now(UTC).date() + timedelta(days=HIRE_STALE_DAYS + 1))
     report = (await admin.get(f"{API}/reports/hired-managers", params=RANGE)).json()
     row = next(r for r in report["rows"] if r["hire_id"] == idle.id)
     assert row["manager_id"] == manager.id and row["stale"] is True
