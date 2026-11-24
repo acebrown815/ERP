@@ -36,6 +36,7 @@ export function DataTable<T>({
   sort,
   empty,
   getRowId,
+  fitWidth,
 }: {
   columns: ColumnDef<T, unknown>[];
   data: T[] | undefined;
@@ -47,6 +48,9 @@ export function DataTable<T>({
   sort?: { value: SortingState; onChange: (sorting: SortingState) => void };
   empty?: ReactNode;
   getRowId?: (row: T) => string;
+  /** Never wider than its container (no sideways scrolling): columns share the width (`size` fixes one, in px) and
+   * cells cut long text, so their content should truncate. */
+  fitWidth?: boolean;
 }) {
   const [localSorting, setLocalSorting] = useState<SortingState>([]);
   const sorting = sort?.value ?? localSorting;
@@ -73,7 +77,7 @@ export function DataTable<T>({
 
   return (
     <div>
-      <Table>
+      <Table className={fitWidth ? "table-fixed" : undefined}>
         <THead>
           {table.getHeaderGroups().map((hg) => (
             <tr key={hg.id}>
@@ -108,7 +112,7 @@ export function DataTable<T>({
           {rows.map((row) => (
             <TR key={row.id}>
               {row.getVisibleCells().map((cell) => (
-                <TD key={cell.id}>{flexRender(cell.column.columnDef.cell, cell.getContext())}</TD>
+                <TD key={cell.id} className={fitWidth ? "overflow-hidden" : undefined}>{flexRender(cell.column.columnDef.cell, cell.getContext())}</TD>
               ))}
             </TR>
           ))}

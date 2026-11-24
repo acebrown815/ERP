@@ -32,6 +32,7 @@ class FakeGitHub:
         self.expiry: dict[str, str] = {}  # token -> github-authentication-token-expiration header
         self.budget: dict[str, tuple[int, datetime]] = {}  # token -> (remaining, reset), sent on every reply
         self.secondary: set[str] = set()  # tokens getting a secondary-limit 403 with retry-after
+        self.commit_emails: dict[str, str] = {}  # login -> the email on their latest commit in their own repo
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         response = self.answer(request)
@@ -69,6 +70,18 @@ class FakeGitHub:
             page, per_page = int(request.url.params["page"]), int(request.url.params["per_page"])
             logins = self.results.get((location, keyword), [])[(page - 1) * per_page : page * per_page]
             return httpx.Response(200, json={"items": [{"login": x} for x in logins]})
+        if path.startswith("/users/") and path.endswith("/repos"):
+            login = path.removeprefix("/users/").removesuffix("/repos")
+            repo = {"name": "proj", "owner": {"login": login}, "private": False, "visibility": "public"}
+            return httpx.Response(200, json=[repo] if login in self.commit_emails else [])
+        if path.startswith("/repos/") and path.endswith("/proj/commits"):
+            login = path.split("/")[2]
+            commit = {
+                "sha": "a" * 40,
+                "author": {"login": login},
+                "commit": {"author": {"email": self.commit_emails[login]}},
+            }
+            return httpx.Response(200, json=[commit])
         if path.startswith("/users/"):
             login = path.removeprefix("/users/")
             if login not in self.profiles:
@@ -168,6 +181,36 @@ async def test_a_search_runs_through_every_location_and_keyword(admin: httpx.Asy
     assert csv.status_code == 200 and csv.headers["content-type"].startswith("text/csv")
     lines = csv.text.strip().splitlines()
     assert lines[0].startswith("login,name,email") and len(lines) == 3
+
+
+async def test_an_email_from_a_commit_is_marked_and_can_be_filtered(admin: httpx.AsyncClient, gh: FakeGitHub) -> None:
+    await admin.post(f"{DS}/tokens", json={"token": GOOD})
+    gh.results = {("Texas", "python"): ["ann", "kai"]}
+    gh.profiles = {"ann": profile("ann", "ann@example.com"), "kai": profile("kai")}  # kai: no public email
+    gh.commit_emails = {"kai": "kai@example.com"}
+    await admin.post(f"{DS}/runs", json={"locations": ["Texas"], "keywords": ["python"]})
+    await steps()
+
+    every = {c["login"]: c for c in (await admin.get(f"{DS}/candidates")).json()["items"]}
+    assert (every["ann"]["email_source"], every["ann"]["email_commit_url"]) == ("profile", None)
+    assert every["kai"]["email"] == "kai@example.com" and every["kai"]["email_source"] == "commit"
+    assert every["kai"]["email_commit_url"] == f"https://github.com/kai/proj/commit/{'a' * 40}"
+    for source, logins in (("profile", ["ann"]), ("commit", ["kai"])):
+        page = (await admin.get(f"{DS}/candidates", params={"email_source": source})).json()
+        assert [c["login"] for c in page["items"]] == logins
+    csv = (await admin.get(f"{DS}/candidates/export", params={"email_source": "commit"})).text.strip().splitlines()
+    assert len(csv) == 2 and csv[1].startswith("kai,")
+    assert (await admin.get(f"{DS}/candidates", params={"email_source": "other"})).status_code == 422
+
+    # Counts for the filter buttons, following the other filters; and the words typed in the search box.
+    assert (await admin.get(f"{DS}/candidates/email-sources")).json() == {"profile": 1, "commit": 1}
+    assert (await admin.get(f"{DS}/candidates/email-sources", params={"q": "kai"})).json() == {
+        "profile": 0,
+        "commit": 1,
+    }
+    for word, logins in (("commit", ["kai"]), ("Public", ["ann"])):
+        found = (await admin.get(f"{DS}/candidates", params={"q": word})).json()["items"]
+        assert [c["login"] for c in found] == logins
 
 
 async def test_stop_resume_and_a_new_search_replacing_the_last(admin: httpx.AsyncClient, gh: FakeGitHub) -> None:

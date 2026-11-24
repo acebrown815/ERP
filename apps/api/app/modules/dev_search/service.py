@@ -237,6 +237,7 @@ class CandidateFilter:
     location: str | None = None
     keyword: str | None = None
     found_by: uuid.UUID | None = None
+    email_source: str | None = None  # "profile" (public on their profile) or "commit" (taken from a public commit)
 
 
 def candidates_stmt(f: CandidateFilter) -> Select[Any]:
@@ -244,6 +245,10 @@ def candidates_stmt(f: CandidateFilter) -> Select[Any]:
     stmt = select(DevCandidate).order_by(DevCandidate.created_at.desc(), DevCandidate.id)
     if f.found_by:
         stmt = stmt.where(DevCandidate.found_by == f.found_by)
+    if f.email_source == "profile":
+        stmt = stmt.where(DevCandidate.email_commit_url.is_(None))
+    elif f.email_source == "commit":
+        stmt = stmt.where(DevCandidate.email_commit_url.is_not(None))
     if f.run_id:
         stmt = stmt.where(DevCandidate.run_id == f.run_id)
     if f.location:
@@ -252,16 +257,21 @@ def candidates_stmt(f: CandidateFilter) -> Select[Any]:
         stmt = stmt.where(DevCandidate.found_keyword == f.keyword)
     if f.q and f.q.strip():
         like = f"%{f.q.strip()}%"
-        stmt = stmt.where(
-            or_(
-                DevCandidate.login.ilike(like),
-                DevCandidate.name.ilike(like),
-                DevCandidate.email.ilike(like),
-                DevCandidate.location.ilike(like),
-                DevCandidate.company.ilike(like),
-                DevCandidate.bio.ilike(like),
-            )
-        )
+        matches = [
+            DevCandidate.login.ilike(like),
+            DevCandidate.name.ilike(like),
+            DevCandidate.email.ilike(like),
+            DevCandidate.location.ilike(like),
+            DevCandidate.company.ilike(like),
+            DevCandidate.bio.ilike(like),
+        ]
+        # Typing where the email came from finds those too ("commit", "public", "profile").
+        word = f.q.strip().lower()
+        if word in ("commit", "from a commit", "private"):
+            matches.append(DevCandidate.email_commit_url.is_not(None))
+        elif word in ("public", "profile", "public on profile"):
+            matches.append(DevCandidate.email_commit_url.is_(None))
+        stmt = stmt.where(or_(*matches))
     return stmt
 
 
@@ -283,6 +293,14 @@ CSV_COLUMNS = [
     "email_source",
     "email_commit_url",
 ]
+
+
+async def email_sources(session: AsyncSession, f: CandidateFilter) -> dict[str, int]:
+    """How many of the developers matching `f` (whatever its email_source) have a profile email, and a commit one."""
+    matching = candidates_stmt(CandidateFilter(**{**f.__dict__, "email_source": None})).order_by(None).subquery()
+    from_commit = matching.c.email_commit_url.is_not(None)
+    row = (await session.execute(select(func.count().filter(~from_commit), func.count().filter(from_commit)))).one()
+    return {"profile": int(row[0]), "commit": int(row[1])}
 
 
 async def finders(session: AsyncSession) -> list[tuple[uuid.UUID, int]]:

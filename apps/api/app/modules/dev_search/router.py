@@ -6,7 +6,7 @@ it at scope all (administrators), everyone's searches too.
 
 import uuid
 from datetime import UTC, datetime, timedelta
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Query, Response
 from pydantic import BaseModel, ConfigDict, Field
@@ -224,8 +224,11 @@ def _filter(
     location: Annotated[str | None, Query(max_length=200)] = None,
     keyword: Annotated[str | None, Query(max_length=200)] = None,
     found_by: uuid.UUID | None = None,
+    email_source: Literal["profile", "commit"] | None = None,
 ) -> service.CandidateFilter:
-    return service.CandidateFilter(q=q, run_id=run_id, location=location, keyword=keyword, found_by=found_by)
+    return service.CandidateFilter(
+        q=q, run_id=run_id, location=location, keyword=keyword, found_by=found_by, email_source=email_source
+    )
 
 
 @router.get("/candidates", response_model=Page[CandidateOut])
@@ -243,6 +246,21 @@ async def list_candidates(
         out.found_by_name = names.get(c.found_by) if c.found_by else None
         items.append(out)
     return Page(items=items, total=total, page=params.page, page_size=params.page_size)
+
+
+class EmailSourcesOut(BaseModel):
+    profile: int
+    commit: int
+
+
+@router.get("/candidates/email-sources", response_model=EmailSourcesOut)
+async def count_email_sources(
+    f: service.CandidateFilter = Depends(_filter),
+    _: CurrentUser = User,
+    session: AsyncSession = Depends(get_session),
+) -> EmailSourcesOut:
+    """Of the developers matching the other filters, how many have a public profile email and a commit one."""
+    return EmailSourcesOut(**await service.email_sources(session, f))
 
 
 @router.get("/candidates/finders", response_model=list[FinderOut])

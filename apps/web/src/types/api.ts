@@ -3486,6 +3486,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/dev-search/candidates/email-sources": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Count Email Sources
+         * @description Of the developers matching the other filters, how many have a public profile email and a commit one.
+         */
+        get: operations["count_email_sources_api_v1_dev_search_candidates_email_sources_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/dev-search/candidates/finders": {
         parameters: {
             query?: never;
@@ -5182,6 +5202,13 @@ export interface components {
             reports: number;
             /** Rows */
             rows: components["schemas"]["ProjectRow"][];
+        };
+        /** EmailSourcesOut */
+        EmailSourcesOut: {
+            /** Profile */
+            profile: number;
+            /** Commit */
+            commit: number;
         };
         /** EmployeeAnalysisOut */
         EmployeeAnalysisOut: {
@@ -17961,6 +17988,7 @@ export interface operations {
                 location?: string | null;
                 keyword?: string | null;
                 found_by?: string | null;
+                email_source?: ("profile" | "commit") | null;
                 page?: number;
                 page_size?: number;
             };
@@ -17977,6 +18005,42 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Page_CandidateOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    count_email_sources_api_v1_dev_search_candidates_email_sources_get: {
+        parameters: {
+            query?: {
+                q?: string | null;
+                run_id?: string | null;
+                location?: string | null;
+                keyword?: string | null;
+                found_by?: string | null;
+                email_source?: ("profile" | "commit") | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmailSourcesOut"];
                 };
             };
             /** @description Validation Error */
@@ -18018,6 +18082,7 @@ export interface operations {
                 location?: string | null;
                 keyword?: string | null;
                 found_by?: string | null;
+                email_source?: ("profile" | "commit") | null;
             };
             header?: never;
             path?: never;

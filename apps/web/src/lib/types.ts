@@ -121,3 +121,4 @@ export type GithubToken = S["TokenOut"];
 export type DevSearchRun = S["RunOut"];
 export type DevCandidate = S["CandidateOut"];
 export type DevFinder = S["FinderOut"];
+export type DevEmailSources = S["EmailSourcesOut"];
