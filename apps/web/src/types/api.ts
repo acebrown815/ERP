@@ -3441,6 +3441,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/dev-search/runs/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check Run
+         * @description Before starting: has anyone already run a search with these conditions, and how much of it is covered.
+         */
+        post: operations["check_run_api_v1_dev_search_runs_check_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/dev-search/runs/{run_id}": {
         parameters: {
             query?: never;
@@ -5191,6 +5211,15 @@ export interface components {
             can_review: boolean;
             /** Is Author */
             is_author: boolean;
+        };
+        /** DuplicateCheckOut */
+        DuplicateCheckOut: {
+            /** Same */
+            same: components["schemas"]["RunOut"][];
+            /** Already Searched */
+            already_searched: number;
+            /** Total */
+            total: number;
         };
         /** EffectivenessOut */
         EffectivenessOut: {
@@ -9211,6 +9240,11 @@ export interface components {
             locations: string[];
             /** Keywords */
             keywords: string[];
+            /**
+             * Confirm Duplicate
+             * @default false
+             */
+            confirm_duplicate: boolean;
         };
         /** RunOut */
         RunOut: {
@@ -17969,6 +18003,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RunOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    check_run_api_v1_dev_search_runs_check_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RunIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DuplicateCheckOut"];
                 };
             };
             /** @description Validation Error */

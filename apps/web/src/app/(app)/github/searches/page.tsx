@@ -10,12 +10,13 @@ import { FormField } from "@/components/erp/form-field";
 import { PageHeader } from "@/components/erp/page-header";
 import { ErrorState, TableSkeleton } from "@/components/erp/states";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/input";
 import { Badge, Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/misc";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { api, ApiError } from "@/lib/api";
 import { tokensNotice } from "@/lib/github-tokens";
-import type { DevSearchRun, GithubToken, Page } from "@/lib/types";
+import type { DevDuplicateCheck, DevSearchRun, GithubToken, Page } from "@/lib/types";
 import { formatDateTime } from "@/lib/utils";
 
 // The lists the GitHub User Collector script started from; edit them before starting.
@@ -110,14 +111,26 @@ function NewRun({ latest }: { latest: DevSearchRun | undefined }) {
     setLocations((latest?.locations ?? DEFAULT_LOCATIONS).join("\n"));
     setKeywords((latest?.keywords ?? DEFAULT_KEYWORDS).join("\n"));
   }, [latest?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Set when the same conditions were already searched: what ran, for the confirmation.
+  const [duplicate, setDuplicate] = useState<DevDuplicateCheck | null>(null);
+  const body = () => ({ locations: lines(locations), keywords: lines(keywords) });
   const start = useMutation({
-    mutationFn: () => api.post<DevSearchRun>("/dev-search/runs", { locations: lines(locations), keywords: lines(keywords) }),
+    mutationFn: (confirm: boolean) => api.post<DevSearchRun>("/dev-search/runs", { ...body(), confirm_duplicate: confirm }),
     onSuccess: () => {
       setErrors({});
+      setDuplicate(null);
       qc.invalidateQueries({ queryKey: ["dev-search"] });
       toast.success("Search started");
     },
-    onError: (err) => {
+    onError: async (err) => {
+      if (err instanceof ApiError && err.code === "duplicate_search") {
+        try {
+          setDuplicate(await api.post<DevDuplicateCheck>("/dev-search/runs/check", body()));
+        } catch {
+          setDuplicate({ same: [], already_searched: 0, total: 0 });
+        }
+        return;
+      }
       if (err instanceof ApiError) setErrors(err.fieldErrors());
       toast.error(err instanceof ApiError ? err.message : "Could not start it");
     },
@@ -133,7 +146,7 @@ function NewRun({ latest }: { latest: DevSearchRun | undefined }) {
         </CardDescription>
       </CardHeader>
       <CardContent>
-        <form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); start.mutate(); }}>
+        <form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); start.mutate(false); }}>
           <div className="grid gap-4 sm:grid-cols-2">
             <FormField id="locations" label="Locations" error={errors.locations} hint={`${lines(locations).length} locations`}>
               <Textarea id="locations" rows={8} value={locations} onChange={(e) => setLocations(e.target.value)} />
@@ -148,7 +161,51 @@ function NewRun({ latest }: { latest: DevSearchRun | undefined }) {
           </div>
         </form>
       </CardContent>
+      <DuplicateDialog check={duplicate} pending={start.isPending} onCancel={() => setDuplicate(null)} onConfirm={() => start.mutate(true)} />
     </Card>
+  );
+}
+
+/** "This search was already run": by whom, when, how far it got; start it again only on purpose. */
+function DuplicateDialog({ check, pending, onCancel, onConfirm }: { check: DevDuplicateCheck | null; pending: boolean; onCancel: () => void; onConfirm: () => void }) {
+  return (
+    <Dialog open={!!check} onOpenChange={(open) => !open && onCancel()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>This search was already run</DialogTitle>
+          <DialogDescription>
+            A search with the same locations and skills was started before. Running it again mostly finds the same
+            people (those already looked up are skipped), so it is usually not needed.
+          </DialogDescription>
+        </DialogHeader>
+        {check && (
+          <div className="flex flex-col gap-3 text-sm">
+            <ul className="flex max-h-56 flex-col gap-2 overflow-y-auto">
+              {check.same.map((r) => (
+                <li key={r.id} className="flex flex-wrap items-center justify-between gap-2 rounded-md border p-2">
+                  <div className="min-w-0">
+                    <p className="truncate font-medium">{r.user_name}{r.mine && <span className="font-normal text-muted-foreground"> (you)</span>}</p>
+                    <p className="text-xs text-muted-foreground">
+                      {formatDateTime(r.created_at)} · {r.searches_done}/{r.searches_total} searches · {r.saved.toLocaleString()} developers found
+                    </p>
+                  </div>
+                  <StatusBadge run={r} />
+                </li>
+              ))}
+            </ul>
+            {check.total > 0 && (
+              <p className="text-muted-foreground">
+                {check.already_searched.toLocaleString()} of {check.total.toLocaleString()} location × skill searches have already been searched through.
+              </p>
+            )}
+          </div>
+        )}
+        <DialogFooter>
+          <Button variant="outline" onClick={onCancel}>Cancel</Button>
+          <Button disabled={pending} onClick={onConfirm}><Search /> Search again</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 

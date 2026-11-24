@@ -58,6 +58,8 @@ class TokenIn(BaseModel):
 class RunIn(BaseModel):
     locations: list[Annotated[str, Field(max_length=200)]] = Field(max_length=service.MAX_TERMS)
     keywords: list[Annotated[str, Field(max_length=200)]] = Field(max_length=service.MAX_TERMS)
+    # Start it even though a search with the same conditions was already run (409 duplicate_search otherwise).
+    confirm_duplicate: bool = False
 
 
 class RunOut(BaseModel):
@@ -224,9 +226,36 @@ async def list_runs(
 
 @router.post("/runs", response_model=RunOut, status_code=201)
 async def start_run(body: RunIn, user: CurrentUser = User, session: AsyncSession = Depends(get_session)) -> RunOut:
-    run = await service.start_run(session, user=user, locations=body.locations, keywords=body.keywords)
+    run = await service.start_run(
+        session,
+        user=user,
+        locations=body.locations,
+        keywords=body.keywords,
+        confirm_duplicate=body.confirm_duplicate,
+    )
     await session.commit()
     return await _run_out(session, user, run)
+
+
+class DuplicateCheckOut(BaseModel):
+    same: list[RunOut]  # anyone's earlier searches with exactly these locations and skills
+    already_searched: int  # of the location and skill pairs asked for, how many someone already searched
+    total: int
+
+
+@router.post("/runs/check", response_model=DuplicateCheckOut)
+async def check_run(
+    body: RunIn, user: CurrentUser = User, session: AsyncSession = Depends(get_session)
+) -> DuplicateCheckOut:
+    """Before starting: has anyone already run a search with these conditions, and how much of it is covered."""
+    found = await service.check_duplicates(session, locations=body.locations, keywords=body.keywords)
+    names: dict[uuid.UUID, str] = {}
+    same = []
+    for run in found.same:
+        out = await _run_out(session, user, run, names)
+        names[run.user_id] = out.user_name
+        same.append(out)
+    return DuplicateCheckOut(same=same, already_searched=found.already_searched, total=found.total)
 
 
 @router.get("/runs/{run_id}", response_model=RunOut)

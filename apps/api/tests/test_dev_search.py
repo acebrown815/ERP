@@ -213,6 +213,30 @@ async def test_an_email_from_a_commit_is_marked_and_can_be_filtered(admin: httpx
         assert [c["login"] for c in found] == logins
 
 
+async def test_the_same_search_again_needs_confirming(
+    admin: httpx.AsyncClient, client_as: ClientFactory, gh: FakeGitHub
+) -> None:
+    await admin.post(f"{DS}/tokens", json={"token": GOOD})
+    first = (await admin.post(f"{DS}/runs", json={"locations": ["Texas", "Ohio"], "keywords": ["python"]})).json()
+    await steps()
+
+    # Someone else, same conditions in another order and case: refused until confirmed, with what was run.
+    me = await sourcer(admin, client_as)
+    same = {"locations": ["ohio", "TEXAS"], "keywords": ["Python"]}
+    refused = await me.post(f"{DS}/runs", json=same)
+    assert refused.status_code == 409 and refused.json()["type"] == "duplicate_search"
+    check = (await me.post(f"{DS}/runs/check", json=same)).json()
+    assert [r["id"] for r in check["same"]] == [first["id"]] and check["same"][0]["user_name"] == first["user_name"]
+    assert (check["already_searched"], check["total"]) == (2, 2)
+    started = await me.post(f"{DS}/runs", json={**same, "confirm_duplicate": True})
+    assert started.status_code == 201, started.text
+
+    # Different conditions: no question asked; the overlap is counted.
+    wider = {"locations": ["Texas", "Utah"], "keywords": ["python"]}
+    assert (await me.post(f"{DS}/runs/check", json=wider)).json() == {"same": [], "already_searched": 1, "total": 2}
+    assert (await me.post(f"{DS}/runs", json=wider)).status_code == 201
+
+
 async def test_stop_resume_and_a_new_search_replacing_the_last(admin: httpx.AsyncClient, gh: FakeGitHub) -> None:
     await admin.post(f"{DS}/tokens", json={"token": GOOD})
     gh.results = {("Texas", "python"): ["ann", "bob"]}
@@ -398,7 +422,9 @@ async def test_a_developer_someone_else_found_is_not_looked_up_again(
     gh.profiles["cid"] = profile("cid", "cid@example.com")
     me = await sourcer(admin, client_as)
     await me.post(f"{DS}/tokens", json={"token": SPARE})
-    run = (await me.post(f"{DS}/runs", json={"locations": ["Texas"], "keywords": ["python"]})).json()
+    run = (
+        await me.post(f"{DS}/runs", json={"locations": ["Texas"], "keywords": ["python"], "confirm_duplicate": True})
+    ).json()
     await steps()
     assert [p for t, p in gh.calls if t == SPARE and p.startswith("/users/")] == ["/users/cid"]
     state = (await me.get(f"{DS}/runs/{run['id']}")).json()

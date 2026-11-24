@@ -24,7 +24,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import lookup, secrets
-from app.core.errors import Forbidden, NotFound, ValidationFailed, field_error
+from app.core.errors import Conflict, Forbidden, NotFound, ValidationFailed, field_error
 from app.modules.auth.api import CurrentUser
 from app.modules.dev_search import github
 from app.modules.dev_search.models import DevCandidate, DevCheckedLogin, DevSearchRun, GithubToken
@@ -182,11 +182,60 @@ def _terms(values: list[str], field: str) -> list[str]:
     return out
 
 
-async def start_run(
-    session: AsyncSession, *, user: CurrentUser, locations: list[str], keywords: list[str]
-) -> DevSearchRun:
-    """A new search. Their run still going, if any, is stopped first (it can be resumed later)."""
+class DuplicateSearch(Conflict):
+    """Someone already ran a search with the same conditions: starting it again needs confirming."""
+
+    code, title = "duplicate_search", "The same search was already run"
+
+
+def _same_terms(a: list[str], b: list[str]) -> bool:
+    return {x.casefold() for x in a} == {x.casefold() for x in b}
+
+
+def _searched_pairs(run: DevSearchRun) -> set[tuple[str, str]]:
+    """The (location, skill) searches a run has been all the way through."""
+    locations, keywords = [x.casefold() for x in run.locations], [x.casefold() for x in run.keywords]
+    if run.status == "done":
+        return {(loc, kw) for loc in locations for kw in keywords}
+    pairs = {(loc, kw) for loc in locations[: run.location_index] for kw in keywords}
+    if run.location_index < len(locations):
+        pairs |= {(locations[run.location_index], kw) for kw in keywords[: run.keyword_index]}
+    return pairs
+
+
+@dataclass
+class DuplicateCheck:
+    same: list[DevSearchRun]  # anyone's searches with exactly these locations and skills (any order or case)
+    already_searched: int  # of the location and skill pairs asked for, how many someone has been through
+    total: int
+
+
+async def check_duplicates(session: AsyncSession, *, locations: list[str], keywords: list[str]) -> DuplicateCheck:
     locations, keywords = _terms(locations, "locations"), _terms(keywords, "keywords")
+    runs = list((await session.execute(select(DevSearchRun).order_by(DevSearchRun.created_at.desc()))).scalars())
+    same = [r for r in runs if _same_terms(r.locations, locations) and _same_terms(r.keywords, keywords)]
+    wanted = {(loc.casefold(), kw.casefold()) for loc in locations for kw in keywords}
+    searched: set[tuple[str, str]] = set()
+    for r in runs:
+        searched |= _searched_pairs(r)
+    return DuplicateCheck(same=same, already_searched=len(wanted & searched), total=len(wanted))
+
+
+async def start_run(
+    session: AsyncSession,
+    *,
+    user: CurrentUser,
+    locations: list[str],
+    keywords: list[str],
+    confirm_duplicate: bool = False,
+) -> DevSearchRun:
+    """A new search. Their run still going, if any, is stopped first (it can be resumed later). The same conditions
+    as an earlier search (anyone's) are refused unless confirmed."""
+    locations, keywords = _terms(locations, "locations"), _terms(keywords, "keywords")
+    if not confirm_duplicate:
+        found = await check_duplicates(session, locations=locations, keywords=keywords)
+        if found.same:
+            raise DuplicateSearch("A search with the same locations and skills was already run. Start it anyway?")
     now = datetime.now(UTC)
     await session.execute(
         update(DevSearchRun)
