@@ -1,0 +1,544 @@
+"""Developer search: GitHub tokens, search runs and the developers they find.
+
+The collector follows the AI-Collaboration GitHub User Collector Apps Script: for each location, then each keyword,
+it pages through GitHub's user search (`type:user location:"<location>" <keyword>`), queues the users of a page and
+looks each one up. Public profile emails take priority; otherwise the collector checks one attributed commit from
+the first public repository by last push. Commit emails are saved with their source URL for manual review.
+Users without a usable email are noted (DevCheckedLogin). A user already looked up, saved or not, by anyone's search,
+is never looked up again.
+
+One step at a time (step()): the background worker calls it for every active run, so a run continues until it has
+been through every location and keyword, survives restarts, and stops or pauses where it is.
+"""
+
+import csv
+import io
+import uuid
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+import structlog
+from sqlalchemy import Select, func, or_, select, update
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core import lookup, secrets
+from app.core.errors import NotFound, ValidationFailed, field_error
+from app.modules.auth.api import CurrentUser
+from app.modules.dev_search import github
+from app.modules.dev_search.models import DevCandidate, DevCheckedLogin, DevSearchRun, GithubToken
+from app.modules.rbac.api import Scope
+
+log = structlog.get_logger()
+
+PERMISSION = "dev_search.use"
+ACTIVE = ("running", "paused")
+NO_TOKEN_RETRY = timedelta(minutes=5)
+TRANSIENT_RETRY = timedelta(minutes=1)
+EXPIRY_WARNING = timedelta(days=7)  # a token expiring this soon is flagged on the screens
+MAX_TERMS = 200
+
+# Pacing. GitHub gives a token 5,000 requests an hour ("core") and 30 searches a minute ("search"). After each reply
+# the token's remaining budget is spread evenly until it resets: a full hourly budget allows a request every 0.72s
+# (slower than the worker's 1s step, so no wait), a nearly spent one waits longer, so a token slows down instead of
+# hitting the limit while the run uses the person's next token meanwhile. Searches come out at about one every 2s.
+# Kept in memory: the worker is one process, and a restart only forgets a few seconds of pacing.
+_paced_until: dict[tuple[uuid.UUID, str], datetime] = {}
+# Secondary (anti-abuse) limits in a row, per token: each waits twice as long as the last (GitHub's advice).
+_strikes: dict[uuid.UUID, int] = {}
+SECONDARY_MAX_WAIT = timedelta(hours=1)
+
+
+def sees_all(user: CurrentUser) -> bool:
+    return user.can(PERMISSION, Scope.ALL)
+
+
+# ---- tokens ---------------------------------------------------------------------------------------------------------
+
+
+async def tokens_of(session: AsyncSession, user_id: uuid.UUID) -> list[GithubToken]:
+    rows = await session.execute(
+        select(GithubToken).where(GithubToken.user_id == user_id).order_by(GithubToken.created_at, GithubToken.id)
+    )
+    return list(rows.scalars())
+
+
+async def add_token(session: AsyncSession, *, user: CurrentUser, label: str, token: str) -> GithubToken:
+    """Checks the token with GitHub first (GET /user), to save the account it belongs to and refuse a wrong one."""
+    token = token.strip()
+    label = label.strip() or "GitHub token"
+    if len(token) < 20 or any(c.isspace() for c in token):
+        raise ValidationFailed("That doesn't look like a GitHub token", errors=[field_error("token", "Not a token")])
+    reply = await github.get(token, "/user")
+    if reply.kind == "bad_token":
+        raise ValidationFailed("GitHub refused this token", errors=[field_error("token", reply.message)])
+    if reply.kind == "failed":
+        raise ValidationFailed(
+            f"Couldn't check the token: {reply.message}", errors=[field_error("token", reply.message)]
+        )
+    if reply.token_expires_at and reply.token_expires_at <= datetime.now(UTC):
+        raise ValidationFailed("This token has expired", errors=[field_error("token", "Expired: create a new one")])
+    login = str(reply.data.get("login") or "") if reply.kind == "ok" and isinstance(reply.data, dict) else None
+    row = GithubToken(
+        user_id=user.id,
+        label=label[:80],
+        token_encrypted=secrets.encrypt(token),
+        hint=token[-4:],
+        github_login=login or None,
+        limited_until=reply.reset_at if reply.kind == "limited" else None,
+        expires_at=reply.token_expires_at,
+    )
+    session.add(row)
+    await session.flush()
+    return row
+
+
+async def check_token(session: AsyncSession, *, user: CurrentUser, token_id: uuid.UUID) -> GithubToken:
+    """Asks GitHub about the token again (e.g. after renewing it there): working again, or why not."""
+    row = await session.get(GithubToken, token_id)
+    if row is None or row.user_id != user.id:
+        raise NotFound("Token not found")
+    try:
+        secret = secrets.decrypt(row.token_encrypted)
+    except secrets.SecretUnreadable:
+        row.status, row.last_error = "invalid", "Can't be read with this server's key: add it again"
+        await session.flush()
+        return row
+    now = datetime.now(UTC)
+    reply = await github.get(secret, "/user", now=now)
+    if reply.kind == "failed":
+        raise ValidationFailed(f"Couldn't reach GitHub to check it: {reply.message}")
+    if reply.token_expires_at:
+        row.expires_at = reply.token_expires_at
+    if reply.kind == "bad_token":
+        row.status, row.last_error = "invalid", reply.message[:300]
+    elif row.expires_at and row.expires_at <= now:
+        row.status, row.last_error = "invalid", f"Expired on {row.expires_at:%Y-%m-%d}"
+    else:
+        row.status, row.last_error = "ok", None
+        row.limited_until = reply.reset_at if reply.kind == "limited" else None
+        if reply.kind == "ok" and isinstance(reply.data, dict) and reply.data.get("login"):
+            row.github_login = str(reply.data["login"])[:100]
+    await session.flush()
+    return row
+
+
+async def delete_token(session: AsyncSession, *, user: CurrentUser, token_id: uuid.UUID) -> None:
+    row = await session.get(GithubToken, token_id)
+    if row is None or row.user_id != user.id:
+        raise NotFound("Token not found")
+    await session.delete(row)
+    await session.flush()
+
+
+def _paced(token: GithubToken, resource: str, now: datetime) -> bool:
+    return _paced_until.get((token.id, resource), now) > now
+
+
+async def _usable_token(
+    session: AsyncSession, user_id: uuid.UUID, now: datetime, resource: str
+) -> tuple[GithubToken, str] | None:
+    """Their first working token not at its limit nor slowed down for `resource`, in the order they were added: one
+    at a time, the next only when it stops working, runs out, or waits for its pace."""
+    for row in await tokens_of(session, user_id):
+        if row.status == "ok" and row.expires_at and row.expires_at <= now:
+            row.status, row.last_error = "invalid", f"Expired on {row.expires_at:%Y-%m-%d}"
+        if row.status != "ok" or (row.limited_until and row.limited_until > now):
+            continue  # a token at its limit is used again once the limit lifts
+        if _paced(row, resource, now):
+            continue
+        try:
+            return row, secrets.decrypt(row.token_encrypted)
+        except secrets.SecretUnreadable:
+            row.status, row.last_error = "invalid", "Can't be read with this server's key: add it again"
+    return None
+
+
+# ---- runs -----------------------------------------------------------------------------------------------------------
+
+
+def _terms(values: list[str], field: str) -> list[str]:
+    out: list[str] = []
+    for v in values:
+        v = " ".join(v.split())[:200]
+        if v and v.lower() not in {x.lower() for x in out}:
+            out.append(v)
+    if not out:
+        raise ValidationFailed("Add at least one", errors=[field_error(field, "Add at least one")])
+    if len(out) > MAX_TERMS:
+        raise ValidationFailed(f"At most {MAX_TERMS}", errors=[field_error(field, f"At most {MAX_TERMS}")])
+    return out
+
+
+async def start_run(
+    session: AsyncSession, *, user: CurrentUser, locations: list[str], keywords: list[str]
+) -> DevSearchRun:
+    """A new search. Their run still going, if any, is stopped first (it can be resumed later)."""
+    locations, keywords = _terms(locations, "locations"), _terms(keywords, "keywords")
+    now = datetime.now(UTC)
+    await session.execute(
+        update(DevSearchRun)
+        .where(DevSearchRun.user_id == user.id, DevSearchRun.status.in_(ACTIVE))
+        .values(status="stopped", note="Stopped when a new search started", resume_at=None)
+    )
+    run = DevSearchRun(user_id=user.id, locations=locations, keywords=keywords, last_activity_at=now)
+    session.add(run)
+    await session.flush()
+    return run
+
+
+async def get_run(session: AsyncSession, user: CurrentUser, run_id: uuid.UUID) -> DevSearchRun:
+    run = await session.get(DevSearchRun, run_id)
+    if run is None or (run.user_id != user.id and not sees_all(user)):
+        raise NotFound("Search not found")
+    return run
+
+
+async def stop_run(session: AsyncSession, user: CurrentUser, run_id: uuid.UUID) -> DevSearchRun:
+    run = await get_run(session, user, run_id)
+    if run.status in ACTIVE:
+        run.status, run.note, run.resume_at = "stopped", "Stopped", None
+        await session.flush()
+    return run
+
+
+async def resume_run(session: AsyncSession, user: CurrentUser, run_id: uuid.UUID) -> DevSearchRun:
+    run = await get_run(session, user, run_id)
+    if run.status == "done":
+        raise ValidationFailed("This search has finished: start a new one")
+    if run.status != "running":
+        await session.execute(
+            update(DevSearchRun)
+            .where(DevSearchRun.user_id == run.user_id, DevSearchRun.status.in_(ACTIVE), DevSearchRun.id != run.id)
+            .values(status="stopped", note="Stopped when another search resumed", resume_at=None)
+        )
+        run.status, run.note, run.resume_at = "running", None, None
+        await session.flush()
+    return run
+
+
+def runs_stmt(user: CurrentUser) -> Select[Any]:
+    stmt = select(DevSearchRun).order_by(DevSearchRun.created_at.desc(), DevSearchRun.id)
+    return stmt if sees_all(user) else stmt.where(DevSearchRun.user_id == user.id)
+
+
+def total_searches(run: DevSearchRun) -> int:
+    return len(run.locations) * len(run.keywords)
+
+
+# ---- found developers -----------------------------------------------------------------------------------------------
+
+
+@dataclass
+class CandidateFilter:
+    q: str | None = None
+    run_id: uuid.UUID | None = None
+    location: str | None = None
+    keyword: str | None = None
+    found_by: uuid.UUID | None = None
+
+
+def candidates_stmt(f: CandidateFilter) -> Select[Any]:
+    """The developers found, shared: everyone with dev_search.use sees what everyone found."""
+    stmt = select(DevCandidate).order_by(DevCandidate.created_at.desc(), DevCandidate.id)
+    if f.found_by:
+        stmt = stmt.where(DevCandidate.found_by == f.found_by)
+    if f.run_id:
+        stmt = stmt.where(DevCandidate.run_id == f.run_id)
+    if f.location:
+        stmt = stmt.where(DevCandidate.found_location == f.location)
+    if f.keyword:
+        stmt = stmt.where(DevCandidate.found_keyword == f.keyword)
+    if f.q and f.q.strip():
+        like = f"%{f.q.strip()}%"
+        stmt = stmt.where(
+            or_(
+                DevCandidate.login.ilike(like),
+                DevCandidate.name.ilike(like),
+                DevCandidate.email.ilike(like),
+                DevCandidate.location.ilike(like),
+                DevCandidate.company.ilike(like),
+                DevCandidate.bio.ilike(like),
+            )
+        )
+    return stmt
+
+
+CSV_COLUMNS = [
+    "login",
+    "name",
+    "email",
+    "location",
+    "company",
+    "blog",
+    "twitter",
+    "hireable",
+    "public_repos",
+    "followers",
+    "profile_url",
+    "found_location",
+    "found_keyword",
+    "created_at",
+    "email_source",
+    "email_commit_url",
+]
+
+
+async def finders(session: AsyncSession) -> list[tuple[uuid.UUID, int]]:
+    """Who found developers, and how many each, most first."""
+    n = func.count(DevCandidate.id)
+    rows = await session.execute(
+        select(DevCandidate.found_by, n)
+        .where(DevCandidate.found_by.is_not(None))
+        .group_by(DevCandidate.found_by)
+        .order_by(n.desc())
+    )
+    return [(uid, count) for uid, count in rows.all() if uid is not None]
+
+
+async def candidates_csv(session: AsyncSession, f: CandidateFilter) -> str:
+    out = io.StringIO()
+    writer = csv.writer(out)
+    writer.writerow([*CSV_COLUMNS, "found_by"])
+    rows = list((await session.execute(candidates_stmt(f))).scalars())
+    names = await lookup.resolve(session, "user", (c.found_by for c in rows))
+    for c in rows:
+        row = [
+            "" if (v := getattr(c, col)) is None else v.isoformat() if col == "created_at" else v for col in CSV_COLUMNS
+        ]
+        row.append(names.get(c.found_by, "") if c.found_by else "")
+        if c.email_commit_url and c.email.startswith(("=", "+", "-", "@")):
+            # A Git author controls this field; don't let a spreadsheet evaluate it as a formula.
+            row[CSV_COLUMNS.index("email")] = "'" + c.email
+        writer.writerow(row)
+    return out.getvalue()
+
+
+# ---- the collector --------------------------------------------------------------------------------------------------
+
+
+def _clip(value: Any, n: int) -> str | None:
+    text = str(value).strip() if value is not None else ""
+    return text[:n] or None
+
+
+def _move_next(run: DevSearchRun, now: datetime) -> None:
+    """The next keyword, or the next location's first. Past the last location the run is done once its queue is
+    empty (step())."""
+    run.page = 1
+    run.keyword_index += 1
+    run.searches_done += 1
+    if run.keyword_index >= len(run.keywords):
+        run.keyword_index = 0
+        run.location_index += 1
+
+
+def _pause(run: DevSearchRun, until: datetime, note: str) -> None:
+    run.status, run.resume_at, run.note = "paused", until, note[:300]
+
+
+async def _known_logins(session: AsyncSession, logins: list[str]) -> set[str]:
+    """Of these logins (lower case), those already looked up by anyone: saved, or checked without an email. They are
+    never looked up again."""
+    wanted = list({x.lower() for x in logins})
+    if not wanted:
+        return set()
+    saved = await session.execute(
+        select(func.lower(DevCandidate.login)).where(func.lower(DevCandidate.login).in_(wanted))
+    )
+    checked = await session.execute(select(DevCheckedLogin.login).where(DevCheckedLogin.login.in_(wanted)))
+    return set(saved.scalars()) | set(checked.scalars())
+
+
+async def _note_checked(session: AsyncSession, login: str, now: datetime) -> None:
+    stmt = insert(DevCheckedLogin).values(login=login.lower(), checked_at=now)
+    await session.execute(stmt.on_conflict_do_update(index_elements=["login"], set_={"checked_at": now}))
+
+
+def _use(token: GithubToken, reply: github.Reply, now: datetime) -> bool:
+    """Records what GitHub said about the token. False when the run must try again with another token."""
+    token.last_used_at = now
+    if reply.token_expires_at:
+        token.expires_at = reply.token_expires_at
+    _pace(token, reply, now)
+    if reply.kind == "limited":
+        until = reply.reset_at or now + TRANSIENT_RETRY
+        if reply.secondary:  # 1, 2, 4, 8 ... minutes while it keeps happening
+            strikes = _strikes.get(token.id, 0)
+            _strikes[token.id] = strikes + 1
+            until = max(until, now + min(TRANSIENT_RETRY * 2**strikes, SECONDARY_MAX_WAIT))
+        token.limited_until = until
+        return False
+    _strikes.pop(token.id, None)
+    if reply.kind == "bad_token":
+        token.status, token.last_error = "invalid", reply.message[:300]
+        return False
+    token.last_error = None
+    return True
+
+
+def _pace(token: GithubToken, reply: github.Reply, now: datetime) -> None:
+    """Spreads what is left of the token's budget evenly until it resets (see _paced_until)."""
+    budget = reply.budget
+    if budget is None:
+        return
+    key = (token.id, budget.resource)
+    if budget.remaining <= 0:
+        _paced_until[key] = max(budget.reset_at, now)
+        return
+    spacing = max((budget.reset_at - now).total_seconds(), 0.0) / budget.remaining
+    _paced_until[key] = max(_paced_until.get(key, now), now) + timedelta(seconds=spacing * reply.requests)
+
+
+async def _fetch_page(session: AsyncSession, run: DevSearchRun, token: GithubToken, secret: str, now: datetime) -> None:
+    location, keyword = run.locations[run.location_index], run.keywords[run.keyword_index]
+    if (run.page - 1) * github.PER_PAGE >= github.SEARCH_RESULT_CAP:
+        _move_next(run, now)
+        return
+    reply = await github.get(secret, github.search_path(location, keyword, run.page), now=now)
+    if not _use(token, reply, now):
+        return
+    if reply.kind == "failed":
+        _pause(run, now + TRANSIENT_RETRY, f"GitHub search failed, trying again shortly: {reply.message}")
+        return
+    items = reply.data.get("items") if reply.kind == "ok" and isinstance(reply.data, dict) else None
+    if not items:  # no (more) results, or a query GitHub can't run
+        _move_next(run, now)
+        return
+    run.queue = [str(i["login"]) for i in items if isinstance(i, dict) and i.get("login")]
+    run.queue_location, run.queue_keyword = location, keyword
+    if len(items) < github.PER_PAGE:  # a short page is the last one
+        _move_next(run, now)
+    else:
+        run.page += 1
+
+
+async def _check_user(session: AsyncSession, run: DevSearchRun, token: GithubToken, secret: str, now: datetime) -> None:
+    """Looks up the next user of the queue nobody has looked up before; those already saved or checked, by anyone's
+    search, are dropped without asking GitHub (and not counted as checked)."""
+    known = await _known_logins(session, run.queue)
+    while run.queue and run.queue[0].lower() in known:
+        run.queue = run.queue[1:]
+    if not run.queue:
+        return
+    login = run.queue[0]
+    reply = await github.get(secret, github.user_path(login), now=now)
+    if not _use(token, reply, now):
+        return  # kept in the queue: checked again with the next token
+    if reply.kind == "failed":
+        _pause(run, now + TRANSIENT_RETRY, f"GitHub didn't answer, trying again shortly: {reply.message}")
+        return
+    p = reply.data if reply.kind == "ok" and isinstance(reply.data, dict) else {}
+    email = _clip(p.get("email"), 320)
+    email_commit_url = None
+    if p and not email:
+        profile_login = str(p.get("login") or login)
+        reply = await github.get_commit_contact(secret, profile_login, now=now)
+        if not _use(token, reply, now):
+            return  # keep the user queued for the next token
+        if reply.kind == "failed":
+            _pause(run, now + TRANSIENT_RETRY, f"GitHub commit lookup failed, trying again shortly: {reply.message}")
+            return
+        if reply.kind == "ok" and isinstance(reply.data, github.CommitContact):
+            email, email_commit_url = reply.data.email, reply.data.commit_url
+    if not email:
+        await _note_checked(session, login, now)
+    else:
+        session.add(
+            DevCandidate(
+                login=str(p.get("login") or login)[:100],
+                github_id=p.get("id") if isinstance(p.get("id"), int) else None,
+                name=_clip(p.get("name"), 300),
+                email=email,
+                email_commit_url=email_commit_url,
+                location=_clip(p.get("location"), 300),
+                company=_clip(p.get("company"), 300),
+                bio=_clip(p.get("bio"), 2000),
+                blog=_clip(p.get("blog"), 500),
+                twitter=_clip(p.get("twitter_username"), 100),
+                hireable=p.get("hireable") if isinstance(p.get("hireable"), bool) else None,
+                public_repos=int(p.get("public_repos") or 0),
+                followers=int(p.get("followers") or 0),
+                profile_url=str(p.get("html_url") or f"https://github.com/{login}")[:500],
+                found_location=run.queue_location,
+                found_keyword=run.queue_keyword,
+                run_id=run.id,
+                found_by=run.user_id,
+            )
+        )
+        run.saved += 1
+    run.queue = run.queue[1:]
+    run.checked += 1
+
+
+async def step(session: AsyncSession, run: DevSearchRun, now: datetime | None = None) -> None:
+    """One unit of work: check the next queued user, or fetch the next search page. Caller commits."""
+    now = now or datetime.now(UTC)
+    if run.status == "paused":
+        run.status, run.resume_at, run.note = "running", None, None
+    if run.status != "running":
+        return
+    resource = "core" if run.queue else "search"
+    picked = await _usable_token(session, run.user_id, now, resource)
+    if picked is None:
+        working = [t for t in await tokens_of(session, run.user_id) if t.status == "ok"]
+        if any(_paced(t, resource, now) and not (t.limited_until and t.limited_until > now) for t in working):
+            return  # slowed down to stay within GitHub's limit: carries on at a later step
+        tokens = [t for t in working if t.limited_until]
+        if tokens:
+            until = min(t.limited_until for t in tokens if t.limited_until)
+            _pause(run, until, f"All your GitHub tokens are at GitHub's rate limit; continues at {until:%H:%M} UTC")
+        else:
+            _pause(run, now + NO_TOKEN_RETRY, "No working GitHub token: add one under GitHub → Tokens")
+        return
+    token, secret = picked
+    if run.queue:
+        await _check_user(session, run, token, secret, now)
+    elif run.location_index < len(run.locations):
+        await _fetch_page(session, run, token, secret, now)
+    if run.status == "running" and not run.queue and run.location_index >= len(run.locations):
+        run.status, run.finished_at, run.note = "done", now, None
+    run.last_activity_at = now
+
+
+async def work_once(session_factory: Any, now: datetime | None = None) -> int:
+    """One step for each run that is running, or paused and due. Returns how many runs did a step."""
+    now = now or datetime.now(UTC)
+    async with session_factory() as session:
+        due = (
+            (
+                await session.execute(
+                    select(DevSearchRun.id)
+                    .where(
+                        or_(
+                            DevSearchRun.status == "running",
+                            (DevSearchRun.status == "paused") & (DevSearchRun.resume_at <= now),
+                        )
+                    )
+                    .order_by(DevSearchRun.last_activity_at.nulls_first())
+                )
+            )
+            .scalars()
+            .all()
+        )
+    done = 0
+    for run_id in due:
+        async with session_factory() as session:
+            # Locked for the step: a Stop clicked meanwhile waits for it, then wins.
+            run = await session.get(DevSearchRun, run_id, with_for_update=True)
+            if run is None or run.status not in ACTIVE:
+                continue
+            try:
+                await step(session, run, now)
+                await session.commit()
+                done += 1
+            except Exception:
+                await session.rollback()
+                log.exception("dev_search.step_failed", run_id=str(run_id))
+                async with session_factory() as s2:
+                    failed = await s2.get(DevSearchRun, run_id)
+                    if failed and failed.status in ACTIVE:
+                        _pause(failed, now + TRANSIENT_RETRY, "Something went wrong; trying again shortly")
+                        await s2.commit()
+    return done

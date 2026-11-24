@@ -1,0 +1,266 @@
+"""Developer search (GitHub): your tokens, search runs (start, stop, resume) and the developers found.
+
+Everyone with dev_search.use sees every developer found, by anyone (shared findings), and their own searches; with
+it at scope all (administrators), everyone's searches too.
+"""
+
+import uuid
+from datetime import UTC, datetime, timedelta
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Query, Response
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core import lookup
+from app.core.db import get_session
+from app.core.pagination import Page, PageParams, page_params, paginate
+from app.modules.auth.api import CurrentUser, get_user, require
+from app.modules.dev_search import service
+from app.modules.dev_search.models import DevSearchRun
+
+router = APIRouter(prefix="/dev-search", tags=["dev-search"])
+
+User = Depends(require(service.PERMISSION))
+# A running search that hasn't moved for this long: the background worker is probably not running.
+STALE_AFTER = timedelta(minutes=5)
+
+
+class TokenOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    label: str
+    hint: str
+    github_login: str | None
+    status: str
+    limited_until: datetime | None
+    expires_at: datetime | None
+    last_used_at: datetime | None
+    last_error: str | None
+    created_at: datetime
+
+
+class TokenIn(BaseModel):
+    label: str = Field(default="", max_length=80)
+    token: str = Field(min_length=1, max_length=500)
+
+
+class RunIn(BaseModel):
+    locations: list[Annotated[str, Field(max_length=200)]] = Field(max_length=service.MAX_TERMS)
+    keywords: list[Annotated[str, Field(max_length=200)]] = Field(max_length=service.MAX_TERMS)
+
+
+class RunOut(BaseModel):
+    id: uuid.UUID
+    user_id: uuid.UUID
+    user_name: str
+    locations: list[str]
+    keywords: list[str]
+    status: str
+    note: str | None
+    resume_at: datetime | None
+    current_location: str | None
+    current_keyword: str | None
+    page: int
+    queued: int
+    searches_done: int
+    searches_total: int
+    checked: int
+    saved: int
+    last_activity_at: datetime | None
+    stale: bool  # running, yet nothing happened for a while: is the background worker running?
+    created_at: datetime
+    finished_at: datetime | None
+
+
+class CandidateOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    login: str
+    name: str | None
+    email: str
+    location: str | None
+    company: str | None
+    bio: str | None
+    blog: str | None
+    twitter: str | None
+    hireable: bool | None
+    public_repos: int
+    followers: int
+    profile_url: str
+    found_location: str
+    found_keyword: str
+    created_at: datetime
+    email_source: str
+    email_commit_url: str | None
+    found_by: uuid.UUID | None
+    found_by_name: str | None = None
+
+
+class FinderOut(BaseModel):
+    user_id: uuid.UUID
+    name: str
+    found: int
+
+
+async def _run_out(session: AsyncSession, run: DevSearchRun, names: dict[uuid.UUID, str] | None = None) -> RunOut:
+    if names is None or run.user_id not in names:
+        names = {**(names or {}), run.user_id: (await get_user(session, run.user_id)).full_name}
+    now = datetime.now(UTC)
+    going = run.status == "running"
+    at_location = run.location_index < len(run.locations) and run.status != "done"
+    return RunOut(
+        id=run.id,
+        user_id=run.user_id,
+        user_name=names[run.user_id],
+        locations=run.locations,
+        keywords=run.keywords,
+        status=run.status,
+        note=run.note,
+        resume_at=run.resume_at,
+        current_location=(run.queue_location if run.queue else run.locations[run.location_index])
+        if at_location
+        else None,
+        current_keyword=(run.queue_keyword if run.queue else run.keywords[run.keyword_index]) if at_location else None,
+        page=run.page,
+        queued=len(run.queue),
+        searches_done=run.searches_done,
+        searches_total=service.total_searches(run),
+        checked=run.checked,
+        saved=run.saved,
+        last_activity_at=run.last_activity_at,
+        stale=going and (run.last_activity_at is None or now - run.last_activity_at > STALE_AFTER),
+        created_at=run.created_at,
+        finished_at=run.finished_at,
+    )
+
+
+# ---- tokens ---------------------------------------------------------------------------------------------------------
+
+
+@router.get("/tokens", response_model=list[TokenOut])
+async def list_tokens(user: CurrentUser = User, session: AsyncSession = Depends(get_session)) -> list[TokenOut]:
+    return [TokenOut.model_validate(t) for t in await service.tokens_of(session, user.id)]
+
+
+@router.post("/tokens", response_model=TokenOut, status_code=201)
+async def add_token(body: TokenIn, user: CurrentUser = User, session: AsyncSession = Depends(get_session)) -> TokenOut:
+    row = await service.add_token(session, user=user, label=body.label, token=body.token)
+    await session.commit()
+    return TokenOut.model_validate(row)
+
+
+@router.post("/tokens/{token_id}/check", response_model=TokenOut)
+async def check_token(
+    token_id: uuid.UUID, user: CurrentUser = User, session: AsyncSession = Depends(get_session)
+) -> TokenOut:
+    row = await service.check_token(session, user=user, token_id=token_id)
+    await session.commit()
+    return TokenOut.model_validate(row)
+
+
+@router.delete("/tokens/{token_id}", status_code=204)
+async def delete_token(
+    token_id: uuid.UUID, user: CurrentUser = User, session: AsyncSession = Depends(get_session)
+) -> Response:
+    await service.delete_token(session, user=user, token_id=token_id)
+    await session.commit()
+    return Response(status_code=204)
+
+
+# ---- runs -----------------------------------------------------------------------------------------------------------
+
+
+@router.get("/runs", response_model=Page[RunOut])
+async def list_runs(
+    params: PageParams = Depends(page_params), user: CurrentUser = User, session: AsyncSession = Depends(get_session)
+) -> Page[RunOut]:
+    rows, total = await paginate(session, service.runs_stmt(user), params)
+    names: dict[uuid.UUID, str] = {}
+    items = []
+    for run in rows:
+        out = await _run_out(session, run, names)
+        names[run.user_id] = out.user_name
+        items.append(out)
+    return Page(items=items, total=total, page=params.page, page_size=params.page_size)
+
+
+@router.post("/runs", response_model=RunOut, status_code=201)
+async def start_run(body: RunIn, user: CurrentUser = User, session: AsyncSession = Depends(get_session)) -> RunOut:
+    run = await service.start_run(session, user=user, locations=body.locations, keywords=body.keywords)
+    await session.commit()
+    return await _run_out(session, run)
+
+
+@router.get("/runs/{run_id}", response_model=RunOut)
+async def get_run(run_id: uuid.UUID, user: CurrentUser = User, session: AsyncSession = Depends(get_session)) -> RunOut:
+    return await _run_out(session, await service.get_run(session, user, run_id))
+
+
+@router.post("/runs/{run_id}/stop", response_model=RunOut)
+async def stop_run(run_id: uuid.UUID, user: CurrentUser = User, session: AsyncSession = Depends(get_session)) -> RunOut:
+    run = await service.stop_run(session, user, run_id)
+    await session.commit()
+    return await _run_out(session, run)
+
+
+@router.post("/runs/{run_id}/resume", response_model=RunOut)
+async def resume_run(
+    run_id: uuid.UUID, user: CurrentUser = User, session: AsyncSession = Depends(get_session)
+) -> RunOut:
+    run = await service.resume_run(session, user, run_id)
+    await session.commit()
+    return await _run_out(session, run)
+
+
+# ---- developers found -----------------------------------------------------------------------------------------------
+
+
+def _filter(
+    q: Annotated[str | None, Query(max_length=100)] = None,
+    run_id: uuid.UUID | None = None,
+    location: Annotated[str | None, Query(max_length=200)] = None,
+    keyword: Annotated[str | None, Query(max_length=200)] = None,
+    found_by: uuid.UUID | None = None,
+) -> service.CandidateFilter:
+    return service.CandidateFilter(q=q, run_id=run_id, location=location, keyword=keyword, found_by=found_by)
+
+
+@router.get("/candidates", response_model=Page[CandidateOut])
+async def list_candidates(
+    f: service.CandidateFilter = Depends(_filter),
+    params: PageParams = Depends(page_params),
+    _: CurrentUser = User,
+    session: AsyncSession = Depends(get_session),
+) -> Page[CandidateOut]:
+    rows, total = await paginate(session, service.candidates_stmt(f), params)
+    names = await lookup.resolve(session, "user", (c.found_by for c in rows))
+    items = []
+    for c in rows:
+        out = CandidateOut.model_validate(c)
+        out.found_by_name = names.get(c.found_by) if c.found_by else None
+        items.append(out)
+    return Page(items=items, total=total, page=params.page, page_size=params.page_size)
+
+
+@router.get("/candidates/finders", response_model=list[FinderOut])
+async def list_finders(_: CurrentUser = User, session: AsyncSession = Depends(get_session)) -> list[FinderOut]:
+    """Everyone who found developers, with how many: the "Found by" filter."""
+    rows = await service.finders(session)
+    names = await lookup.resolve(session, "user", (uid for uid, _ in rows))
+    return [FinderOut(user_id=uid, name=names.get(uid, "Unknown"), found=n) for uid, n in rows]
+
+
+@router.get("/candidates/export")
+async def export_candidates(
+    f: service.CandidateFilter = Depends(_filter),
+    _: CurrentUser = User,
+    session: AsyncSession = Depends(get_session),
+) -> Response:
+    return Response(
+        content=await service.candidates_csv(session, f),
+        media_type="text/csv",
+        headers={"Content-Disposition": 'attachment; filename="github-developers.csv"'},
+    )

@@ -1,0 +1,112 @@
+"""Developer search: finding GitHub developers by location and skill (a port of the AI-Collaboration GitHub User
+Collector Apps Script; see collector.py).
+
+- GithubToken: a person's GitHub tokens (encrypted), used only for that person's runs.
+- DevSearchRun: one search, its conditions and its place in them, worked through by the background worker.
+- DevCandidate: a developer found with a public profile or public commit email, once per GitHub account.
+- DevCheckedLogin: users looked up who showed no email, so searches never look them up again.
+"""
+
+import uuid
+from datetime import datetime
+
+from sqlalchemy import CheckConstraint, ForeignKey, Index, String, Text, func
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.core.db import Base, Timestamps, UUIDPk
+
+TOKEN_STATUSES = ("ok", "invalid")
+RUN_STATUSES = ("running", "paused", "stopped", "done")
+
+
+class GithubToken(UUIDPk, Timestamps, Base):
+    __tablename__ = "github_tokens"
+    __table_args__ = (
+        CheckConstraint(f"status IN {TOKEN_STATUSES}", name="status_valid"),
+        Index("ix_github_tokens_user", "user_id"),
+    )
+
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    label: Mapped[str] = mapped_column(String(80))
+    token_encrypted: Mapped[str] = mapped_column(Text)  # app/core/secrets.py; never returned by the API
+    hint: Mapped[str] = mapped_column(String(8))  # last 4 characters, to recognise it
+    github_login: Mapped[str | None] = mapped_column(String(100))  # the account it belongs to
+    status: Mapped[str] = mapped_column(String(10), default="ok")  # invalid: GitHub refused it (revoked/expired)
+    limited_until: Mapped[datetime | None]  # out of its rate limit until then; used again after
+    expires_at: Mapped[datetime | None]  # as GitHub reports it; None: no expiry date (or not known yet)
+    last_used_at: Mapped[datetime | None]
+    last_error: Mapped[str | None] = mapped_column(String(300))
+
+
+class DevSearchRun(UUIDPk, Timestamps, Base):
+    __tablename__ = "dev_search_runs"
+    __table_args__ = (
+        CheckConstraint(f"status IN {RUN_STATUSES}", name="status_valid"),
+        Index("ix_dev_search_runs_user", "user_id"),
+        Index("ix_dev_search_runs_status", "status"),
+    )
+
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    locations: Mapped[list[str]] = mapped_column(JSONB)
+    keywords: Mapped[list[str]] = mapped_column(JSONB)
+    # Its place: which location and keyword, the next search page, and the users of the last page still to check.
+    location_index: Mapped[int] = mapped_column(default=0)
+    keyword_index: Mapped[int] = mapped_column(default=0)
+    page: Mapped[int] = mapped_column(default=1)
+    queue: Mapped[list[str]] = mapped_column(JSONB, default=list)
+    queue_location: Mapped[str] = mapped_column(String(200), default="")
+    queue_keyword: Mapped[str] = mapped_column(String(200), default="")
+    searches_done: Mapped[int] = mapped_column(default=0)  # location and keyword pairs finished
+    checked: Mapped[int] = mapped_column(default=0)  # users looked at
+    saved: Mapped[int] = mapped_column(default=0)  # new developers saved (each has an email)
+    status: Mapped[str] = mapped_column(String(10), default="running")
+    note: Mapped[str | None] = mapped_column(String(300))  # why it is paused, or what went wrong
+    resume_at: Mapped[datetime | None]  # paused: tried again then
+    last_activity_at: Mapped[datetime | None]
+    finished_at: Mapped[datetime | None]
+
+
+class DevCandidate(UUIDPk, Base):
+    __tablename__ = "dev_candidates"
+    __table_args__ = (
+        Index("uq_dev_candidates_login", func.lower("login"), unique=True),
+        Index("ix_dev_candidates_run", "run_id"),
+        Index("ix_dev_candidates_found_by", "found_by"),
+    )
+
+    login: Mapped[str] = mapped_column(String(100))
+    github_id: Mapped[int | None]
+    name: Mapped[str | None] = mapped_column(String(300))
+    email: Mapped[str] = mapped_column(String(320))
+    email_commit_url: Mapped[str | None] = mapped_column(String(500))  # null for profile emails
+    location: Mapped[str | None] = mapped_column(String(300))
+    company: Mapped[str | None] = mapped_column(String(300))
+    bio: Mapped[str | None] = mapped_column(Text)
+    blog: Mapped[str | None] = mapped_column(String(500))
+    twitter: Mapped[str | None] = mapped_column(String(100))
+    hireable: Mapped[bool | None]
+    public_repos: Mapped[int] = mapped_column(default=0)
+    followers: Mapped[int] = mapped_column(default=0)
+    profile_url: Mapped[str] = mapped_column(String(500))
+    found_location: Mapped[str] = mapped_column(String(200))
+    found_keyword: Mapped[str] = mapped_column(String(200))
+    run_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("dev_search_runs.id", ondelete="SET NULL"))
+    found_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+    @property
+    def email_source(self) -> str:
+        return "commit" if self.email_commit_url else "profile"
+
+
+class DevCheckedLogin(Base):
+    """A GitHub user looked up with no usable profile or commit email (or no profile any more).
+
+    Searches skip them from then on, like the developers saved.
+    """
+
+    __tablename__ = "dev_checked_logins"
+
+    login: Mapped[str] = mapped_column(String(100), primary_key=True)  # lower case
+    checked_at: Mapped[datetime]

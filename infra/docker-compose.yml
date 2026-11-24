@@ -28,6 +28,7 @@ services:
       ERP_COOKIE_SECURE: ${ERP_COOKIE_SECURE:-true}
       ERP_LOG_JSON: "true"
       ERP_BACKUPS_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
+      ERP_SECRETS_KEY: ${ERP_SECRETS_KEY:-}   # encrypts GitHub tokens (GitHub → Tokens)
     depends_on:
       postgres:
         condition: service_healthy

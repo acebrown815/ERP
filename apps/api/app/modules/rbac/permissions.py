@@ -98,6 +98,9 @@ _DEFINITIONS: list[Permission] = [
     Permission("platform_bids.read", "View platform bids (everyone's)", "Bidding"),
     Permission("platform_bids.write", "Record platform bids", "Bidding", OWN_OR_ALL),
     Permission("platform_bids.manage", "Manage the list of bid platforms", "Bidding"),
+    # Developer search (GitHub): the developers found are shared with everyone who has it; own = one's own searches,
+    # all = everyone's searches too.
+    Permission("dev_search.use", "Search GitHub for developers", "GitHub", (Scope.OWN, Scope.ALL)),
 ]
 
 PERMISSIONS: dict[str, Permission] = {p.key: p for p in _DEFINITIONS}

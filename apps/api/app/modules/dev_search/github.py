@@ -1,0 +1,229 @@
+"""The GitHub REST API, with one person's token. Tests replace `transport` with an httpx.MockTransport."""
+
+import re
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from typing import Any
+from urllib.parse import quote
+
+import httpx
+
+API = "https://api.github.com"
+TIMEOUT_SECONDS = 30.0
+PER_PAGE = 100  # the search API's maximum
+SEARCH_RESULT_CAP = 1000  # the search API shows only the first 1,000 results of a query
+_EMAIL = re.compile(r"[^\s@<>,;]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+")
+_COMMIT_SHA = re.compile(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", re.IGNORECASE)
+
+transport: httpx.AsyncBaseTransport | None = None
+
+
+@dataclass(frozen=True)
+class Budget:
+    """GitHub's x-ratelimit-* headers: `remaining` requests in `resource` (core, search, ...) until `reset_at`."""
+
+    resource: str
+    remaining: int
+    reset_at: datetime
+
+
+@dataclass
+class Reply:
+    """ok: `data` is the answer. Otherwise one of: limited (until `reset_at`), bad_token, not_found, failed."""
+
+    kind: str
+    data: Any = None
+    reset_at: datetime | None = None
+    message: str = ""
+    status_code: int | None = None
+    # When the token expires, from GitHub's github-authentication-token-expiration header (None: no expiry, or unsent).
+    token_expires_at: datetime | None = None
+    # The token's budget after the (last) request, and how many requests this reply took; for pacing.
+    budget: Budget | None = None
+    requests: int = 1
+    # limited by a secondary (anti-abuse) limit rather than an empty hourly/minute budget
+    secondary: bool = False
+
+
+@dataclass(frozen=True)
+class CommitContact:
+    email: str
+    commit_url: str
+
+
+def _headers(token: str) -> dict[str, str]:
+    return {
+        "Accept": "application/vnd.github+json",
+        "Authorization": f"Bearer {token}",
+        "X-GitHub-Api-Version": "2022-11-28",
+        "User-Agent": "erp-dev-search",
+    }
+
+
+def _expires_at(response: httpx.Response) -> datetime | None:
+    """GitHub sends "2026-12-24 10:00:00 UTC" (or with a +hhmm offset) for tokens that expire."""
+    raw = response.headers.get("github-authentication-token-expiration", "").strip()
+    if not raw:
+        return None
+    for fmt in ("%Y-%m-%d %H:%M:%S %Z", "%Y-%m-%d %H:%M:%S %z"):
+        try:
+            parsed = datetime.strptime(raw, fmt)
+        except ValueError:
+            continue
+        return parsed.astimezone(UTC) if parsed.tzinfo else parsed.replace(tzinfo=UTC)
+    return None
+
+
+def _reset_at(response: httpx.Response, now: datetime) -> datetime:
+    """When the limit lifts: Retry-After (secondary limits), else X-RateLimit-Reset, else a minute."""
+    retry_after = response.headers.get("retry-after", "")
+    if retry_after.isdigit():
+        return now + timedelta(seconds=int(retry_after))
+    reset = response.headers.get("x-ratelimit-reset", "")
+    if reset.isdigit():
+        return max(datetime.fromtimestamp(int(reset), UTC), now) + timedelta(seconds=1)
+    return now + timedelta(minutes=1)
+
+
+async def get(token: str, path: str, *, now: datetime | None = None) -> Reply:
+    now = now or datetime.now(UTC)
+    try:
+        async with httpx.AsyncClient(base_url=API, timeout=TIMEOUT_SECONDS, transport=transport) as client:
+            response = await client.get(path, headers=_headers(token))
+    except httpx.HTTPError as e:
+        return Reply("failed", message=f"could not reach GitHub ({type(e).__name__})")
+    reply = _reply(response, now)
+    reply.token_expires_at = _expires_at(response)
+    reply.budget = _budget(response)
+    return reply
+
+
+def _budget(response: httpx.Response) -> Budget | None:
+    remaining = response.headers.get("x-ratelimit-remaining", "")
+    reset = response.headers.get("x-ratelimit-reset", "")
+    if not (remaining.isdigit() and reset.isdigit()):
+        return None
+    resource = response.headers.get("x-ratelimit-resource", "") or "core"
+    return Budget(resource, int(remaining), datetime.fromtimestamp(int(reset), UTC))
+
+
+def _reply(response: httpx.Response, now: datetime) -> Reply:
+    status = response.status_code
+    if status == 200:
+        try:
+            return Reply("ok", data=response.json())
+        except ValueError:
+            return Reply("failed", message="GitHub returned something that isn't JSON")
+    if status == 401:
+        return Reply("bad_token", message="GitHub refused the token (revoked or expired)")
+    if status == 429 or (
+        status == 403
+        and (
+            response.headers.get("x-ratelimit-remaining") == "0"
+            or "retry-after" in response.headers
+            or "rate limit" in response.text.lower()
+        )
+    ):
+        return Reply(
+            "limited",
+            reset_at=_reset_at(response, now),
+            message="rate limit reached",
+            secondary=response.headers.get("x-ratelimit-remaining") != "0",
+        )
+    if status in (404, 410, 422):
+        return Reply("not_found", message=f"HTTP {status}")
+    if status == 403:
+        return Reply("bad_token", message="GitHub refused this request with the token (HTTP 403)")
+    return Reply("failed", message=f"GitHub returned HTTP {status}", status_code=status)
+
+
+def search_path(location: str, keyword: str, page: int) -> str:
+    """`type:user location:"<location>" <keyword>`, a keyword with spaces quoted (as the Apps Script did)."""
+    term = f'"{keyword}"' if " " in keyword else keyword
+    query = f'type:user location:"{location}" {term}'
+    return f"/search/users?q={quote(query)}&page={page}&per_page={PER_PAGE}"
+
+
+def user_path(login: str) -> str:
+    return f"/users/{quote(login, safe='')}"
+
+
+def _object(value: Any) -> dict[str, Any]:
+    return value if isinstance(value, dict) else {}
+
+
+def _commit_contact(item: Any, login: str, repo_path: str) -> CommitContact | None:
+    commit = _object(item)
+    linked_login = _object(commit.get("author")).get("login")
+    if not isinstance(linked_login, str) or linked_login.casefold() != login.casefold():
+        return None
+
+    email = _object(_object(commit.get("commit")).get("author")).get("email")
+    if not isinstance(email, str):
+        return None
+    email = email.strip()
+    if (
+        len(email) > 320
+        or not email.isprintable()
+        or not _EMAIL.fullmatch(email)
+        or email.lower().endswith(("@users.noreply.github.com", "@noreply.github.com"))
+        or email.lower() == "noreply@github.com"
+    ):
+        return None
+
+    sha = commit.get("sha")
+    if not isinstance(sha, str) or not _COMMIT_SHA.fullmatch(sha):
+        return None
+    return CommitContact(email, f"https://github.com/{repo_path}/commit/{sha}")
+
+
+async def get_commit_contact(token: str, login: str, *, now: datetime | None = None) -> Reply:
+    """Check the first public repo by last push and its first commit attributed to the user. One or two requests:
+    the reply says how many, with the budget after the last."""
+    sent: list[Reply] = []
+    reply = await _commit_contact_lookup(token, login, sent, now)
+    reply.requests = len(sent)
+    reply.budget = next((r.budget for r in reversed(sent) if r.budget), None)
+    reply.token_expires_at = next((r.token_expires_at for r in reversed(sent) if r.token_expires_at), None)
+    return reply
+
+
+async def _commit_contact_lookup(token: str, login: str, sent: list[Reply], now: datetime | None) -> Reply:
+    repos = await get(
+        token,
+        f"{user_path(login)}/repos?type=owner&sort=pushed&direction=desc&per_page=1",
+        now=now,
+    )
+    sent.append(repos)
+    if repos.kind != "ok":
+        return repos
+    if not isinstance(repos.data, list):
+        return Reply("failed", message="GitHub returned an unexpected repository list")
+    if not repos.data:
+        return Reply("ok")
+
+    repo = _object(repos.data[0])
+    owner = _object(repo.get("owner")).get("login")
+    name = repo.get("name")
+    if (
+        repo.get("private") is not False
+        or repo.get("visibility", "public") != "public"
+        or not isinstance(owner, str)
+        or owner.casefold() != login.casefold()
+        or not isinstance(name, str)
+        or name in (".", "..")
+        or not re.fullmatch(r"[A-Za-z0-9_.-]+", name)
+    ):
+        return Reply("ok")
+
+    repo_path = f"{quote(owner, safe='')}/{quote(name, safe='')}"
+    commits = await get(token, f"/repos/{repo_path}/commits?author={quote(login, safe='')}&per_page=1", now=now)
+    sent.append(commits)
+    if commits.status_code == 409:  # The commits endpoint can return a conflict for an empty Git repository.
+        return Reply("ok")
+    if commits.kind != "ok":
+        return commits
+    if not isinstance(commits.data, list):
+        return Reply("failed", message="GitHub returned an unexpected commit list")
+    contact = _commit_contact(commits.data[0], login, repo_path) if commits.data else None
+    return Reply("ok", data=contact)

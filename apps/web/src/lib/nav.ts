@@ -1,9 +1,12 @@
 import { hasGrant, type Scope } from "@/lib/grants";
 import {
+  Activity,
   ArrowLeftRight,
-  BadgePercent,
+  Award,
+  Banknote,
   BarChart3,
   BookOpenText,
+  BookUser,
   Briefcase,
   Building2,
   CalendarClock,
@@ -11,12 +14,20 @@ import {
   CalendarDays,
   CalendarRange,
   Calculator,
+  ChartColumnBig,
+  ChartGantt,
   ClipboardList,
   Coins,
+  Contact,
   DatabaseBackup,
   Columns3,
+  FileChartColumn,
+  FolderGit2,
   FolderKanban,
   Gauge,
+  Gavel,
+  UserRoundSearch,
+  KeyRound,
   Handshake,
   HeartPulse,
   History,
@@ -25,6 +36,7 @@ import {
   LayoutDashboard,
   Lightbulb,
   Network,
+  Newspaper,
   Radar,
   LineChart,
   ListChecks,
@@ -33,12 +45,12 @@ import {
   NotebookPen,
   PieChart,
   Scale,
-  Search,
   Send,
   Sheet,
   Settings,
   ShieldCheck,
   Sparkles,
+  SquareFunction,
   Tags,
   Target,
   Timer,
@@ -46,7 +58,7 @@ import {
   Truck,
   Upload,
   UserCog,
-  UserRound,
+  UserRoundCheck,
   Users,
   UsersRound,
   Wallet,
@@ -125,14 +137,24 @@ export const NAV: NavSection[] = [
   },
   {
     label: "Bidding",
-    icon: Target,
+    icon: Gavel,
     items: [
       { label: "My Bidding", href: "/bidding/me", icon: Target, anyOf: ["bidding.read"], hideForAdmin: true },
       { label: "Team Overview", href: "/bidding", icon: Gauge, allScope: "bidding.read" },
       { label: "Daily Report", href: "/bidding/daily", icon: CalendarCheck, allScope: "bidding.read" },
       // Every platform: the bids sheet's job-board applications and the platform bids (platform_bids module).
       { label: "All Bids", href: "/bidding/bids", icon: Send, anyOf: ["platform_bids.read"] },
-      { label: "Job List", href: "/bidding/jobs", icon: Search, anyOf: ["bidding.read"] },
+      { label: "Job List", href: "/bidding/jobs", icon: Newspaper, anyOf: ["bidding.read"] },
+    ],
+  },
+  {
+    // Developer search (dev_search module): searches run in the background worker.
+    label: "GitHub",
+    icon: FolderGit2,
+    items: [
+      { label: "Developers", href: "/github/developers", icon: BookUser, anyOf: ["dev_search.use"] },
+      { label: "Searches", href: "/github/searches", icon: UserRoundSearch, anyOf: ["dev_search.use"] },
+      { label: "Tokens", href: "/github/tokens", icon: KeyRound, anyOf: ["dev_search.use"] },
     ],
   },
   {
@@ -141,7 +163,7 @@ export const NAV: NavSection[] = [
     items: [
       { label: "Customers", href: "/parties/customers", icon: Handshake, anyOf: ["parties.read"] },
       { label: "Suppliers", href: "/parties/suppliers", icon: Truck, anyOf: ["parties.read"] },
-      { label: "Other Parties", href: "/parties/other", icon: UserRound, anyOf: ["parties.read"] },
+      { label: "Other Parties", href: "/parties/other", icon: Contact, anyOf: ["parties.read"] },
     ],
   },
   {
@@ -149,10 +171,10 @@ export const NAV: NavSection[] = [
     icon: Users,
     items: [
       { label: "Directory", href: "/employees", icon: IdCard, anyOf: ["employees.read"], hideForHire: true },
-      { label: "Hired Managers", href: "/employees/hired-managers", icon: UserRound, anyOf: ["hired_managers.read"] },
+      { label: "Hired Managers", href: "/employees/hired-managers", icon: UserRoundCheck, anyOf: ["hired_managers.read"] },
       { label: "Revenue Contributions", href: "/employees/revenue", icon: TrendingUp, anyOf: ["revenue.read"] },
-      { label: "Salary", href: "/employees/salary", icon: Coins, anyOf: ["salary.read"] },
-      { label: "Salary Formulas", href: "/employees/salary-formulas", icon: BadgePercent, allScope: "comp_formulas.read" },
+      { label: "Salary", href: "/employees/salary", icon: Banknote, anyOf: ["salary.read"] },
+      { label: "Salary Formulas", href: "/employees/salary-formulas", icon: SquareFunction, allScope: "comp_formulas.read" },
     ],
   },
   {
@@ -162,7 +184,7 @@ export const NAV: NavSection[] = [
       { label: "All Projects", href: "/projects", icon: FolderKanban, hireLabel: "My Projects", anyOf: ["projects.read"] },
       { label: "Tasks", href: "/projects/tasks", icon: ListChecks, anyOf: ["projects.read"] },
       { label: "Kanban Board", href: "/projects/board", icon: Columns3, anyOf: ["projects.read"] },
-      { label: "Gantt Timeline", href: "/projects/timeline", icon: CalendarRange, anyOf: ["projects.read"] },
+      { label: "Gantt Timeline", href: "/projects/timeline", icon: ChartGantt, anyOf: ["projects.read"] },
       { label: "Project Financials", href: "/projects/financials", icon: PieChart, anyOf: ["projects.read_financials"] },
     ],
   },
@@ -181,18 +203,18 @@ export const NAV: NavSection[] = [
     items: [
       // Finance sees the company; anyone with salary.read sees their own months (or their teams').
       // Their own report; finance has the Watchlist and each employee's Analysis instead.
-      { label: "My Performance", href: "/reports/me", icon: UserRound, anyOf: ["reports.my_performance"], hideForHire: true, hideForAdmin: true },
+      { label: "My Performance", href: "/reports/me", icon: Activity, anyOf: ["reports.my_performance"], hideForHire: true, hideForAdmin: true },
       { label: "Overview", href: "/reports/overview", icon: Lightbulb, anyOf: ["reports.financial"] },
       // Finance: the whole company. Others: what concerns them (reports.my_performance).
       { label: "Watchlist", href: "/reports/watchlist", icon: Radar, anyOf: ["reports.financial", "reports.my_performance"], hideForHire: true },
       { label: "Brokers", href: "/reports/brokers", icon: Network, anyOf: ["reports.financial"] },
-      { label: "Monthly Summary", href: "/reports/monthly", icon: CalendarClock, anyOf: ["reports.financial", "salary.read"] },
+      { label: "Monthly Summary", href: "/reports/monthly", icon: FileChartColumn, anyOf: ["reports.financial", "salary.read"] },
       // Finance: the whole company. Employees (reports.my_performance): their own share.
-      { label: "Customer & Supplier Analysis", href: "/reports/parties", icon: Handshake, anyOf: ["reports.financial", "reports.my_performance"], hideForHire: true },
+      { label: "Customer & Supplier Analysis", href: "/reports/parties", icon: ChartColumnBig, anyOf: ["reports.financial", "reports.my_performance"], hideForHire: true },
       { label: "Income & Expenses", href: "/reports/trends", icon: LineChart, anyOf: ["reports.financial", "reports.my_performance"], hideForHire: true },
       // Everyone's figures side by side. Someone who sees only their own salary would see one row, which My
       // Performance shows better, so it isn't in their menu.
-      { label: "Employee Performance", href: "/reports/employee-performance", icon: Gauge, anyOf: ["salary.read:all"] },
+      { label: "Employee Performance", href: "/reports/employee-performance", icon: Award, anyOf: ["salary.read:all"] },
       // Time from weekly reports against each project's income (reporting/effectiveness.py). Finance: every project.
       // Employees (reports.my_performance): their own projects, their own time and the revenue credited to them.
       { label: "Project Effectiveness", href: "/reports/project-effectiveness", icon: Timer, anyOf: ["projects.read_financials:all", "reports.my_performance"], hideForHire: true },

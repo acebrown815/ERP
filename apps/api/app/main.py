@@ -31,6 +31,7 @@ from app.modules.calendar.router import router as calendar_router
 from app.modules.categories.router import router as categories_router
 from app.modules.compensation import setup as compensation_setup
 from app.modules.compensation.router import router as compensation_router
+from app.modules.dev_search.router import router as dev_search_router
 from app.modules.employees import setup as employees_setup
 from app.modules.employees.router import router as employees_router
 from app.modules.imports.router import router as imports_router
@@ -117,6 +118,7 @@ ROUTERS = (
     bidding_router,
     platform_bids_router,
     work_reports_router,
+    dev_search_router,
 )
 
 

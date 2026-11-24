@@ -42,6 +42,9 @@ class Settings(BaseSettings):
     worker_poll_seconds: float = 1.0
     worker_batch_size: int = 50
 
+    # Encrypts credentials kept in the database (GitHub tokens; app/core/secrets.py). Required in production.
+    secrets_key: str = ""
+
 
 @lru_cache
 def get_settings() -> Settings:

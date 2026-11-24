@@ -117,3 +117,7 @@ export type BidSheetTab = S["SheetTabOut"];
 export type AiSettings = S["AiSettingsOut"];
 export type AiTest = S["AiTestOut"];
 export type WeeklyInsightState = S["InsightState"];
+export type GithubToken = S["TokenOut"];
+export type DevSearchRun = S["RunOut"];
+export type DevCandidate = S["CandidateOut"];
+export type DevFinder = S["FinderOut"];

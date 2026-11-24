@@ -7,6 +7,8 @@
   administrators), customers with no payment, open project or edit for the set period marked inactive (Settings →
   Company), then an automatic backup (Settings → Backups), removing
   automatic ones older than ERP_BACKUPS_KEEP_DAYS; administrators are notified in the app if either fails
+- alongside, in its own loop: developer searches (GitHub), one request at a time for each active search, until each
+  has been through all its locations and keywords
 """
 
 import asyncio
@@ -31,6 +33,21 @@ log = structlog.get_logger()
 
 REMINDER_EVERY_SECONDS = 60
 NIGHTLY_HOUR = 2
+DEV_SEARCH_DELAY_SECONDS = 1.0  # between GitHub requests while a search is active
+DEV_SEARCH_IDLE_SECONDS = 5.0  # between looks for a search to work on
+
+
+async def dev_search_loop(stop: asyncio.Event) -> None:
+    from app.modules.dev_search import api as dev_search
+
+    while not stop.is_set():
+        try:
+            worked = await dev_search.work_once(SessionLocal)
+        except Exception:
+            log.exception("worker.dev_search_failed")
+            worked = 0
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(stop.wait(), timeout=DEV_SEARCH_DELAY_SECONDS if worked else DEV_SEARCH_IDLE_SECONDS)
 
 
 async def reminders_job() -> int:
@@ -150,6 +167,7 @@ async def run() -> None:
     log.info("worker.started")
     last_reminders = 0.0
     last_nightly = last_nightly_run(await company_timezone())
+    searches = asyncio.create_task(dev_search_loop(stop))
     while not stop.is_set():
         try:
             handled = await process_batch(SessionLocal, settings.worker_batch_size)
@@ -185,6 +203,7 @@ async def run() -> None:
         if handled == 0:
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(stop.wait(), timeout=settings.worker_poll_seconds)
+    await searches
     await engine.dispose()
     log.info("worker.stopped")
 

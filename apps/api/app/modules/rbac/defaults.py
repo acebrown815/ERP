@@ -74,6 +74,7 @@ DEFAULT_ROLES: list[dict] = [
             "bidding.read": A,
             "platform_bids.read": A,
             "platform_bids.write": OWN,
+            "dev_search.use": OWN,
         },
     },
     {
@@ -93,6 +94,7 @@ DEFAULT_ROLES: list[dict] = [
             "bidding.read": OWN,
             "platform_bids.read": A,
             "platform_bids.write": OWN,
+            "dev_search.use": OWN,
         },
     },
     {
