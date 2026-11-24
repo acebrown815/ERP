@@ -128,9 +128,9 @@ Deploy output is in the Actions run log. A failed deploy marks the run red and l
 
 ## Bidding sheets
 
-The Bidding pages (My Bidding, Team Overview, Daily Report, All Bids, Job List) read two Google Sheets **live** through the Apps Script web apps that already write them. No bid or job data is stored in the database. Only jobs applied to are counted: a row with nothing but a Link, queued for Auto-Bid, is ignored. The API keeps what it read in memory and reads the sheets again in the background at startup and whenever the data reaches its age limit (Settings → Bidding Sheets, default 5 minutes), so pages answer from memory and don't wait for Google; only a page opened before the first read finishes waits. This reads both sheets around the clock: raise the age limit to read them less often. The pages also have a Refresh button. Plan and design: [bidding-analytics-plan.md](bidding-analytics-plan.md).
+The Bidding pages (My Bidding, Team Overview, Daily Report, All Bids, Job List) read two Google Sheets **live** through the Apps Script web apps that already write them. No bid or job data is stored in the database. Only jobs applied to are counted: a row with nothing but a Link, queued for Auto-Bid, is ignored. The API keeps what it read in memory and reads the sheets again in the background at startup and whenever the data reaches its age limit (Bidding → Bidding Sheets, default 5 minutes), so pages answer from memory and don't wait for Google; only a page opened before the first read finishes waits. This reads both sheets around the clock: raise the age limit to read them less often. The pages also have a Refresh button. Plan and design: [bidding-analytics-plan.md](bidding-analytics-plan.md).
 
-**Connect them in the app: Settings → Bidding Sheets → Connections** (administrators). For each sheet, paste the web app's `/exec` URL and its secret, click **Test**, then **Save connections**. Changes apply on the next page load, with no restart.
+**Connect them in the app: Bidding → Bidding Sheets → Connections** (administrators). For each sheet, paste the web app's `/exec` URL and its secret, click **Test**, then **Save connections**. Changes apply on the next page load, with no restart.
 
 | Sheet | URL and secret |
 |---|---|
@@ -143,7 +143,7 @@ The app is the only place these are set; there are no environment variables for 
 
 Each of an employee's *bidding profile names* must match a *Sheet Tab Name* in their extension. One employee can have several, a tab can belong to only one employee, and employees can set their own on My Bidding → Profile. The Status part of the same settings page lists tabs nobody has claimed.
 
-If a sheet can't be read (wrong URL or secret, old deployment, Google outage), the pages keep showing the last data that loaded with a warning, and Settings → Bidding Sheets shows the error. The job list only goes back as far as the scraper keeps rows (`prune_after_days`, default 30).
+If a sheet can't be read (wrong URL or secret, old deployment, Google outage), the pages keep showing the last data that loaded with a warning, and Bidding → Bidding Sheets shows the error. The job list only goes back as far as the scraper keeps rows (`prune_after_days`, default 30).
 
 ## Health and monitoring
 

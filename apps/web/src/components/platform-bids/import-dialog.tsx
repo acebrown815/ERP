@@ -13,7 +13,7 @@ import { api, ApiError } from "@/lib/api";
 import type { PlatformBidImport, PlatformBidOptions } from "@/lib/types";
 
 /** Bids from a CSV file: a preview first, then the import. (A tab of the bids sheet set to a platform comes in by
- * itself, each time the sheet is read: Settings → Bids.) */
+ * itself, each time the sheet is read: Bidding → Bidding Sheets.) */
 export function ImportDialog({ options, onClose }: { options: PlatformBidOptions; onClose: () => void }) {
   const qc = useQueryClient();
   const [file, setFile] = useState<{ name: string; text: string } | null>(null);
@@ -42,7 +42,7 @@ export function ImportDialog({ options, onClose }: { options: PlatformBidOptions
           <DialogTitle>Import bids from a CSV file</DialogTitle>
           <DialogDescription>
             Use the template&apos;s columns, the same fields as the form. Rows already imported are updated, not added twice: the same job link, or the
-            same title and date. To keep bids in the bids sheet instead, give them their own tab and set its platform under Settings → Bids.
+            same title and date. To keep bids in the bids sheet instead, give them their own tab and set its platform under Bidding → Bidding Sheets.
           </DialogDescription>
         </DialogHeader>
         <div className="flex flex-wrap items-center gap-2">

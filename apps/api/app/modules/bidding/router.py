@@ -452,7 +452,7 @@ async def refresh(_: CurrentUser = Reader, cache: SnapshotCache = Depends(get_ca
     return service.data_state(await cache.get(force=True))
 
 
-# ---- connection settings (Settings → Bidding Sheets) --------------------------------------------------------
+# ---- connection settings (Bidding → Bidding Sheets) --------------------------------------------------------
 
 
 async def _settings_out(session: AsyncSession) -> SettingsOut:

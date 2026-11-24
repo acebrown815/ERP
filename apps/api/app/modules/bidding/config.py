@@ -1,5 +1,5 @@
 """Where the two web apps are, as plain values (pure: no database). store.py loads and saves them;
-Settings → Bidding Sheets edits them."""
+Bidding → Bidding Sheets edits them."""
 
 from dataclasses import dataclass
 from typing import Any

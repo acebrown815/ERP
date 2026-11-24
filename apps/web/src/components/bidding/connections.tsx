@@ -39,7 +39,7 @@ function TestResult({ result }: { result: ConnectionTest | undefined }) {
   );
 }
 
-/** Settings → Bids: where the two Apps Script web apps are. Secrets are write-only. */
+/** Bidding → Bidding Sheets: where the two Apps Script web apps are. Secrets are write-only. */
 export function ConnectionSettings() {
   const qc = useQueryClient();
   const settings = useQuery({ queryKey: ["bidding", "settings"], queryFn: () => api.get<BiddingSettings>("/bidding/settings") });

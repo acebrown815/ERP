@@ -5,7 +5,7 @@ from app.core.db import Authored, Base, UUIDPk
 
 
 class BiddingSettings(UUIDPk, Authored, Base):
-    """Where the bidding pages read from (Settings → Bidding Sheets). Single row. Configuration only: bid and job
+    """Where the bidding pages read from (Bidding → Bidding Sheets). Single row. Configuration only: bid and job
     data stays in the Google Sheets. Blank fields fall back to the ERP_BIDS_* / ERP_JOBS_* environment variables.
     The secret and token are never returned by the API."""
 

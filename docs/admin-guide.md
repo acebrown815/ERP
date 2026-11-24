@@ -14,7 +14,7 @@ How to set up and run the ERP day to day. For servers, backups and monitoring se
 8. **Employees and departments** (Employees → Directory), then **salary formulas** (Employees → Salary Formulas) and assign each employee a formula.
 9. **Opening balances** (Accounting → Journal Entries → Opening balances) if you are moving from another system. Customers, suppliers, employees and projects can be imported (Settings → Data & Backups → Data Import).
 
-**Bidding** (Settings → Bidding Sheets): under Connections, paste each sheet's web app URL and secret, Test, and Save (details in operations.md → Bidding sheets). Then give each bidder a *bidding profile name* for every tab their extension writes to (its Sheet Tab Name), or let them set their own on My Bidding → Profile. One employee can have several, and their bids are added together. A tab nobody has claimed is listed as unclaimed.
+**Bidding** (Bidding → Bidding Sheets): under Connections, paste each sheet's web app URL and secret, Test, and Save (details in operations.md → Bidding sheets). Then give each bidder a *bidding profile name* for every tab their extension writes to (its Sheet Tab Name), or let them set their own on My Bidding → Profile. One employee can have several, and their bids are added together. A tab nobody has claimed is listed as unclaimed.
 
 **Backups** (Settings → Data & Backups → Backups): a backup is made every night. Download one now and then and keep it off the server. Restoring a backup replaces all data; the data before the restore is kept as a "Before restore" backup. To move everything from one installation to another, back up and download on the old one, then upload and restore on the new one.
 

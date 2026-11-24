@@ -68,7 +68,7 @@ bidding/
 - Matching ignores case and extra spaces. Tabs nobody has claimed are listed as **"Unclaimed tabs"** on the Sources page and left out of per-employee numbers, but they still count as bids on the Jobs page, labelled with the tab name.
 - If a tab is renamed in Sheets, the employee updates their profile name, or the other way round. Nothing else has to change.
 
-**Configuration** (not bid data): web app URLs, secret and token, the job-list tab names (default: the eight tabs) and the data age limit (default 5 minutes), all set in the app under Settings → Bidding Sheets.
+**Configuration** (not bid data): web app URLs, secret and token, the job-list tab names (default: the eight tabs) and the data age limit (default 5 minutes), all set in the app under Bidding → Bidding Sheets.
 
 **Endpoints**
 
@@ -140,9 +140,9 @@ Nothing blocking. Open for later: whether employees should also see team-wide nu
 
 - Employees: an employee can have **several** bidding profile names (tabs), each owned by one employee at most. Table `employee_bidding_profiles` (name unique, case-insensitive), migration `0012`, which replaces the single column added in `0010_bidding.py`. Reports group by employee, adding their tabs together; a tab nobody has claimed is its own row. `0010` also grants `bidding.read` to the existing Employee (own) and Project Manager (all) roles.
 - Permissions: `bidding.read` (own / all) and **`bidding.manage`** (all; Sources page and setting other people's profile names). Administrators hold both.
-- Connections: set in the app under **Settings → Bidding Sheets → Connections** (URL, secret/token, job-list tabs, cache minutes; with Test buttons). Stored in the `bidding_settings` table (migration `0011`, `models.py`, `store.py`); secrets are write-only and kept out of the audit log; only `script.google.com/…/exec` URLs are accepted, and a saved secret is only sent to the URL it was saved with. Endpoints: `GET/PUT /bidding/settings`, `POST /bidding/settings/test`.
+- Connections: set in the app under **Bidding → Bidding Sheets → Connections** (URL, secret/token, job-list tabs, cache minutes; with Test buttons). Stored in the `bidding_settings` table (migration `0011`, `models.py`, `store.py`); secrets are write-only and kept out of the audit log; only `script.google.com/…/exec` URLs are accepted, and a saved secret is only sent to the URL it was saved with. Endpoints: `GET/PUT /bidding/settings`, `POST /bidding/settings/test`.
 
-**Web** (`apps/web/src`): nav section *Bidding* with My Bidding (`/bidding/me`, Overview + Profile tabs), Team Overview (`/bidding`), Daily Report (`/bidding/daily`, a date range with each person's top 3 resumes), **All Bids** (`/bidding/bids`, added), Job List (`/bidding/jobs`, `?status=not_bid`), one employee (`/bidding/employee?id=…`: a query string instead of `/bidding/employees/[id]`, to keep the folder depth the desktop sync can handle), and Settings → Bidding Sheets (`/settings/bidding`). Team pages are shown only with `bidding.read` scope *all* (new `allScope` on nav items). Bidding types live in `lib/bidding.ts`, written by hand; they can be replaced with generated ones after `npm run gen:api`.
+**Web** (`apps/web/src`): nav section *Bidding* with My Bidding (`/bidding/me`, Overview + Profile tabs), Team Overview (`/bidding`), Daily Report (`/bidding/daily`, a date range with each person's top 3 resumes), **All Bids** (`/bidding/bids`, added), Job List (`/bidding/jobs`, `?status=not_bid`), one employee (`/bidding/employee?id=…`: a query string instead of `/bidding/employees/[id]`, to keep the folder depth the desktop sync can handle), and Bidding → Bidding Sheets (`/bidding/sheets`, with Platforms at `/bidding/platforms`). Team pages are shown only with `bidding.read` scope *all* (new `allScope` on nav items). Bidding types live in `lib/bidding.ts`, written by hand; they can be replaced with generated ones after `npm run gen:api`.
 
 **Extension**: `docs/sheets-sync/Code.gs` gained the read-only `listTabs` / `readTabs` actions. `background.js` now dates a bid with the browser's local date instead of the UTC date.
 

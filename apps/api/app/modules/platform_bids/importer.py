@@ -20,7 +20,7 @@ COLUMNS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     ("bid_date", "Date", ("bid date", "applied", "applied on", "sent")),
     ("title", "Title", ("job title", "job", "project", "position", "role")),
     ("url", "Link", ("job link", "url", "job url", "posting")),
-    ("platform", "Platform", ("site",)),  # CSV only: a sheet tab's platform is set in Settings → Bids
+    ("platform", "Platform", ("site",)),  # CSV only: a sheet tab's platform is set in Bidding → Bidding Sheets
     ("status", "Status", ("stage",)),
     ("client", "Client", ("company", "client name", "employer")),
     ("account", "Profile", ("account", "account used", "profile used")),

@@ -520,7 +520,7 @@ async def import_csv(
     )
 
 
-# ---- tabs of the bids sheet assigned to a platform (Settings → Bidding Sheets) ------------------------------------
+# ---- tabs of the bids sheet assigned to a platform (Bidding → Bidding Sheets) ------------------------------------
 
 
 class SheetTabOut(BaseModel):

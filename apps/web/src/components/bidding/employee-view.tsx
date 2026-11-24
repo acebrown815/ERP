@@ -63,7 +63,7 @@ export function EmployeeBidding({ employeeId, onSetProfile, leading }: { employe
               {onSetProfile ? (
                 <Button size="sm" onClick={onSetProfile}>Set profile name</Button>
               ) : (
-                <Button size="sm" variant="outline" asChild><Link href="/settings/bidding">Bidding sheets</Link></Button>
+                <Button size="sm" variant="outline" asChild><Link href="/bidding/sheets">Bidding sheets</Link></Button>
               )}
             </div>
           )}

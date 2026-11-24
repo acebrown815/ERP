@@ -93,7 +93,7 @@ class PlatformBidEvent(UUIDPk, Base):
 
 
 class BidSheetTab(UUIDPk, Authored, Base):
-    """A tab of the bids sheet assigned to a platform (Settings → Bidding Sheets). Its rows use the platform columns
+    """A tab of the bids sheet assigned to a platform (Bidding → Bidding Sheets). Its rows use the platform columns
     (importer.COLUMNS) and become that platform's bids, owned by whoever has the tab as a bidding profile name.
     Tabs not listed here are job-board applications, read by the bidding module."""
 

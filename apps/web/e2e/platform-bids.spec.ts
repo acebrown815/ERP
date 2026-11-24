@@ -71,7 +71,7 @@ test("people record platform bids by hand and from a CSV, and everyone sees how 
   // Administrators keep the list of platforms.
   const admin = await browser.newPage();
   await signIn(admin, "admin@example.com");
-  await admin.goto("/settings/bid-platforms");
+  await admin.goto("/bidding/platforms");
   await expect(admin.getByRole("row").filter({ hasText: "micro1" })).toContainText("AI training");
   await admin.close();
 });

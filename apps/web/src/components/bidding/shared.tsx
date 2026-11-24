@@ -26,9 +26,9 @@ export function DataBar({ data, className }: { data: DataState | undefined; clas
   const refresh = useRefreshSheets();
   if (!data) return null;
   const problems: string[] = [];
-  if (!data.bids.configured) problems.push("The bids sheet is not connected yet (Settings → Bids).");
+  if (!data.bids.configured) problems.push("The bids sheet is not connected yet (Bidding → Bidding Sheets).");
   else if (data.bids.error) problems.push(`Bids sheet: ${data.bids.error}`);
-  if (!data.jobs.configured) problems.push("The job-list sheet is not connected yet (Settings → Bids).");
+  if (!data.jobs.configured) problems.push("The job-list sheet is not connected yet (Bidding → Bidding Sheets).");
   else if (data.jobs.error) problems.push(`Job-list sheet: ${data.jobs.error}`);
   return (
     <div className={cn("mb-4 flex flex-col gap-2", className)}>

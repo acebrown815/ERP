@@ -49,6 +49,7 @@ import {
   Sheet,
   Settings,
   ShieldCheck,
+  SlidersHorizontal,
   Sparkles,
   SquareFunction,
   Tags,
@@ -85,10 +86,10 @@ export type NavItem = {
   tabs?: NavItem[];
 };
 
-/** Settings → Bids: the bidding sheets, and the platforms bids are made on. */
+/** Bidding → Bid Settings: the bidding sheets, and the platforms bids are made on. */
 export const BID_TABS: NavItem[] = [
-  { label: "Bidding Sheets", href: "/settings/bidding", icon: Sheet, anyOf: ["bidding.manage"] },
-  { label: "Platforms", href: "/settings/bid-platforms", icon: MonitorSmartphone, anyOf: ["platform_bids.manage"] },
+  { label: "Bidding Sheets", href: "/bidding/sheets", icon: Sheet, anyOf: ["bidding.manage"] },
+  { label: "Platforms", href: "/bidding/platforms", icon: MonitorSmartphone, anyOf: ["platform_bids.manage"] },
 ];
 
 /** Settings → Data & Backups: bringing existing data in, and keeping copies of it. */
@@ -145,6 +146,8 @@ export const NAV: NavSection[] = [
       // Every platform: the bids sheet's job-board applications and the platform bids (platform_bids module).
       { label: "All Bids", href: "/bidding/bids", icon: Send, anyOf: ["platform_bids.read"] },
       { label: "Job List", href: "/bidding/jobs", icon: Newspaper, anyOf: ["bidding.read"] },
+      // One entry for both (was Settings → Bids); the screen shows them as tabs (bidding/(setup)/layout.tsx).
+      { label: "Bid Settings", href: "/bidding/sheets", icon: SlidersHorizontal, anyOf: ["bidding.manage", "platform_bids.manage"], tabs: BID_TABS },
     ],
   },
   {
@@ -232,8 +235,6 @@ export const NAV: NavSection[] = [
       // One entry for the three; the screen shows them as tabs (settings/(money)/layout.tsx).
       { label: "Finance Setup", href: "/settings/currencies", icon: Coins, hideForHire: true, tabs: MONEY_TABS },
       { label: "AI", href: "/settings/ai", icon: Sparkles, anyOf: ["settings.manage"] },
-      // One entry for both; the screen shows them as tabs (settings/(bids)/layout.tsx).
-      { label: "Bids", href: "/settings/bidding", icon: Sheet, anyOf: ["bidding.manage", "platform_bids.manage"], tabs: BID_TABS },
       // One entry for both; the screen shows them as tabs (settings/(data)/layout.tsx).
       { label: "Data & Backups", href: "/settings/imports", icon: DatabaseBackup, anyOf: ["imports.manage", "backups.manage"], tabs: DATA_TABS },
       { label: "Audit Log", href: "/settings/audit-logs", icon: History, anyOf: ["audit.read"] },

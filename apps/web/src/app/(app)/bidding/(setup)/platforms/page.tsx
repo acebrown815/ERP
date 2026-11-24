@@ -17,7 +17,7 @@ import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { api, ApiError } from "@/lib/api";
 import type { BidPlatform } from "@/lib/types";
 
-/** Settings → Bid Platforms: the platforms people choose from when they record a bid. */
+/** Bidding → Platforms: the platforms people choose from when they record a bid. */
 export default function BidPlatformsPage() {
   const platforms = useQuery({ queryKey: ["platform-bids", "platforms"], queryFn: () => api.get<BidPlatform[]>("/bid-platforms") });
   const [editing, setEditing] = useState<BidPlatform | "new" | null>(null);
