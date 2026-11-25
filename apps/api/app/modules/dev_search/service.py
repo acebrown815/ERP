@@ -19,14 +19,15 @@ import uuid
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import structlog
-from sqlalchemy import Select, delete, func, or_, select, update
+from sqlalchemy import Select, delete, func, or_, select, text, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import lookup, secrets
-from app.core.errors import Conflict, Forbidden, NotFound, ValidationFailed, field_error
+from app.core.errors import Conflict, Forbidden, NotFound, TooManyRequests, ValidationFailed, field_error
 from app.modules.auth.api import CurrentUser, active_user_ids
 from app.modules.dev_search import github, proxies
 from app.modules.dev_search.models import (
@@ -40,6 +41,7 @@ from app.modules.dev_search.models import (
     GithubToken,
 )
 from app.modules.rbac.api import Scope
+from app.modules.settings import api as settings
 
 log = structlog.get_logger()
 
@@ -210,6 +212,52 @@ def _terms(values: list[str], field: str) -> list[str]:
     return out
 
 
+DAILY_LIMIT_LOCK = 7_401_732  # advisory lock: two searches started at once can't both take the last one left
+
+
+@dataclass
+class DailySearches:
+    """Searches started today (company time zone), everyone together, against the company's daily limit."""
+
+    limit: int | None  # None: no limit
+    used: int
+    resets_at: datetime
+
+    @property
+    def left(self) -> int | None:
+        return None if self.limit is None else max(0, self.limit - self.used)
+
+
+async def searches_today(session: AsyncSession) -> DailySearches:
+    company = await settings.get_company(session)
+    zone = ZoneInfo(company.timezone)
+    start = datetime.combine(await settings.today(session), time(), tzinfo=zone)
+    raw = await settings.policy(session, SEARCHES_PER_DAY)
+    used = await session.scalar(select(func.count()).select_from(DevSearchRun).where(DevSearchRun.created_at >= start))
+    return DailySearches(
+        limit=None if raw in (None, "off") else int(raw),
+        used=used or 0,
+        resets_at=(start + timedelta(days=1)).astimezone(UTC),
+    )
+
+
+SEARCHES_PER_DAY = "dev_searches_per_day"  # kept in the company policies; set from GitHub -> Settings
+
+
+async def set_searches_per_day(session: AsyncSession, user: CurrentUser, value: str) -> None:
+    """Administrators only: the limit is everyone's. Validated (and audited) by the settings module."""
+    if not sees_all(user):
+        raise Forbidden("Only an administrator can change the GitHub settings")
+    company = await settings.get_company(session)
+    await settings.update_company(
+        session, actor_id=user.id, version=company.version, changes={"policies": {SEARCHES_PER_DAY: value}}
+    )
+
+
+class DailyLimitReached(TooManyRequests):
+    code, title = "daily_search_limit", "Today's searches are used up"
+
+
 class DuplicateSearch(Conflict):
     """Someone already ran a search with the same conditions: starting it again needs confirming."""
 
@@ -260,6 +308,13 @@ async def start_run(
     """A new search. Their run still going, if any, is stopped first (it can be resumed later). The same conditions
     as an earlier search (anyone's) are refused unless confirmed."""
     locations, keywords = _terms(locations, "locations"), _terms(keywords, "keywords")
+    await session.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": DAILY_LIMIT_LOCK})
+    today = await searches_today(session)
+    if today.left == 0:
+        raise DailyLimitReached(
+            f"All {today.limit} of today's searches have been started (the limit is for everyone together, "
+            "so GitHub isn't searched too often). Resume a stopped search, or start a new one tomorrow."
+        )
     if not confirm_duplicate:
         found = await check_duplicates(session, locations=locations, keywords=keywords)
         if found.same:

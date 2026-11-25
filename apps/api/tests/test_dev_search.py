@@ -247,6 +247,42 @@ async def test_the_same_search_again_needs_confirming(
     assert (await me.post(f"{DS}/runs", json=wider)).status_code == 201
 
 
+async def test_searches_per_day_are_limited_for_everyone_together(
+    admin: httpx.AsyncClient, client_as: ClientFactory, gh: FakeGitHub
+) -> None:
+    # Set in GitHub -> Settings: administrators change it, everyone with GitHub access sees it.
+    me = await sourcer(admin, client_as)
+    shown = (await me.get(f"{DS}/settings")).json()
+    assert shown == {"searches_per_day": "3", "choices": ["1", "2", "3", "5", "10", "20", "off"], "can_edit": False}
+    assert (await me.put(f"{DS}/settings", json={"searches_per_day": "20"})).status_code == 403
+    assert (await admin.put(f"{DS}/settings", json={"searches_per_day": "7"})).status_code == 422
+    changed = await admin.put(f"{DS}/settings", json={"searches_per_day": "2"})
+    assert changed.status_code == 200 and changed.json()["searches_per_day"] == "2" and changed.json()["can_edit"]
+    await admin.post(f"{DS}/tokens", json={"token": GOOD})
+    assert (await me.get(f"{DS}/searches-today")).json() | {"resets_at": None} == {
+        "limit": 2,
+        "used": 0,
+        "left": 2,
+        "resets_at": None,
+    }
+
+    first = (await admin.post(f"{DS}/runs", json={"locations": ["Texas"], "keywords": ["python"]})).json()
+    assert (await me.post(f"{DS}/runs", json={"locations": ["Ohio"], "keywords": ["python"]})).status_code == 201
+    today = (await me.get(f"{DS}/searches-today")).json()
+    assert (today["used"], today["left"]) == (2, 0)
+
+    # The third of the day is refused, whoever starts it; resuming one already started is not a new search.
+    refused = await admin.post(f"{DS}/runs", json={"locations": ["Utah"], "keywords": ["python"]})
+    assert refused.status_code == 429 and refused.json()["type"] == "daily_search_limit"
+    await admin.post(f"{DS}/runs/{first['id']}/stop")
+    assert (await admin.post(f"{DS}/runs/{first['id']}/resume")).status_code == 200
+
+    # "off": no limit.
+    await admin.put(f"{DS}/settings", json={"searches_per_day": "off"})
+    assert (await me.get(f"{DS}/searches-today")).json()["limit"] is None
+    assert (await admin.post(f"{DS}/runs", json={"locations": ["Utah"], "keywords": ["python"]})).status_code == 201
+
+
 async def test_the_developer_list_searches_filters_and_sorts(admin: httpx.AsyncClient, gh: FakeGitHub) -> None:
     await admin.post(f"{DS}/tokens", json={"token": GOOD})
     gh.results = {("Texas", "python"): ["ann", "bob"], ("Ohio", "rust"): ["cid"]}

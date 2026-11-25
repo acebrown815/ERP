@@ -153,14 +153,14 @@ export default function GithubProxiesPage() {
             <CardDescription>
               Only scheme, host and port are shown; the password is stored encrypted. Tokens stay private either way: the connection to GitHub is encrypted through the proxy.
               {" "}If the proxy in use stops carrying requests (unreachable, or its plan expired), the next one whose last check worked takes over. GitHub&apos;s limits and refusals are shown here but never switch it by itself: hopping addresses to get around them is what GitHub&apos;s abuse detection looks for.
-              {!manage && " Only an administrator can add or switch proxies."}
+              {!manage && " Anyone with GitHub access can check and switch them; only an administrator can add or remove one."}
             </CardDescription>
             {q.data && items.length > 0 && !inUse && (
               <p role="alert" className="mt-2 flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-700 dark:text-amber-400">
                 <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden />
                 <span>
                   No proxy is in use: GitHub requests go direct, from the server&apos;s own address.
-                  {manage ? " Choose Use this on the proxy searches should go through." : " An administrator chooses one."}
+                  {" Choose Use this on the proxy searches should go through."}
                 </span>
               </p>
             )}
@@ -189,7 +189,7 @@ export default function GithubProxiesPage() {
                     <TH style={{ width: 250 }} title="How GitHub answered through it">Last 24 hours</TH>
                     <TH style={{ width: 230 }}>Last check</TH>
                     <TH style={{ width: 100 }}>Status</TH>
-                    {manage && <TH style={{ width: 200 }} />}
+                    <TH style={{ width: manage ? 200 : 160 }} />
                   </TR>
                 </THead>
                 <TBody>
@@ -200,21 +200,21 @@ export default function GithubProxiesPage() {
                       <TD className="overflow-hidden">{usageCell(p.usage)}</TD>
                       <TD className="overflow-hidden">{lastCheck(p)}</TD>
                       <TD>{p.active ? <Badge variant="success">In use</Badge> : <span className="text-muted-foreground">—</span>}</TD>
-                      {manage && (
-                        <TD className="whitespace-nowrap text-right">
-                          {p.active ? (
-                            <Button size="sm" variant="outline" disabled={use.isPending} onClick={() => use.mutate(null)} title="Go direct, without a proxy">Stop using</Button>
-                          ) : (
-                            <Button size="sm" variant="outline" disabled={use.isPending} onClick={() => use.mutate(p.id)} title="Every search uses this one from now on">Use this</Button>
-                          )}
-                          <Button size="sm" variant="ghost" title="Check it reaches GitHub" aria-label={`Check ${p.label}`} disabled={check.isPending} onClick={() => check.mutate(p.id)}>
-                            <RefreshCw />
-                          </Button>
+                      <TD className="whitespace-nowrap text-right">
+                        {p.active ? (
+                          <Button size="sm" variant="outline" disabled={use.isPending} onClick={() => use.mutate(null)} title="Go direct, without a proxy">Stop using</Button>
+                        ) : (
+                          <Button size="sm" variant="outline" disabled={use.isPending} onClick={() => use.mutate(p.id)} title="Every search uses this one from now on">Use this</Button>
+                        )}
+                        <Button size="sm" variant="ghost" title="Check it reaches GitHub" aria-label={`Check ${p.label}`} disabled={check.isPending} onClick={() => check.mutate(p.id)}>
+                          <RefreshCw />
+                        </Button>
+                        {manage && (
                           <Button size="sm" variant="ghost" title="Remove" aria-label={`Remove ${p.label}`} onClick={() => setRemoving(p)}>
                             <Trash2 />
                           </Button>
-                        </TD>
-                      )}
+                        )}
+                      </TD>
                     </TR>
                   ))}
                 </TBody>

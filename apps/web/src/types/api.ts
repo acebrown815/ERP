@@ -3441,6 +3441,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/dev-search/searches-today": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Searches Today
+         * @description How many searches were started today and how many are left, before starting one.
+         */
+        get: operations["searches_today_api_v1_dev_search_searches_today_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dev-search/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Github Settings
+         * @description GitHub -> Settings: everyone with GitHub access sees them; administrators change them.
+         */
+        get: operations["get_github_settings_api_v1_dev_search_settings_get"];
+        /** Put Github Settings */
+        put: operations["put_github_settings_api_v1_dev_search_settings_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/dev-search/runs/check": {
         parameters: {
             query?: never;
@@ -6725,6 +6766,20 @@ export interface components {
              */
             created_at: string;
         };
+        /** GithubSettingsIn */
+        GithubSettingsIn: {
+            /** Searches Per Day */
+            searches_per_day: string;
+        };
+        /** GithubSettingsOut */
+        GithubSettingsOut: {
+            /** Searches Per Day */
+            searches_per_day: string;
+            /** Choices */
+            choices: string[];
+            /** Can Edit */
+            can_edit: boolean;
+        };
         /** GroupOut */
         GroupOut: {
             /** Key */
@@ -9889,6 +9944,20 @@ export interface components {
             paid: string;
             /** Balance */
             balance: string;
+        };
+        /** SearchesTodayOut */
+        SearchesTodayOut: {
+            /** Limit */
+            limit: number | null;
+            /** Used */
+            used: number;
+            /** Left */
+            left: number | null;
+            /**
+             * Resets At
+             * Format: date-time
+             */
+            resets_at: string;
         };
         /** SetPasswordIn */
         SetPasswordIn: {
@@ -18557,6 +18626,79 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RunOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    searches_today_api_v1_dev_search_searches_today_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SearchesTodayOut"];
+                };
+            };
+        };
+    };
+    get_github_settings_api_v1_dev_search_settings_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GithubSettingsOut"];
+                };
+            };
+        };
+    };
+    put_github_settings_api_v1_dev_search_settings_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GithubSettingsIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GithubSettingsOut"];
                 };
             };
             /** @description Validation Error */

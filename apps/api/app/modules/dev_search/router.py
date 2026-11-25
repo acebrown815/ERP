@@ -22,6 +22,7 @@ from app.core.pagination import Page, PageParams, page_params, paginate
 from app.modules.auth.api import CurrentUser, active_user_ids, get_user, require
 from app.modules.dev_search import proxies, service, sheets
 from app.modules.dev_search.models import DevSearchRun, DevSheetExport
+from app.modules.settings import api as settings
 
 router = APIRouter(prefix="/dev-search", tags=["dev-search"])
 
@@ -267,6 +268,53 @@ async def start_run(body: RunIn, user: CurrentUser = User, session: AsyncSession
     )
     await session.commit()
     return await _run_out(session, user, run)
+
+
+class SearchesTodayOut(BaseModel):
+    limit: int | None  # searches per day, everyone together (company settings); None: no limit
+    used: int
+    left: int | None
+    resets_at: datetime  # midnight in the company's time zone
+
+
+@router.get("/searches-today", response_model=SearchesTodayOut)
+async def searches_today(_: CurrentUser = User, session: AsyncSession = Depends(get_session)) -> SearchesTodayOut:
+    """How many searches were started today and how many are left, before starting one."""
+    t = await service.searches_today(session)
+    return SearchesTodayOut(limit=t.limit, used=t.used, left=t.left, resets_at=t.resets_at)
+
+
+class GithubSettingsOut(BaseModel):
+    searches_per_day: str  # "1" .. "20", or "off": no limit
+    choices: list[str]
+    can_edit: bool  # administrators
+
+
+class GithubSettingsIn(BaseModel):
+    searches_per_day: str
+
+
+async def _settings_out(session: AsyncSession, user: CurrentUser) -> GithubSettingsOut:
+    value = await settings.policy(session, service.SEARCHES_PER_DAY)
+    choices = [*sorted(settings.POLICY_VALUES[service.SEARCHES_PER_DAY] - {"off"}, key=int), "off"]
+    return GithubSettingsOut(searches_per_day=str(value), choices=choices, can_edit=service.sees_all(user))
+
+
+@router.get("/settings", response_model=GithubSettingsOut)
+async def get_github_settings(
+    user: CurrentUser = User, session: AsyncSession = Depends(get_session)
+) -> GithubSettingsOut:
+    """GitHub -> Settings: everyone with GitHub access sees them; administrators change them."""
+    return await _settings_out(session, user)
+
+
+@router.put("/settings", response_model=GithubSettingsOut)
+async def put_github_settings(
+    body: GithubSettingsIn, user: CurrentUser = User, session: AsyncSession = Depends(get_session)
+) -> GithubSettingsOut:
+    await service.set_searches_per_day(session, user, body.searches_per_day)
+    await session.commit()
+    return await _settings_out(session, user)
 
 
 class DuplicateCheckOut(BaseModel):
@@ -691,7 +739,7 @@ class ProxyOut(BaseModel):
 
 class ProxiesOut(BaseModel):
     items: list[ProxyOut]
-    can_manage: bool  # administrators add, check, switch and remove them
+    can_manage: bool  # administrators add and remove them; anyone with GitHub access checks and switches
 
 
 async def _proxies_out(session: AsyncSession, user: CurrentUser) -> ProxiesOut:

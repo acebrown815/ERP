@@ -48,7 +48,8 @@ HealthState = Literal["unused", "healthy", "often_limited", "blocked", "failing"
 
 
 def can_manage(user: CurrentUser) -> bool:
-    """Administrators: a proxy changes every search, so not one person's choice."""
+    """Administrators add and remove proxies (they hold paid credentials). Anyone with GitHub access
+    may check them and switch the one in use (see `use`), so a search isn't stuck waiting for an admin."""
     from app.modules.dev_search.service import sees_all
 
     return sees_all(user)
@@ -120,20 +121,20 @@ async def delete_proxy(session: AsyncSession, *, user: CurrentUser, proxy_id: uu
 
 
 async def use(session: AsyncSession, *, user: CurrentUser, proxy_id: uuid.UUID | None) -> GithubProxy | None:
-    """Makes this proxy the one in use (None: go direct). The one in use before stops being used."""
-    _require_manager(user)
+    """Makes this proxy the one in use (None: go direct). The one in use before stops being used.
+    Anyone with GitHub access may switch (the route requires it); who did is logged."""
     row = await _get(session, proxy_id) if proxy_id else None
     await session.execute(update(GithubProxy).where(GithubProxy.active.is_(True)).values(active=False))
     await session.flush()
     if row is not None:
         row.active = True
         await session.flush()
+    log.info("dev_search.proxy_switched", proxy_id=str(proxy_id) if proxy_id else None, by=str(user.id))
     return row
 
 
 async def check(session: AsyncSession, *, user: CurrentUser, proxy_id: uuid.UUID) -> GithubProxy:
-    """Through the proxy: can GitHub be reached, and what address does it see."""
-    _require_manager(user)
+    """Through the proxy: can GitHub be reached, and what address does it see. Anyone with GitHub access."""
     row = await _get(session, proxy_id)
     try:
         url = secrets.decrypt(row.url_encrypted)

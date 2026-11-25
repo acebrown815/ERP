@@ -79,14 +79,20 @@ async def test_administrators_add_and_switch_proxies_and_everyone_sees_which_is_
     await applied()
     assert github.proxy() == TWO
 
-    # Everyone sees them (never the password), but only administrators change them.
+    # Everyone with GitHub access sees them (never the password) and may switch the one in use,
+    # but only administrators add and remove them.
     employee = await client_as("employee")
     seen = await employee.get(f"{DS}/proxies")
     assert seen.json()["can_manage"] is False and "pass" not in seen.text
     assert (await employee.post(f"{DS}/proxies", json={"url": ONE})).status_code == 403
-    assert (await employee.post(f"{DS}/proxies/use", json={"proxy_id": None})).status_code == 403
-    assert (await employee.post(f"{DS}/proxies/{two['id']}/check")).status_code == 403
     assert (await employee.delete(f"{DS}/proxies/{two['id']}")).status_code == 403
+    switched = await employee.post(f"{DS}/proxies/use", json={"proxy_id": one.json()["id"]})
+    assert switched.status_code == 200 and [p["active"] for p in switched.json()["items"]] == [True, False]
+    await applied()
+    assert github.proxy() == ONE
+    outsider = await client_as(None)
+    assert (await outsider.post(f"{DS}/proxies/use", json={"proxy_id": None})).status_code == 403
+    assert (await outsider.post(f"{DS}/proxies/{two['id']}/check")).status_code == 403
 
     # No proxy: direct; removing the one in use: direct too.
     await admin.post(f"{DS}/proxies/use", json={"proxy_id": None})

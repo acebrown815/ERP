@@ -16,7 +16,7 @@ import { Badge, Card, CardContent, CardDescription, CardHeader, CardTitle } from
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { api, ApiError } from "@/lib/api";
 import { tokensNotice } from "@/lib/github-tokens";
-import type { DevDuplicateCheck, DevSearchRun, Page, SharedGithubToken } from "@/lib/types";
+import type { DevDuplicateCheck, DevSearchesToday, DevSearchRun, Page, SharedGithubToken } from "@/lib/types";
 import { formatDateTime } from "@/lib/utils";
 
 // The lists the GitHub User Collector script started from; edit them before starting.
@@ -114,6 +114,12 @@ function NewRun({ latest }: { latest: DevSearchRun | undefined }) {
   // Set when the same conditions were already searched: what ran, for the confirmation.
   const [duplicate, setDuplicate] = useState<DevDuplicateCheck | null>(null);
   const body = () => ({ locations: lines(locations), keywords: lines(keywords) });
+  const today = useQuery({
+    queryKey: ["dev-search", "searches-today"],
+    queryFn: () => api.get<DevSearchesToday>("/dev-search/searches-today"),
+    refetchInterval: 60_000,
+  });
+  const usedUp = today.data?.left === 0;
   const start = useMutation({
     mutationFn: (confirm: boolean) => api.post<DevSearchRun>("/dev-search/runs", { ...body(), confirm_duplicate: confirm }),
     onSuccess: () => {
@@ -131,6 +137,7 @@ function NewRun({ latest }: { latest: DevSearchRun | undefined }) {
         }
         return;
       }
+      if (err instanceof ApiError && err.code === "daily_search_limit") qc.invalidateQueries({ queryKey: ["dev-search", "searches-today"] });
       if (err instanceof ApiError) setErrors(err.fieldErrors());
       toast.error(err instanceof ApiError ? err.message : "Could not start it");
     },
@@ -144,6 +151,22 @@ function NewRun({ latest }: { latest: DevSearchRun | undefined }) {
           One location or skill per line. Every location is searched with every skill, up to 1,000 GitHub users each.
           {active(latest) && " Starting it stops the search in progress; you can resume that one later."}
         </CardDescription>
+        {today.data && today.data.limit !== null && (
+          usedUp ? (
+            <p role="alert" className="mt-2 flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-700 dark:text-amber-400">
+              <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
+              <span>
+                All {today.data.limit} of today&apos;s searches have been started (the limit is for everyone together, so GitHub isn&apos;t searched too often).
+                {" "}New searches can start again {formatDateTime(today.data.resets_at)}. A stopped search can still be resumed.
+              </span>
+            </p>
+          ) : (
+            <p className="mt-2 text-sm text-muted-foreground">
+              {today.data.used} of {today.data.limit} searches started today, everyone together; {today.data.left} left.
+              {" "}<Link href="/github/settings" className="underline underline-offset-2">Daily limit</Link>
+            </p>
+          )
+        )}
       </CardHeader>
       <CardContent>
         <form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); start.mutate(false); }}>
@@ -156,7 +179,7 @@ function NewRun({ latest }: { latest: DevSearchRun | undefined }) {
             </FormField>
           </div>
           <div className="flex flex-wrap items-center gap-3">
-            <Button type="submit" disabled={start.isPending || n === 0}><Search /> Start search</Button>
+            <Button type="submit" disabled={start.isPending || n === 0 || usedUp}><Search /> Start search</Button>
             <span className="text-sm text-muted-foreground">{n.toLocaleString()} searches</span>
           </div>
         </form>

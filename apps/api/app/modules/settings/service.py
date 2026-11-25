@@ -33,11 +33,14 @@ DEFAULT_POLICIES: dict[str, Any] = {
     "eligible_revenue_basis": "net_of_company_fees",
     # Months without a payment, open project or edit before a customer is marked inactive (parties module).
     "customer_inactive_after_months": "6",
+    # GitHub developer searches anyone may start per day, everyone together (dev_search module); "off": no limit.
+    "dev_searches_per_day": "3",
 }
 
 POLICY_VALUES: dict[str, set[str]] = {
     "eligible_revenue_basis": {"gross", "net_of_company_fees"},
     "customer_inactive_after_months": {"off", "6", "12", "24"},
+    "dev_searches_per_day": {"off", "1", "2", "3", "5", "10", "20"},
 }
 
 RATE_PLACES = Decimal("0.000000000001")
