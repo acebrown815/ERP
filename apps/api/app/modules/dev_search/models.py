@@ -7,6 +7,8 @@ Collector Apps Script; see collector.py).
 - DevCandidate: a developer found with a public profile or public commit email, once per GitHub account.
 - DevCheckedLogin: users looked up who showed no email, so searches never look them up again.
 - DevCandidateMark: each person's status for a developer (seen, contacted, replied, not a fit), shared.
+- SheetWebhook: a person's Google Sheets (their Apps Script web app URL) to export developers to; private.
+- DevSheetExport / DevCandidateExport: developers sent to a sheet, and which ones went where.
 """
 
 import uuid
@@ -22,6 +24,7 @@ TOKEN_STATUSES = ("ok", "invalid")
 RUN_STATUSES = ("running", "paused", "stopped", "done")
 # A person's mark on a developer, in the order outreach goes.
 MARK_STATUSES = ("seen", "contacted", "replied", "not_fit")
+EXPORT_STATUSES = ("queued", "running", "done", "failed")
 
 
 class GithubToken(UUIDPk, Timestamps, Base):
@@ -128,6 +131,61 @@ class DevCandidateMark(Base):
     user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
     status: Mapped[str] = mapped_column(String(12))
     updated_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+
+class SheetWebhook(UUIDPk, Timestamps, Base):
+    """A person's Google Sheet to export developers to: the sheet's Apps Script web app (its /exec URL). Only its
+    owner sees, uses or changes it."""
+
+    __tablename__ = "sheet_webhooks"
+    __table_args__ = (Index("ix_sheet_webhooks_user", "user_id"),)
+
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    label: Mapped[str] = mapped_column(String(80))
+    url: Mapped[str] = mapped_column(String(300))
+    secret_encrypted: Mapped[str | None] = mapped_column(Text)  # the script's IMPORT_SECRET; never returned
+    last_used_at: Mapped[datetime | None]
+    last_result: Mapped[str | None] = mapped_column(String(200))  # e.g. "120 added, 5 already in the sheet"
+    last_error: Mapped[str | None] = mapped_column(String(300))
+
+
+class DevSheetExport(UUIDPk, Timestamps, Base):
+    """Developers sent to a sheet, in batches by the background worker."""
+
+    __tablename__ = "dev_sheet_exports"
+    __table_args__ = (
+        CheckConstraint(f"status IN {EXPORT_STATUSES}", name="status_valid"),
+        Index("ix_dev_sheet_exports_user", "user_id", "created_at"),
+        Index("ix_dev_sheet_exports_status", "status"),
+    )
+
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    webhook_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("sheet_webhooks.id", ondelete="SET NULL"))
+    webhook_label: Mapped[str] = mapped_column(String(80))  # kept when the webhook is removed
+    candidate_ids: Mapped[list[str]] = mapped_column(JSONB)
+    sent: Mapped[int] = mapped_column(default=0)  # of candidate_ids, how many were sent (they go in order)
+    added: Mapped[int] = mapped_column(default=0)  # new rows in the sheet
+    skipped: Mapped[int] = mapped_column(default=0)  # already in the sheet (or no valid email)
+    status: Mapped[str] = mapped_column(String(10), default="queued")
+    attempts: Mapped[int] = mapped_column(default=0)  # failures in a row of the current batch
+    next_try_at: Mapped[datetime | None]
+    error: Mapped[str | None] = mapped_column(String(300))
+    finished_at: Mapped[datetime | None]
+
+
+class DevCandidateExport(Base):
+    """A developer sent to a sheet (by that export): shown on the list, and filtered on."""
+
+    __tablename__ = "dev_candidate_exports"
+    __table_args__ = (Index("ix_dev_candidate_exports_candidate", "candidate_id"),)
+
+    export_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("dev_sheet_exports.id", ondelete="CASCADE"), primary_key=True
+    )
+    candidate_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("dev_candidates.id", ondelete="CASCADE"), primary_key=True
+    )
+    exported_at: Mapped[datetime] = mapped_column(server_default=func.now())
 
 
 class DevCheckedLogin(Base):

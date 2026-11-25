@@ -22,6 +22,7 @@ import {
   DatabaseBackup,
   Columns3,
   FileChartColumn,
+  FileSpreadsheet,
   FolderGit2,
   FolderKanban,
   Gauge,
@@ -158,6 +159,7 @@ export const NAV: NavSection[] = [
       { label: "Developers", href: "/github/developers", icon: BookUser, anyOf: ["dev_search.use"] },
       { label: "Searches", href: "/github/searches", icon: UserRoundSearch, anyOf: ["dev_search.use"] },
       { label: "Tokens", href: "/github/tokens", icon: KeyRound, anyOf: ["dev_search.use"] },
+      { label: "My Sheets", href: "/github/sheets", icon: FileSpreadsheet, anyOf: ["dev_search.use"] },
     ],
   },
   {

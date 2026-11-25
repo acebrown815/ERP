@@ -50,6 +50,22 @@ async def dev_search_loop(stop: asyncio.Event) -> None:
             await asyncio.wait_for(stop.wait(), timeout=DEV_SEARCH_DELAY_SECONDS if worked else DEV_SEARCH_IDLE_SECONDS)
 
 
+async def sheet_export_loop(stop: asyncio.Event) -> None:
+    """Sends developers to people's Google Sheets, a batch at a time. Its own loop: a sheet can take half a minute
+    to answer, and searches shouldn't wait for it."""
+    from app.modules.dev_search import api as dev_search
+
+    while not stop.is_set():
+        try:
+            worked = await dev_search.export_once(SessionLocal)
+        except Exception:
+            log.exception("worker.sheet_export_failed")
+            worked = 0
+        if not worked:
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(stop.wait(), timeout=DEV_SEARCH_IDLE_SECONDS)
+
+
 async def reminders_job() -> int:
     from app.modules.calendar import api as calendar
     from app.modules.work_reports import api as work_reports
@@ -168,6 +184,7 @@ async def run() -> None:
     last_reminders = 0.0
     last_nightly = last_nightly_run(await company_timezone())
     searches = asyncio.create_task(dev_search_loop(stop))
+    exports = asyncio.create_task(sheet_export_loop(stop))
     while not stop.is_set():
         try:
             handled = await process_batch(SessionLocal, settings.worker_batch_size)
@@ -204,6 +221,7 @@ async def run() -> None:
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(stop.wait(), timeout=settings.worker_poll_seconds)
     await searches
+    await exports
     await engine.dispose()
     log.info("worker.stopped")
 

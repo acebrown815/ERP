@@ -2,7 +2,7 @@
 
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ColumnDef } from "@tanstack/react-table";
-import { Download, Search, SlidersHorizontal, X } from "lucide-react";
+import { Download, FileSpreadsheet, Search, SlidersHorizontal, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useState, type InputHTMLAttributes } from "react";
@@ -12,10 +12,11 @@ import { ConfirmDialog } from "@/components/erp/confirm-dialog";
 import { DataTable } from "@/components/erp/data-table";
 import { PageHeader } from "@/components/erp/page-header";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Checkbox, Input, Select } from "@/components/ui/input";
 import { Badge, Card, CardContent, Label } from "@/components/ui/misc";
 import { api, ApiError } from "@/lib/api";
-import type { DevCandidate, DevEmailSources, DevFacets, DevMark, DevMarkStatus, DevStatusCounts, Page } from "@/lib/types";
+import type { DevCandidate, DevEmailSources, DevExportedTo, DevFacets, DevMark, DevMarkStatus, DevStatusCounts, Page, SheetExport, SheetWebhook } from "@/lib/types";
 import { cn, formatDateTime } from "@/lib/utils";
 
 // Each person's status for a developer, in the order outreach goes.
@@ -44,6 +45,27 @@ function TeamMarks({ marks }: { marks: DevMark[] }) {
   );
 }
 
+/** The sheets a developer was exported to, by anyone: the latest, and the rest on hover. */
+function ExportedTo({ exports }: { exports: DevExportedTo[] }) {
+  if (!exports.length) return null;
+  const [last, ...rest] = exports;
+  const title = exports.map((e) => `${e.label} (${e.mine ? "you" : e.user_name}), ${formatDateTime(e.exported_at)}`).join("\n");
+  return (
+    <span className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground" title={title}>
+      <FileSpreadsheet className="size-3 shrink-0" aria-hidden />
+      <span className="truncate">{last!.label}{rest.length > 0 && ` +${rest.length}`}</span>
+    </span>
+  );
+}
+
+const EXPORTED = [
+  { value: "", label: "Exported or not" },
+  { value: "none", label: "Not exported by anyone" },
+  { value: "not_me", label: "Not exported by me" },
+  { value: "any", label: "Exported by anyone" },
+  { value: "me", label: "Exported by me" },
+];
+
 const PAGE_SIZES = [50, 100, 200];
 const SORTS = [
   { value: "newest", label: "Newest first" },
@@ -59,7 +81,7 @@ const SOURCES: { value: EmailSource; label: string; hint: string }[] = [
   { value: "commit", label: "From a commit", hint: "Not public on their profile: taken from one of their public commits" },
 ];
 // Filters kept in the address (shareable, survive a reload). Values are strings; "" = not set.
-const FILTER_KEYS = ["q", "keyword", "location", "email_source", "status", "status_by", "lives_in", "min_followers", "min_repos", "hireable", "has_website", "added_from", "added_to"] as const;
+const FILTER_KEYS = ["q", "keyword", "location", "email_source", "status", "status_by", "exported", "lives_in", "min_followers", "min_repos", "hireable", "has_website", "added_from", "added_to"] as const;
 const MORE_KEYS = ["lives_in", "min_followers", "min_repos", "hireable", "has_website", "added_from", "added_to"] as const;
 type FilterKey = (typeof FILTER_KEYS)[number];
 type Filters = Record<FilterKey, string>;
@@ -140,6 +162,31 @@ function Developers() {
     },
     onError: (err) => toast.error(err instanceof ApiError ? err.message : "Could not change the status"),
   });
+  // Export to one of my sheets: the ticked developers, or every match.
+  const [exportOpen, setExportOpen] = useState(false);
+  const [exportTo, setExportTo] = useState("");
+  const webhooks = useQuery({ queryKey: ["dev-search", "webhooks"], queryFn: () => api.get<SheetWebhook[]>("/dev-search/webhooks"), enabled: exportOpen });
+  useEffect(() => {
+    if (!exportTo && webhooks.data?.[0]) setExportTo(webhooks.data[0].id);
+  }, [webhooks.data, exportTo]);
+  const sendExport = useMutation({
+    mutationFn: () =>
+      api.post<SheetExport>(
+        "/dev-search/exports",
+        allMatching ? { webhook_id: exportTo, all_matching: true } : { webhook_id: exportTo, ids: [...selected] },
+        allMatching ? { query } : {},
+      ),
+    onSuccess: (e) => {
+      toast.success(`Sending ${e.total.toLocaleString()} developer${e.total === 1 ? "" : "s"} to "${e.webhook_label}"`, {
+        description: "The server sends them in batches. Follow it under GitHub → My Sheets.",
+        action: { label: "View", onClick: () => router.push("/github/sheets") },
+      });
+      unselect();
+      void qc.invalidateQueries({ queryKey: ["dev-search"] });
+    },
+    onError: (err) => toast.error(err instanceof ApiError ? err.message : "Could not start the export"),
+  });
+
   const apply = (status: DevMarkStatus | null) => {
     if (allMatching) setConfirmAll(status ?? "clear");
     else mark.mutate({ status, ids: [...selected] });
@@ -263,6 +310,7 @@ function Developers() {
               {STATUSES.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
             </Select>
             <TeamMarks marks={c.marks} />
+            <ExportedTo exports={c.exports} />
           </div>
         ),
       },
@@ -366,6 +414,9 @@ function Developers() {
                 );
               })}
             </Select>
+            <Select className="w-full sm:w-52" value={filters.exported} onChange={(e) => set({ exported: e.target.value })} aria-label="Exported to a sheet" title="Whether they were sent to a Google Sheet">
+              {EXPORTED.map((o) => <option key={o.value || "all"} value={o.value}>{o.label}</option>)}
+            </Select>
             <Button variant={moreOpen || moreActive ? "secondary" : "outline"} aria-expanded={moreOpen} onClick={() => setMoreOpen((o) => !o)}>
               <SlidersHorizontal /> More filters{moreActive > 0 && <Badge className="ml-1">{moreActive}</Badge>}
             </Button>
@@ -427,6 +478,8 @@ function Developers() {
               </Button>
             ))}
             <Button size="sm" variant="ghost" disabled={mark.isPending} onClick={() => apply(null)}>Clear my status</Button>
+            <span className="text-muted-foreground">·</span>
+            <Button size="sm" onClick={() => setExportOpen(true)}><FileSpreadsheet /> Export to sheet</Button>
             <Button size="sm" variant="ghost" className="ml-auto" onClick={unselect}><X /> Unselect</Button>
           </div>
         )}
@@ -473,6 +526,51 @@ function Developers() {
         destructive={confirmAll === "clear"}
         onConfirm={() => mark.mutateAsync({ status: confirmAll === "clear" ? null : confirmAll, all: true })}
       />
+      <Dialog open={exportOpen} onOpenChange={setExportOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Export {selectedCount.toLocaleString()} developer{selectedCount === 1 ? "" : "s"} to a sheet</DialogTitle>
+            <DialogDescription>
+              {allMatching ? "Every developer matching the filters, not only this page. " : ""}They go to the sheet&apos;s &quot;GitHub Users&quot; tab; emails already there are skipped.
+            </DialogDescription>
+          </DialogHeader>
+          {webhooks.isLoading ? (
+            <p className="text-sm text-muted-foreground">Loading your sheets…</p>
+          ) : !webhooks.data?.length ? (
+            <p className="text-sm">
+              You have no sheets yet. <Link className="underline" href="/github/sheets">Add one under GitHub → My Sheets</Link>, then come back.
+            </p>
+          ) : (
+            <div className="flex flex-col gap-4">
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="export_to">Sheet</Label>
+                <Select id="export_to" value={exportTo} onChange={(e) => setExportTo(e.target.value)}>
+                  {webhooks.data.map((h) => (
+                    <option key={h.id} value={h.id}>{h.label}{h.last_error ? " (not working)" : ""}</option>
+                  ))}
+                </Select>
+                {webhooks.data.find((h) => h.id === exportTo)?.last_error && (
+                  <p className="text-xs text-destructive">Its last call failed: {webhooks.data.find((h) => h.id === exportTo)?.last_error}</p>
+                )}
+              </div>
+              <p className="text-sm">
+                Once they&apos;re in the sheet, your status on them becomes <Badge variant="default">Contacted</Badge>. A status of Replied or Not a fit stays as it is.
+              </p>
+              <p className="text-xs text-muted-foreground">Emails from a commit are labelled as such in the sheet and are emailed only once someone approves them there (outreach_approved = YES).</p>
+            </div>
+          )}
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setExportOpen(false)}>Cancel</Button>
+            <Button
+              disabled={!webhooks.data?.length || !exportTo || sendExport.isPending}
+              loading={sendExport.isPending}
+              onClick={() => sendExport.mutate(undefined, { onSuccess: () => setExportOpen(false) })}
+            >
+              <FileSpreadsheet /> Export
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </>
   );
 }

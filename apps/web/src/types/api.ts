@@ -3647,6 +3647,107 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/dev-search/webhooks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Webhooks
+         * @description Your own sheets (no one else sees them).
+         */
+        get: operations["list_webhooks_api_v1_dev_search_webhooks_get"];
+        put?: never;
+        /** Add Webhook */
+        post: operations["add_webhook_api_v1_dev_search_webhooks_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dev-search/webhooks/{webhook_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete Webhook */
+        delete: operations["delete_webhook_api_v1_dev_search_webhooks__webhook_id__delete"];
+        options?: never;
+        head?: never;
+        /** Update Webhook */
+        patch: operations["update_webhook_api_v1_dev_search_webhooks__webhook_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/dev-search/webhooks/{webhook_id}/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Test Webhook
+         * @description Calls the sheet with no developers: is it reachable, does it take the secret, is its script up to date.
+         */
+        post: operations["test_webhook_api_v1_dev_search_webhooks__webhook_id__test_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dev-search/exports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Exports
+         * @description Your exports, newest first.
+         */
+        get: operations["list_exports_api_v1_dev_search_exports_get"];
+        put?: never;
+        /**
+         * Start Export
+         * @description Send developers to one of your sheets; the background worker sends them in batches. As each batch reaches
+         *     the sheet, your status on them becomes Contacted (unless it's already Contacted, Replied or Not a fit).
+         */
+        post: operations["start_export_api_v1_dev_search_exports_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dev-search/exports/{export_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Export */
+        get: operations["get_export_api_v1_dev_search_exports__export_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/health": {
         parameters: {
             query?: never;
@@ -4545,6 +4646,11 @@ export interface components {
              * @default []
              */
             marks: components["schemas"]["MarkOut"][];
+            /**
+             * Exports
+             * @default []
+             */
+            exports: components["schemas"]["ExportedToOut"][];
         };
         /** CashFlowOut */
         CashFlowOut: {
@@ -6098,6 +6204,72 @@ export interface components {
             /** Attendee Ids */
             attendee_ids?: string[] | null;
         };
+        /** ExportIn */
+        ExportIn: {
+            /**
+             * Webhook Id
+             * Format: uuid
+             */
+            webhook_id: string;
+            /**
+             * Ids
+             * @default []
+             */
+            ids: string[];
+            /**
+             * All Matching
+             * @default false
+             */
+            all_matching: boolean;
+        };
+        /** ExportOut */
+        ExportOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Webhook Id */
+            webhook_id: string | null;
+            /** Webhook Label */
+            webhook_label: string;
+            /**
+             * Total
+             * @default 0
+             */
+            total: number;
+            /** Sent */
+            sent: number;
+            /** Added */
+            added: number;
+            /** Skipped */
+            skipped: number;
+            /** Status */
+            status: string;
+            /** Error */
+            error: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Finished At */
+            finished_at: string | null;
+        };
+        /** ExportedToOut */
+        ExportedToOut: {
+            /** Label */
+            label: string;
+            /** User Name */
+            user_name: string;
+            /** Mine */
+            mine: boolean;
+            /**
+             * Exported At
+             * Format: date-time
+             */
+            exported_at: string;
+        };
         /** FacetOut */
         FacetOut: {
             /** Value */
@@ -7636,6 +7808,17 @@ export interface components {
         Page_EntryOut_: {
             /** Items */
             items: components["schemas"]["EntryOut"][];
+            /** Total */
+            total: number;
+            /** Page */
+            page: number;
+            /** Page Size */
+            page_size: number;
+        };
+        /** Page[ExportOut] */
+        Page_ExportOut_: {
+            /** Items */
+            items: components["schemas"]["ExportOut"][];
             /** Total */
             total: number;
             /** Page */
@@ -10717,6 +10900,58 @@ export interface components {
             customers: components["schemas"]["PatternOut"][];
             /** Projects */
             projects: components["schemas"]["PatternOut"][];
+        };
+        /** WebhookIn */
+        WebhookIn: {
+            /**
+             * Label
+             * @default
+             */
+            label: string;
+            /** Url */
+            url: string;
+            /** Secret */
+            secret?: string | null;
+        };
+        /**
+         * WebhookOut
+         * @description One of your sheets. Never its secret, only whether it has one.
+         */
+        WebhookOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Label */
+            label: string;
+            /** Url */
+            url: string;
+            /**
+             * Has Secret
+             * @default false
+             */
+            has_secret: boolean;
+            /** Last Used At */
+            last_used_at: string | null;
+            /** Last Result */
+            last_result: string | null;
+            /** Last Error */
+            last_error: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
+        /** WebhookPatch */
+        WebhookPatch: {
+            /** Label */
+            label?: string | null;
+            /** Url */
+            url?: string | null;
+            /** Secret */
+            secret?: string | null;
         };
         /** WeeklyCommentIn */
         WeeklyCommentIn: {
@@ -18326,6 +18561,7 @@ export interface operations {
                 sort?: "newest" | "oldest" | "followers" | "repos" | "name";
                 status?: ("none" | "seen" | "contacted" | "replied" | "not_fit") | null;
                 status_by?: "anyone" | "me";
+                exported?: ("any" | "none" | "me" | "not_me") | null;
                 page?: number;
                 page_size?: number;
             };
@@ -18374,6 +18610,7 @@ export interface operations {
                 sort?: "newest" | "oldest" | "followers" | "repos" | "name";
                 status?: ("none" | "seen" | "contacted" | "replied" | "not_fit") | null;
                 status_by?: "anyone" | "me";
+                exported?: ("any" | "none" | "me" | "not_me") | null;
             };
             header?: never;
             path?: never;
@@ -18420,6 +18657,7 @@ export interface operations {
                 sort?: "newest" | "oldest" | "followers" | "repos" | "name";
                 status?: ("none" | "seen" | "contacted" | "replied" | "not_fit") | null;
                 status_by?: "anyone" | "me";
+                exported?: ("any" | "none" | "me" | "not_me") | null;
             };
             header?: never;
             path?: never;
@@ -18470,6 +18708,7 @@ export interface operations {
                 sort?: "newest" | "oldest" | "followers" | "repos" | "name";
                 status?: ("none" | "seen" | "contacted" | "replied" | "not_fit") | null;
                 status_by?: "anyone" | "me";
+                exported?: ("any" | "none" | "me" | "not_me") | null;
             };
             header?: never;
             path?: never;
@@ -18536,6 +18775,7 @@ export interface operations {
                 sort?: "newest" | "oldest" | "followers" | "repos" | "name";
                 status?: ("none" | "seen" | "contacted" | "replied" | "not_fit") | null;
                 status_by?: "anyone" | "me";
+                exported?: ("any" | "none" | "me" | "not_me") | null;
             };
             header?: never;
             path?: never;
@@ -18550,6 +18790,268 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_webhooks_api_v1_dev_search_webhooks_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebhookOut"][];
+                };
+            };
+        };
+    };
+    add_webhook_api_v1_dev_search_webhooks_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebhookIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebhookOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_webhook_api_v1_dev_search_webhooks__webhook_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                webhook_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_webhook_api_v1_dev_search_webhooks__webhook_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                webhook_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebhookPatch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebhookOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    test_webhook_api_v1_dev_search_webhooks__webhook_id__test_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                webhook_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebhookOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_exports_api_v1_dev_search_exports_get: {
+        parameters: {
+            query?: {
+                page?: number;
+                page_size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_ExportOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    start_export_api_v1_dev_search_exports_post: {
+        parameters: {
+            query?: {
+                q?: string | null;
+                run_id?: string | null;
+                location?: string | null;
+                keyword?: string | null;
+                found_by?: string | null;
+                email_source?: ("profile" | "commit") | null;
+                lives_in?: string | null;
+                min_followers?: number | null;
+                min_repos?: number | null;
+                hireable?: boolean | null;
+                has_website?: boolean | null;
+                added_from?: string | null;
+                added_to?: string | null;
+                sort?: "newest" | "oldest" | "followers" | "repos" | "name";
+                status?: ("none" | "seen" | "contacted" | "replied" | "not_fit") | null;
+                status_by?: "anyone" | "me";
+                exported?: ("any" | "none" | "me" | "not_me") | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExportIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExportOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_export_api_v1_dev_search_exports__export_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                export_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExportOut"];
                 };
             };
             /** @description Validation Error */

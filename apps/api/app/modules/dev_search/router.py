@@ -19,8 +19,8 @@ from app.core import lookup
 from app.core.db import get_session
 from app.core.pagination import Page, PageParams, page_params, paginate
 from app.modules.auth.api import CurrentUser, active_user_ids, get_user, require
-from app.modules.dev_search import service
-from app.modules.dev_search.models import DevSearchRun
+from app.modules.dev_search import service, sheets
+from app.modules.dev_search.models import DevSearchRun, DevSheetExport
 
 router = APIRouter(prefix="/dev-search", tags=["dev-search"])
 
@@ -103,6 +103,13 @@ class MarkOut(BaseModel):
     mine: bool
 
 
+class ExportedToOut(BaseModel):
+    label: str  # the sheet's name, as its owner calls it
+    user_name: str
+    mine: bool
+    exported_at: datetime
+
+
 class CandidateOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -128,6 +135,7 @@ class CandidateOut(BaseModel):
     found_by_name: str | None = None
     my_status: MarkStatus | None = None  # the viewer's own mark
     marks: list[MarkOut] = []  # everyone's marks, most recent first
+    exports: list[ExportedToOut] = []  # the sheets they were exported to, by anyone, most recent first
 
 
 class FinderOut(BaseModel):
@@ -322,9 +330,11 @@ def _filter(
     sort: Literal["newest", "oldest", "followers", "repos", "name"] = "newest",
     status: Literal["none", "seen", "contacted", "replied", "not_fit"] | None = None,
     status_by: Literal["anyone", "me"] = "anyone",
+    exported: Literal["any", "none", "me", "not_me"] | None = None,
     user: CurrentUser = User,
 ) -> service.CandidateFilter:
     return service.CandidateFilter(
+        exported=exported,
         status=status,
         status_by=status_by,
         viewer_id=user.id,
@@ -374,8 +384,15 @@ async def list_candidates(
 ) -> Page[CandidateOut]:
     rows, total = await paginate(session, service.candidates_stmt(f), params)
     marks = await service.marks_of(session, [c.id for c in rows])
+    exports = await sheets.exported_to(session, [c.id for c in rows])
     names = await lookup.resolve(
-        session, "user", [*(c.found_by for c in rows), *(m.user_id for ms in marks.values() for m in ms)]
+        session,
+        "user",
+        [
+            *(c.found_by for c in rows),
+            *(m.user_id for ms in marks.values() for m in ms),
+            *(e.user_id for es in exports.values() for e in es),
+        ],
     )
     items = []
     for c in rows:
@@ -392,6 +409,15 @@ async def list_candidates(
             for m in marks[c.id]
         ]
         out.my_status = next((m.status for m in out.marks if m.mine), None)
+        out.exports = [
+            ExportedToOut(
+                label=e.label,
+                user_name=names.get(e.user_id, "Unknown"),
+                mine=e.user_id == user.id,
+                exported_at=e.exported_at,
+            )
+            for e in exports[c.id]
+        ]
         items.append(out)
     return Page(items=items, total=total, page=params.page, page_size=params.page_size)
 
@@ -475,3 +501,144 @@ async def export_candidates(
         media_type="text/csv",
         headers={"Content-Disposition": 'attachment; filename="github-developers.csv"'},
     )
+
+
+# ---- Google Sheets: your webhooks, and exports to them --------------------------------------------------------------
+
+
+class WebhookOut(BaseModel):
+    """One of your sheets. Never its secret, only whether it has one."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    label: str
+    url: str
+    has_secret: bool = False
+    last_used_at: datetime | None
+    last_result: str | None
+    last_error: str | None
+    created_at: datetime
+
+
+class WebhookIn(BaseModel):
+    label: str = Field(default="", max_length=80)
+    url: str = Field(min_length=1, max_length=300)
+    secret: str | None = Field(default=None, max_length=200)
+
+
+class WebhookPatch(BaseModel):
+    label: str | None = Field(default=None, max_length=80)
+    url: str | None = Field(default=None, max_length=300)
+    secret: str | None = Field(default=None, max_length=200)  # null: keep it; "": remove it
+
+
+def _webhook_out(hook: object) -> WebhookOut:
+    out = WebhookOut.model_validate(hook)
+    out.has_secret = bool(getattr(hook, "secret_encrypted", None))
+    return out
+
+
+@router.get("/webhooks", response_model=list[WebhookOut])
+async def list_webhooks(user: CurrentUser = User, session: AsyncSession = Depends(get_session)) -> list[WebhookOut]:
+    """Your own sheets (no one else sees them)."""
+    return [_webhook_out(h) for h in await sheets.webhooks_of(session, user.id)]
+
+
+@router.post("/webhooks", response_model=WebhookOut, status_code=201)
+async def add_webhook(
+    body: WebhookIn, user: CurrentUser = User, session: AsyncSession = Depends(get_session)
+) -> WebhookOut:
+    hook = await sheets.add_webhook(session, user=user, label=body.label, url=body.url, secret=body.secret)
+    await session.commit()
+    return _webhook_out(hook)
+
+
+@router.patch("/webhooks/{webhook_id}", response_model=WebhookOut)
+async def update_webhook(
+    webhook_id: uuid.UUID, body: WebhookPatch, user: CurrentUser = User, session: AsyncSession = Depends(get_session)
+) -> WebhookOut:
+    hook = await sheets.update_webhook(
+        session, user=user, webhook_id=webhook_id, label=body.label, url=body.url, secret=body.secret
+    )
+    await session.commit()
+    return _webhook_out(hook)
+
+
+@router.delete("/webhooks/{webhook_id}", status_code=204)
+async def delete_webhook(
+    webhook_id: uuid.UUID, user: CurrentUser = User, session: AsyncSession = Depends(get_session)
+) -> Response:
+    await sheets.delete_webhook(session, user=user, webhook_id=webhook_id)
+    await session.commit()
+    return Response(status_code=204)
+
+
+@router.post("/webhooks/{webhook_id}/test", response_model=WebhookOut)
+async def test_webhook(
+    webhook_id: uuid.UUID, user: CurrentUser = User, session: AsyncSession = Depends(get_session)
+) -> WebhookOut:
+    """Calls the sheet with no developers: is it reachable, does it take the secret, is its script up to date."""
+    hook = await sheets.test_webhook(session, user=user, webhook_id=webhook_id)
+    await session.commit()
+    return _webhook_out(hook)
+
+
+class ExportIn(BaseModel):
+    webhook_id: uuid.UUID
+    ids: list[uuid.UUID] = Field(default=[], max_length=sheets.MAX_EXPORT)
+    # Instead of ids: every developer matching the filters in the query string (as the list shows them).
+    all_matching: bool = False
+
+
+class ExportOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    webhook_id: uuid.UUID | None
+    webhook_label: str
+    total: int = 0
+    sent: int
+    added: int
+    skipped: int
+    status: str
+    error: str | None
+    created_at: datetime
+    finished_at: datetime | None
+
+
+def _export_out(export: DevSheetExport) -> ExportOut:
+    out = ExportOut.model_validate(export)
+    out.total = len(export.candidate_ids)
+    return out
+
+
+@router.post("/exports", response_model=ExportOut, status_code=201)
+async def start_export(
+    body: ExportIn,
+    f: service.CandidateFilter = Depends(_filter),
+    user: CurrentUser = User,
+    session: AsyncSession = Depends(get_session),
+) -> ExportOut:
+    """Send developers to one of your sheets; the background worker sends them in batches. As each batch reaches
+    the sheet, your status on them becomes Contacted (unless it's already Contacted, Replied or Not a fit)."""
+    ids = await service.matching_ids(session, f) if body.all_matching else body.ids
+    export = await sheets.start_export(session, user=user, webhook_id=body.webhook_id, candidate_ids=ids)
+    await session.commit()
+    return _export_out(export)
+
+
+@router.get("/exports", response_model=Page[ExportOut])
+async def list_exports(
+    params: PageParams = Depends(page_params), user: CurrentUser = User, session: AsyncSession = Depends(get_session)
+) -> Page[ExportOut]:
+    """Your exports, newest first."""
+    rows, total = await paginate(session, sheets.exports_stmt(user), params)
+    return Page(items=[_export_out(e) for e in rows], total=total, page=params.page, page_size=params.page_size)
+
+
+@router.get("/exports/{export_id}", response_model=ExportOut)
+async def get_export(
+    export_id: uuid.UUID, user: CurrentUser = User, session: AsyncSession = Depends(get_session)
+) -> ExportOut:
+    return _export_out(await sheets.get_export(session, user, export_id))

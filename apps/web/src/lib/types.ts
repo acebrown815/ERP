@@ -128,3 +128,6 @@ export type DevFacets = S["FacetsOut"];
 export type DevMark = S["MarkOut"];
 export type DevMarkStatus = S["MarkOut"]["status"];
 export type DevStatusCounts = S["StatusCountsOut"];
+export type SheetWebhook = S["WebhookOut"];
+export type SheetExport = S["ExportOut"];
+export type DevExportedTo = S["ExportedToOut"];

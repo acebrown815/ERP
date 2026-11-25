@@ -32,9 +32,11 @@ from app.modules.dev_search import github
 from app.modules.dev_search.models import (
     MARK_STATUSES,
     DevCandidate,
+    DevCandidateExport,
     DevCandidateMark,
     DevCheckedLogin,
     DevSearchRun,
+    DevSheetExport,
     GithubToken,
 )
 from app.modules.rbac.api import Scope
@@ -348,6 +350,8 @@ class CandidateFilter:
     status: str | None = None
     status_by: str = "anyone"
     viewer_id: uuid.UUID | None = None
+    # Exported to a sheet: "any" / "none" (by anyone), "me" / "not_me" (by the viewer).
+    exported: str | None = None
 
 
 MAX_SEARCH_WORDS = 8
@@ -399,6 +403,13 @@ def _marked(f: CandidateFilter, status: str | None) -> Any:
 def candidates_stmt(f: CandidateFilter) -> Select[Any]:
     """The developers found, shared: everyone with dev_search.use sees what everyone found."""
     stmt = select(DevCandidate).order_by(*SORTS.get(f.sort, SORTS["newest"]))
+    if f.exported:
+        sent = select(DevCandidateExport.candidate_id).where(DevCandidateExport.candidate_id == DevCandidate.id)
+        if f.exported in ("me", "not_me"):
+            sent = sent.join(DevSheetExport, DevSheetExport.id == DevCandidateExport.export_id).where(
+                DevSheetExport.user_id == f.viewer_id
+            )
+        stmt = stmt.where(sent.exists() if f.exported in ("any", "me") else ~sent.exists())
     if f.status == "none":
         stmt = stmt.where(~_marked(f, None))
     elif f.status in MARK_STATUSES:
@@ -508,7 +519,7 @@ async def status_counts(session: AsyncSession, f: CandidateFilter) -> dict[str, 
 MAX_BULK = 5000  # developers one status change may cover
 
 
-async def _matching_ids(session: AsyncSession, f: CandidateFilter) -> list[uuid.UUID]:
+async def matching_ids(session: AsyncSession, f: CandidateFilter) -> list[uuid.UUID]:
     stmt = candidates_stmt(f).order_by(None).with_only_columns(DevCandidate.id).limit(MAX_BULK + 1)
     ids = list((await session.execute(stmt)).scalars())
     if len(ids) > MAX_BULK:
@@ -529,7 +540,7 @@ async def set_status(
     if status is not None and status not in MARK_STATUSES:
         raise ValidationFailed("Unknown status", errors=[field_error("status", "Unknown status")])
     if matching is not None:
-        targets = await _matching_ids(session, matching)
+        targets = await matching_ids(session, matching)
     else:
         if not ids:
             raise ValidationFailed("Choose at least one developer")
