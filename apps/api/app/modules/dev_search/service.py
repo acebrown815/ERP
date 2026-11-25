@@ -21,7 +21,7 @@ from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
 
 import structlog
-from sqlalchemy import Select, func, or_, select, update
+from sqlalchemy import Select, delete, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -29,7 +29,14 @@ from app.core import lookup, secrets
 from app.core.errors import Conflict, Forbidden, NotFound, ValidationFailed, field_error
 from app.modules.auth.api import CurrentUser, active_user_ids
 from app.modules.dev_search import github
-from app.modules.dev_search.models import DevCandidate, DevCheckedLogin, DevSearchRun, GithubToken
+from app.modules.dev_search.models import (
+    MARK_STATUSES,
+    DevCandidate,
+    DevCandidateMark,
+    DevCheckedLogin,
+    DevSearchRun,
+    GithubToken,
+)
 from app.modules.rbac.api import Scope
 
 log = structlog.get_logger()
@@ -337,6 +344,10 @@ class CandidateFilter:
     added_from: date | None = None  # saved on or after this day (UTC)
     added_to: date | None = None  # saved on or before this day (UTC)
     sort: str = "newest"  # see SORTS
+    # Marks: a status in MARK_STATUSES, or "none" (not marked); by "anyone" (default) or by "me" (viewer_id).
+    status: str | None = None
+    status_by: str = "anyone"
+    viewer_id: uuid.UUID | None = None
 
 
 MAX_SEARCH_WORDS = 8
@@ -375,9 +386,23 @@ def _word_matches(word: str) -> Any:
     )
 
 
+def _marked(f: CandidateFilter, status: str | None) -> Any:
+    """Developers with a mark (of `status`, or any status when None), by the viewer or by anyone, as f.status_by."""
+    mark = select(DevCandidateMark.candidate_id).where(DevCandidateMark.candidate_id == DevCandidate.id)
+    if f.status_by == "me":
+        mark = mark.where(DevCandidateMark.user_id == f.viewer_id)
+    if status is not None:
+        mark = mark.where(DevCandidateMark.status == status)
+    return mark.exists()
+
+
 def candidates_stmt(f: CandidateFilter) -> Select[Any]:
     """The developers found, shared: everyone with dev_search.use sees what everyone found."""
     stmt = select(DevCandidate).order_by(*SORTS.get(f.sort, SORTS["newest"]))
+    if f.status == "none":
+        stmt = stmt.where(~_marked(f, None))
+    elif f.status in MARK_STATUSES:
+        stmt = stmt.where(_marked(f, f.status))
     if f.lives_in and f.lives_in.strip():
         stmt = stmt.where(DevCandidate.location.ilike(_like(f.lives_in.strip()), escape="\\"))
     if f.min_followers:
@@ -466,6 +491,96 @@ async def email_sources(session: AsyncSession, f: CandidateFilter) -> dict[str, 
     return {"profile": int(row[0]), "commit": int(row[1])}
 
 
+async def status_counts(session: AsyncSession, f: CandidateFilter) -> dict[str, int]:
+    """Of the developers matching `f` (whatever its status), how many are not marked and how many have each status,
+    by the viewer or by anyone (f.status_by). By anyone, a developer two people marked differently counts in both."""
+    rest = CandidateFilter(**{**f.__dict__, "status": None})
+    matching = candidates_stmt(rest).order_by(None).with_only_columns(DevCandidate.id).subquery()
+    mark = select(DevCandidateMark.candidate_id).where(DevCandidateMark.candidate_id == matching.c.id)
+    if f.status_by == "me":
+        mark = mark.where(DevCandidateMark.user_id == f.viewer_id)
+    columns = [func.count().filter(~mark.exists())]
+    columns += [func.count().filter(mark.where(DevCandidateMark.status == s).exists()) for s in MARK_STATUSES]
+    row = (await session.execute(select(*columns).select_from(matching))).one()
+    return dict(zip(("none", *MARK_STATUSES), (int(n) for n in row), strict=True))
+
+
+MAX_BULK = 5000  # developers one status change may cover
+
+
+async def _matching_ids(session: AsyncSession, f: CandidateFilter) -> list[uuid.UUID]:
+    stmt = candidates_stmt(f).order_by(None).with_only_columns(DevCandidate.id).limit(MAX_BULK + 1)
+    ids = list((await session.execute(stmt)).scalars())
+    if len(ids) > MAX_BULK:
+        raise ValidationFailed(f"That's more than {MAX_BULK:,} developers: narrow the filters first")
+    return ids
+
+
+async def set_status(
+    session: AsyncSession,
+    *,
+    user: CurrentUser,
+    status: str | None,
+    ids: list[uuid.UUID] | None = None,
+    matching: CandidateFilter | None = None,
+) -> int:
+    """Set the viewer's own status on the developers `ids` (or every one matching `matching`); None clears it.
+    Others' marks are never touched. Returns how many developers it covered."""
+    if status is not None and status not in MARK_STATUSES:
+        raise ValidationFailed("Unknown status", errors=[field_error("status", "Unknown status")])
+    if matching is not None:
+        targets = await _matching_ids(session, matching)
+    else:
+        if not ids:
+            raise ValidationFailed("Choose at least one developer")
+        if len(set(ids)) > MAX_BULK:
+            raise ValidationFailed(f"At most {MAX_BULK:,} developers at once")
+        # Only developers that exist (one removed meanwhile is skipped, not an error).
+        targets = list((await session.execute(select(DevCandidate.id).where(DevCandidate.id.in_(set(ids))))).scalars())
+    if not targets:
+        return 0
+    if status is None:
+        await session.execute(
+            delete(DevCandidateMark).where(
+                DevCandidateMark.user_id == user.id, DevCandidateMark.candidate_id.in_(targets)
+            )
+        )
+    else:
+        now = datetime.now(UTC)
+        for start in range(0, len(targets), 1000):
+            stmt = insert(DevCandidateMark).values(
+                [
+                    {"candidate_id": cid, "user_id": user.id, "status": status, "updated_at": now}
+                    for cid in targets[start : start + 1000]
+                ]
+            )
+            await session.execute(
+                stmt.on_conflict_do_update(
+                    index_elements=[DevCandidateMark.candidate_id, DevCandidateMark.user_id],
+                    set_={"status": stmt.excluded.status, "updated_at": stmt.excluded.updated_at},
+                )
+            )
+    return len(targets)
+
+
+async def marks_of(session: AsyncSession, candidate_ids: list[uuid.UUID]) -> dict[uuid.UUID, list[DevCandidateMark]]:
+    """Everyone's marks on these developers, most recent first."""
+    out: dict[uuid.UUID, list[DevCandidateMark]] = {cid: [] for cid in candidate_ids}
+    if not candidate_ids:
+        return out
+    rows = await session.execute(
+        select(DevCandidateMark)
+        .where(DevCandidateMark.candidate_id.in_(candidate_ids))
+        .order_by(DevCandidateMark.updated_at.desc())
+    )
+    for m in rows.scalars():
+        out[m.candidate_id].append(m)
+    return out
+
+
+STATUS_LABELS = {"seen": "Seen", "contacted": "Contacted", "replied": "Replied", "not_fit": "Not a fit"}
+
+
 async def finders(session: AsyncSession) -> list[tuple[uuid.UUID, int]]:
     """Who found developers, and how many each, most first."""
     n = func.count(DevCandidate.id)
@@ -481,14 +596,20 @@ async def finders(session: AsyncSession) -> list[tuple[uuid.UUID, int]]:
 async def candidates_csv(session: AsyncSession, f: CandidateFilter) -> str:
     out = io.StringIO()
     writer = csv.writer(out)
-    writer.writerow([*CSV_COLUMNS, "found_by"])
+    writer.writerow([*CSV_COLUMNS, "found_by", "my_status", "team_status"])
     rows = list((await session.execute(candidates_stmt(f))).scalars())
-    names = await lookup.resolve(session, "user", (c.found_by for c in rows))
+    marks = await marks_of(session, [c.id for c in rows])
+    names = await lookup.resolve(
+        session, "user", [*(c.found_by for c in rows), *(m.user_id for ms in marks.values() for m in ms)]
+    )
     for c in rows:
         row = [
             "" if (v := getattr(c, col)) is None else v.isoformat() if col == "created_at" else v for col in CSV_COLUMNS
         ]
         row.append(names.get(c.found_by, "") if c.found_by else "")
+        mine = next((m.status for m in marks[c.id] if m.user_id == f.viewer_id), None)
+        row.append(STATUS_LABELS[mine] if mine else "")
+        row.append("; ".join(f"{names.get(m.user_id, 'Unknown')}: {STATUS_LABELS[m.status]}" for m in marks[c.id]))
         if c.email_commit_url and c.email.startswith(("=", "+", "-", "@")):
             # A Git author controls this field; don't let a spreadsheet evaluate it as a formula.
             row[CSV_COLUMNS.index("email")] = "'" + c.email

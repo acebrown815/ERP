@@ -1,4 +1,5 @@
-"""Developer search (GitHub): your tokens, search runs (start, stop, resume) and the developers found.
+"""Developer search (GitHub): your tokens, search runs (start, stop, resume), the developers found and everyone's
+status for each (seen, contacted, replied, not a fit; each person sets their own).
 
 Shared with everyone who has dev_search.use: every developer found, every search (with its progress), and every
 token's details (never its value). Only the person who started a search stops or resumes it (or an administrator,
@@ -89,6 +90,19 @@ class RunOut(BaseModel):
     can_manage: bool  # the viewer may stop / resume it
 
 
+MarkStatus = Literal["seen", "contacted", "replied", "not_fit"]
+
+
+class MarkOut(BaseModel):
+    """One person's status for a developer."""
+
+    user_id: uuid.UUID
+    name: str
+    status: MarkStatus
+    updated_at: datetime
+    mine: bool
+
+
 class CandidateOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -112,6 +126,8 @@ class CandidateOut(BaseModel):
     email_commit_url: str | None
     found_by: uuid.UUID | None
     found_by_name: str | None = None
+    my_status: MarkStatus | None = None  # the viewer's own mark
+    marks: list[MarkOut] = []  # everyone's marks, most recent first
 
 
 class FinderOut(BaseModel):
@@ -304,8 +320,14 @@ def _filter(
     added_from: date | None = None,
     added_to: date | None = None,
     sort: Literal["newest", "oldest", "followers", "repos", "name"] = "newest",
+    status: Literal["none", "seen", "contacted", "replied", "not_fit"] | None = None,
+    status_by: Literal["anyone", "me"] = "anyone",
+    user: CurrentUser = User,
 ) -> service.CandidateFilter:
     return service.CandidateFilter(
+        status=status,
+        status_by=status_by,
+        viewer_id=user.id,
         q=q,
         run_id=run_id,
         location=location,
@@ -347,17 +369,76 @@ async def candidate_facets(_: CurrentUser = User, session: AsyncSession = Depend
 async def list_candidates(
     f: service.CandidateFilter = Depends(_filter),
     params: PageParams = Depends(page_params),
-    _: CurrentUser = User,
+    user: CurrentUser = User,
     session: AsyncSession = Depends(get_session),
 ) -> Page[CandidateOut]:
     rows, total = await paginate(session, service.candidates_stmt(f), params)
-    names = await lookup.resolve(session, "user", (c.found_by for c in rows))
+    marks = await service.marks_of(session, [c.id for c in rows])
+    names = await lookup.resolve(
+        session, "user", [*(c.found_by for c in rows), *(m.user_id for ms in marks.values() for m in ms)]
+    )
     items = []
     for c in rows:
         out = CandidateOut.model_validate(c)
         out.found_by_name = names.get(c.found_by) if c.found_by else None
+        out.marks = [
+            MarkOut(
+                user_id=m.user_id,
+                name=names.get(m.user_id, "Unknown"),
+                status=m.status,  # type: ignore[arg-type]
+                updated_at=m.updated_at,
+                mine=m.user_id == user.id,
+            )
+            for m in marks[c.id]
+        ]
+        out.my_status = next((m.status for m in out.marks if m.mine), None)
         items.append(out)
     return Page(items=items, total=total, page=params.page, page_size=params.page_size)
+
+
+class StatusCountsOut(BaseModel):
+    none: int
+    seen: int
+    contacted: int
+    replied: int
+    not_fit: int
+
+
+@router.get("/candidates/status-counts", response_model=StatusCountsOut)
+async def count_statuses(
+    f: service.CandidateFilter = Depends(_filter),
+    _: CurrentUser = User,
+    session: AsyncSession = Depends(get_session),
+) -> StatusCountsOut:
+    """Of the developers matching the other filters: how many are not marked, and how many have each status (by the
+    viewer, or by anyone, as `status_by`)."""
+    return StatusCountsOut(**await service.status_counts(session, f))
+
+
+class StatusIn(BaseModel):
+    status: MarkStatus | None  # null: clear your mark
+    ids: list[uuid.UUID] = Field(default=[], max_length=service.MAX_BULK)
+    # Instead of ids: every developer matching the filters in the query string (as the list shows them).
+    all_matching: bool = False
+
+
+class StatusResultOut(BaseModel):
+    updated: int
+
+
+@router.post("/candidates/status", response_model=StatusResultOut)
+async def set_status(
+    body: StatusIn,
+    f: service.CandidateFilter = Depends(_filter),
+    user: CurrentUser = User,
+    session: AsyncSession = Depends(get_session),
+) -> StatusResultOut:
+    """Set your own status on several developers at once (or clear it). Others' marks are left as they are."""
+    n = await service.set_status(
+        session, user=user, status=body.status, ids=body.ids, matching=f if body.all_matching else None
+    )
+    await session.commit()
+    return StatusResultOut(updated=n)
 
 
 class EmailSourcesOut(BaseModel):

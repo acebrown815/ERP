@@ -3549,6 +3549,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/dev-search/candidates/status-counts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Count Statuses
+         * @description Of the developers matching the other filters: how many are not marked, and how many have each status (by the
+         *     viewer, or by anyone, as `status_by`).
+         */
+        get: operations["count_statuses_api_v1_dev_search_candidates_status_counts_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dev-search/candidates/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Set Status
+         * @description Set your own status on several developers at once (or clear it). Others' marks are left as they are.
+         */
+        post: operations["set_status_api_v1_dev_search_candidates_status_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/dev-search/candidates/email-sources": {
         parameters: {
             query?: never;
@@ -4497,6 +4538,13 @@ export interface components {
             found_by: string | null;
             /** Found By Name */
             found_by_name?: string | null;
+            /** My Status */
+            my_status?: ("seen" | "contacted" | "replied" | "not_fit") | null;
+            /**
+             * Marks
+             * @default []
+             */
+            marks: components["schemas"]["MarkOut"][];
         };
         /** CashFlowOut */
         CashFlowOut: {
@@ -7039,6 +7087,31 @@ export interface components {
             email: string;
             /** Password */
             password: string;
+        };
+        /**
+         * MarkOut
+         * @description One person's status for a developer.
+         */
+        MarkOut: {
+            /**
+             * User Id
+             * Format: uuid
+             */
+            user_id: string;
+            /** Name */
+            name: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "seen" | "contacted" | "replied" | "not_fit";
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Mine */
+            mine: boolean;
         };
         /** MeOut */
         MeOut: {
@@ -9803,6 +9876,39 @@ export interface components {
             /** Employees */
             employees: components["schemas"]["EmployeeRow"][];
             data: components["schemas"]["DataState"];
+        };
+        /** StatusCountsOut */
+        StatusCountsOut: {
+            /** None */
+            none: number;
+            /** Seen */
+            seen: number;
+            /** Contacted */
+            contacted: number;
+            /** Replied */
+            replied: number;
+            /** Not Fit */
+            not_fit: number;
+        };
+        /** StatusIn */
+        StatusIn: {
+            /** Status */
+            status: ("seen" | "contacted" | "replied" | "not_fit") | null;
+            /**
+             * Ids
+             * @default []
+             */
+            ids: string[];
+            /**
+             * All Matching
+             * @default false
+             */
+            all_matching: boolean;
+        };
+        /** StatusResultOut */
+        StatusResultOut: {
+            /** Updated */
+            updated: number;
         };
         /** TabCount */
         TabCount: {
@@ -18218,6 +18324,8 @@ export interface operations {
                 added_from?: string | null;
                 added_to?: string | null;
                 sort?: "newest" | "oldest" | "followers" | "repos" | "name";
+                status?: ("none" | "seen" | "contacted" | "replied" | "not_fit") | null;
+                status_by?: "anyone" | "me";
                 page?: number;
                 page_size?: number;
             };
@@ -18234,6 +18342,102 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Page_CandidateOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    count_statuses_api_v1_dev_search_candidates_status_counts_get: {
+        parameters: {
+            query?: {
+                q?: string | null;
+                run_id?: string | null;
+                location?: string | null;
+                keyword?: string | null;
+                found_by?: string | null;
+                email_source?: ("profile" | "commit") | null;
+                lives_in?: string | null;
+                min_followers?: number | null;
+                min_repos?: number | null;
+                hireable?: boolean | null;
+                has_website?: boolean | null;
+                added_from?: string | null;
+                added_to?: string | null;
+                sort?: "newest" | "oldest" | "followers" | "repos" | "name";
+                status?: ("none" | "seen" | "contacted" | "replied" | "not_fit") | null;
+                status_by?: "anyone" | "me";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StatusCountsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_status_api_v1_dev_search_candidates_status_post: {
+        parameters: {
+            query?: {
+                q?: string | null;
+                run_id?: string | null;
+                location?: string | null;
+                keyword?: string | null;
+                found_by?: string | null;
+                email_source?: ("profile" | "commit") | null;
+                lives_in?: string | null;
+                min_followers?: number | null;
+                min_repos?: number | null;
+                hireable?: boolean | null;
+                has_website?: boolean | null;
+                added_from?: string | null;
+                added_to?: string | null;
+                sort?: "newest" | "oldest" | "followers" | "repos" | "name";
+                status?: ("none" | "seen" | "contacted" | "replied" | "not_fit") | null;
+                status_by?: "anyone" | "me";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StatusIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StatusResultOut"];
                 };
             };
             /** @description Validation Error */
@@ -18264,6 +18468,8 @@ export interface operations {
                 added_from?: string | null;
                 added_to?: string | null;
                 sort?: "newest" | "oldest" | "followers" | "repos" | "name";
+                status?: ("none" | "seen" | "contacted" | "replied" | "not_fit") | null;
+                status_by?: "anyone" | "me";
             };
             header?: never;
             path?: never;
@@ -18328,6 +18534,8 @@ export interface operations {
                 added_from?: string | null;
                 added_to?: string | null;
                 sort?: "newest" | "oldest" | "followers" | "repos" | "name";
+                status?: ("none" | "seen" | "contacted" | "replied" | "not_fit") | null;
+                status_by?: "anyone" | "me";
             };
             header?: never;
             path?: never;

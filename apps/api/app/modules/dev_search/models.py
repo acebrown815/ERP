@@ -6,6 +6,7 @@ Collector Apps Script; see collector.py).
 - DevSearchRun: one search, its conditions and its place in them, worked through by the background worker.
 - DevCandidate: a developer found with a public profile or public commit email, once per GitHub account.
 - DevCheckedLogin: users looked up who showed no email, so searches never look them up again.
+- DevCandidateMark: each person's status for a developer (seen, contacted, replied, not a fit), shared.
 """
 
 import uuid
@@ -19,6 +20,8 @@ from app.core.db import Base, Timestamps, UUIDPk
 
 TOKEN_STATUSES = ("ok", "invalid")
 RUN_STATUSES = ("running", "paused", "stopped", "done")
+# A person's mark on a developer, in the order outreach goes.
+MARK_STATUSES = ("seen", "contacted", "replied", "not_fit")
 
 
 class GithubToken(UUIDPk, Timestamps, Base):
@@ -105,6 +108,26 @@ class DevCandidate(UUIDPk, Base):
     @property
     def email_source(self) -> str:
         return "commit" if self.email_commit_url else "profile"
+
+
+class DevCandidateMark(Base):
+    """Where one person is with one developer (seen, contacted, ...). Everyone sees everyone's marks; each person
+    sets only their own. No row: that person hasn't marked them."""
+
+    __tablename__ = "dev_candidate_marks"
+    __table_args__ = (
+        CheckConstraint(f"status IN {MARK_STATUSES}", name="status_valid"),
+        # "Not marked by me" / "contacted by me" across thousands of developers.
+        Index("ix_dev_candidate_marks_user", "user_id", "status", "candidate_id"),
+        Index("ix_dev_candidate_marks_status", "status", "candidate_id"),
+    )
+
+    candidate_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("dev_candidates.id", ondelete="CASCADE"), primary_key=True
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    status: Mapped[str] = mapped_column(String(12))
+    updated_at: Mapped[datetime] = mapped_column(server_default=func.now())
 
 
 class DevCheckedLogin(Base):

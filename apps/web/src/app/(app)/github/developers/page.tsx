@@ -1,21 +1,48 @@
 "use client";
 
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ColumnDef } from "@tanstack/react-table";
 import { Download, Search, SlidersHorizontal, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useState, type InputHTMLAttributes } from "react";
+import { toast } from "sonner";
 
+import { ConfirmDialog } from "@/components/erp/confirm-dialog";
 import { DataTable } from "@/components/erp/data-table";
 import { PageHeader } from "@/components/erp/page-header";
 import { Button } from "@/components/ui/button";
 import { Checkbox, Input, Select } from "@/components/ui/input";
 import { Badge, Card, CardContent, Label } from "@/components/ui/misc";
-import { api } from "@/lib/api";
-import { useMe } from "@/lib/session";
-import type { DevCandidate, DevEmailSources, DevFacets, DevFinder, Page } from "@/lib/types";
+import { api, ApiError } from "@/lib/api";
+import type { DevCandidate, DevEmailSources, DevFacets, DevMark, DevMarkStatus, DevStatusCounts, Page } from "@/lib/types";
 import { cn, formatDateTime } from "@/lib/utils";
+
+// Each person's status for a developer, in the order outreach goes.
+const STATUSES: { value: DevMarkStatus; label: string; variant: "muted" | "default" | "success" | "destructive" }[] = [
+  { value: "seen", label: "Seen", variant: "muted" },
+  { value: "contacted", label: "Contacted", variant: "default" },
+  { value: "replied", label: "Replied", variant: "success" },
+  { value: "not_fit", label: "Not a fit", variant: "destructive" },
+];
+const STATUS = Object.fromEntries(STATUSES.map((s) => [s.value, s])) as Record<DevMarkStatus, (typeof STATUSES)[number]>;
+
+/** " (1,234)" after a dropdown option, once the count is known. */
+const withCount = (n: number | undefined) => (n === undefined ? "" : ` (${n.toLocaleString()})`);
+
+/** Everyone's marks on one developer: the latest, and the rest on hover. */
+function TeamMarks({ marks }: { marks: DevMark[] }) {
+  const others = marks.filter((m) => !m.mine);
+  if (!others.length) return <span className="block text-xs text-muted-foreground">No one else yet</span>;
+  const [last, ...rest] = others;
+  const title = others.map((m) => `${m.name}: ${STATUS[m.status].label}, ${formatDateTime(m.updated_at)}`).join("\n");
+  return (
+    <span className="block truncate text-xs text-muted-foreground" title={title}>
+      {last!.name}: {STATUS[last!.status].label}
+      {rest.length > 0 && ` +${rest.length}`}
+    </span>
+  );
+}
 
 const PAGE_SIZES = [50, 100, 200];
 const SORTS = [
@@ -32,7 +59,7 @@ const SOURCES: { value: EmailSource; label: string; hint: string }[] = [
   { value: "commit", label: "From a commit", hint: "Not public on their profile: taken from one of their public commits" },
 ];
 // Filters kept in the address (shareable, survive a reload). Values are strings; "" = not set.
-const FILTER_KEYS = ["q", "keyword", "location", "found_by", "email_source", "lives_in", "min_followers", "min_repos", "hireable", "has_website", "added_from", "added_to"] as const;
+const FILTER_KEYS = ["q", "keyword", "location", "email_source", "status", "status_by", "lives_in", "min_followers", "min_repos", "hireable", "has_website", "added_from", "added_to"] as const;
 const MORE_KEYS = ["lives_in", "min_followers", "min_repos", "hireable", "has_website", "added_from", "added_to"] as const;
 type FilterKey = (typeof FILTER_KEYS)[number];
 type Filters = Record<FilterKey, string>;
@@ -60,7 +87,6 @@ function TypingInput({ value, onChange, delay = 350, ...props }: { value: string
 }
 
 function Developers() {
-  const me = useMe();
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
@@ -86,6 +112,38 @@ function Developers() {
 
   const query = Object.fromEntries(Object.entries(filters).filter(([, v]) => v)) as Partial<Filters>;
   const others = Object.fromEntries(Object.entries(query).filter(([k]) => k !== "email_source"));
+  const byMe = filters.status_by === "me";
+  const queryKey = JSON.stringify([query, sort]);
+
+  // Developers ticked (kept across pages), or every developer matching the filters.
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [allMatching, setAllMatching] = useState(false);
+  const [confirmAll, setConfirmAll] = useState<DevMarkStatus | "clear" | null>(null);
+  useEffect(() => {
+    setSelected(new Set());
+    setAllMatching(false);
+  }, [queryKey]);
+  const unselect = () => {
+    setSelected(new Set());
+    setAllMatching(false);
+  };
+
+  const qc = useQueryClient();
+  const mark = useMutation({
+    mutationFn: ({ status, ids, all }: { status: DevMarkStatus | null; ids?: string[]; all?: boolean }) =>
+      api.post<{ updated: number }>("/dev-search/candidates/status", all ? { status, all_matching: true } : { status, ids }, all ? { query } : {}),
+    onSuccess: (r, v) => {
+      const n = `${r.updated.toLocaleString()} developer${r.updated === 1 ? "" : "s"}`;
+      toast.success(v.status ? `${n} marked ${STATUS[v.status].label}` : `Your status cleared on ${n}`);
+      if ((v.ids?.length ?? 0) > 1 || v.all) unselect();
+      void qc.invalidateQueries({ queryKey: ["dev-search"] });
+    },
+    onError: (err) => toast.error(err instanceof ApiError ? err.message : "Could not change the status"),
+  });
+  const apply = (status: DevMarkStatus | null) => {
+    if (allMatching) setConfirmAll(status ?? "clear");
+    else mark.mutate({ status, ids: [...selected] });
+  };
   const list = useQuery({
     queryKey: ["dev-search", "candidates", query, sort, page, pageSize],
     queryFn: () => api.get<Page<DevCandidate>>("/dev-search/candidates", { ...query, sort, page, page_size: pageSize }),
@@ -99,17 +157,60 @@ function Developers() {
     placeholderData: keepPreviousData,
     refetchInterval: 30000,
   });
+  // Counts in the status dropdown (by anyone, and mine), for the other filters as they are.
+  const othersButStatus = Object.fromEntries(Object.entries(query).filter(([k]) => k !== "status" && k !== "status_by"));
+  const countsBy = (by: "anyone" | "me") => ({
+    queryKey: ["dev-search", "status-counts", by, othersButStatus],
+    queryFn: () => api.get<DevStatusCounts>("/dev-search/candidates/status-counts", { ...othersButStatus, status_by: by }),
+    placeholderData: keepPreviousData,
+    refetchInterval: 30000,
+  });
+  const anyoneCounts = useQuery(countsBy("anyone"));
+  const myCounts = useQuery(countsBy("me"));
   const facets = useQuery({ queryKey: ["dev-search", "facets"], queryFn: () => api.get<DevFacets>("/dev-search/candidates/facets"), refetchInterval: 60000 });
-  const finders = useQuery({ queryKey: ["dev-search", "finders"], queryFn: () => api.get<DevFinder[]>("/dev-search/candidates/finders"), refetchInterval: 60000 });
   const exportQs = new URLSearchParams({ ...(query as Record<string, string>), sort });
-  const otherFinders = (finders.data ?? []).filter((f) => f.user_id !== me.id);
-  const mine = finders.data?.find((f) => f.user_id === me.id);
   const count = (s: EmailSource) => (sources.data ? (s === "" ? sources.data.profile + sources.data.commit : sources.data[s]) : undefined);
-  const anyFilter = Object.keys(query).length > 0;
+  const anyFilter = Object.keys(query).some((k) => k !== "status_by");
+  const pageIds = useMemo(() => (list.data?.items ?? []).map((c) => c.id), [list.data]);
+  const pageAllTicked = pageIds.length > 0 && pageIds.every((id) => selected.has(id));
+  const toggle = (ids: string[], on: boolean) => {
+    setAllMatching(false);
+    setSelected((s) => {
+      const next = new Set(s);
+      for (const id of ids) {
+        if (on) next.add(id);
+        else next.delete(id);
+      }
+      return next;
+    });
+  };
+  const total = list.data?.total ?? 0;
+  const selectedCount = allMatching ? total : selected.size;
 
-  // Five columns sharing the page's width (fitWidth): Developer and Email take what the others leave.
+  // Columns sharing the page's width (fitWidth): Developer and Email take what the others leave.
   const columns = useMemo<ColumnDef<DevCandidate, unknown>[]>(
     () => [
+      {
+        id: "select",
+        size: 52,
+        header: () => (
+          <Checkbox
+            className="block size-[18px] cursor-pointer"
+            aria-label="Tick every developer on this page"
+            title="Tick every developer on this page"
+            checked={allMatching || pageAllTicked}
+            onChange={(e) => toggle(pageIds, e.target.checked)}
+          />
+        ),
+        cell: ({ row: { original: c } }) => (
+          <Checkbox
+            className="block size-[18px] cursor-pointer"
+            aria-label={`Tick ${c.login}`}
+            checked={allMatching || selected.has(c.id)}
+            onChange={(e) => toggle([c.id], e.target.checked)}
+          />
+        ),
+      },
       {
         header: "Developer",
         id: "developer",
@@ -144,7 +245,28 @@ function Developers() {
           </div>
         ),
       },
-      { header: "Location", id: "location", size: 160, cell: ({ row: { original: c } }) => <Clip text={c.location ?? "—"} /> },
+      {
+        header: "Status",
+        id: "status",
+        size: 160,
+        cell: ({ row: { original: c } }) => (
+          <div className="min-w-0 space-y-1">
+            <Select
+              className={cn("h-7 w-full px-2 text-xs", !c.my_status && "text-muted-foreground")}
+              value={c.my_status ?? ""}
+              disabled={mark.isPending}
+              onChange={(e) => mark.mutate({ status: (e.target.value || null) as DevMarkStatus | null, ids: [c.id] })}
+              aria-label={`My status for ${c.login}`}
+              title="Your status for this developer (everyone sees it)"
+            >
+              <option value="">My status: none</option>
+              {STATUSES.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
+            </Select>
+            <TeamMarks marks={c.marks} />
+          </div>
+        ),
+      },
+      { header: "Location", id: "location", size: 140, cell: ({ row: { original: c } }) => <Clip text={c.location ?? "—"} /> },
       {
         header: "GitHub",
         id: "stats",
@@ -168,14 +290,14 @@ function Developers() {
         ),
       },
     ],
-    [],
+    [selected, allMatching, pageAllTicked, pageIds, mark],
   );
 
   return (
     <>
       <PageHeader
         title="GitHub Developers"
-        description="Every developer found by anyone's GitHub search, shared with the whole team. Each one is saved once, with an email from their profile or a public commit."
+        description="Every developer found by anyone's GitHub search, shared with the whole team. Mark where you are with each one (seen, contacted, …): everyone sees everyone's status."
         actions={<Button asChild><Link href="/github/searches"><Search /> Search GitHub</Link></Button>}
       />
       <Card className="min-w-0">
@@ -206,10 +328,43 @@ function Developers() {
               <option value="">Any searched location</option>
               {facets.data?.locations.map((f) => <option key={f.value} value={f.value}>{f.value} ({f.count.toLocaleString()})</option>)}
             </Select>
-            <Select className="w-full sm:w-52" value={filters.found_by} onChange={(e) => set({ found_by: e.target.value })} aria-label="Found by">
-              <option value="">Found by anyone</option>
-              <option value={me.id}>Found by me{mine ? ` (${mine.found.toLocaleString()})` : ""}</option>
-              {otherFinders.map((f) => <option key={f.user_id} value={f.user_id}>{f.name} ({f.found.toLocaleString()})</option>)}
+            <Select
+              className="w-full sm:w-48"
+              value={filters.email_source}
+              onChange={(e) => set({ email_source: e.target.value })}
+              aria-label="Where the email comes from"
+              title={SOURCES.find((s) => s.value === filters.email_source)?.hint}
+            >
+              {SOURCES.map((s) => (
+                <option key={s.value || "all"} value={s.value} title={s.hint}>
+                  {s.label}{withCount(count(s.value))}
+                </option>
+              ))}
+            </Select>
+            <Select
+              className="w-full sm:w-56"
+              value={filters.status ? `${byMe ? "me" : "anyone"}:${filters.status}` : ""}
+              onChange={(e) => {
+                const [by, status] = e.target.value ? e.target.value.split(":") : ["", ""];
+                set({ status, status_by: by === "me" ? "me" : "" });
+              }}
+              aria-label="Status"
+              title="Your own status, or anyone's on the team"
+            >
+              <option value="">Any status</option>
+              {(["anyone", "me"] as const).map((by) => {
+                const counts = by === "me" ? myCounts.data : anyoneCounts.data;
+                return (
+                  <optgroup key={by} label={by === "me" ? "My status" : "Status by anyone"}>
+                    <option value={`${by}:none`}>{by === "me" ? "Not marked by me" : "Not marked by anyone"}{withCount(counts?.none)}</option>
+                    {STATUSES.map((s) => (
+                      <option key={s.value} value={`${by}:${s.value}`}>
+                        {s.label}{by === "me" ? " by me" : ""}{withCount(counts?.[s.value])}
+                      </option>
+                    ))}
+                  </optgroup>
+                );
+              })}
             </Select>
             <Button variant={moreOpen || moreActive ? "secondary" : "outline"} aria-expanded={moreOpen} onClick={() => setMoreOpen((o) => !o)}>
               <SlidersHorizontal /> More filters{moreActive > 0 && <Badge className="ml-1">{moreActive}</Badge>}
@@ -249,17 +404,7 @@ function Developers() {
             </div>
           )}
 
-          <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Where the email comes from">
-            {SOURCES.map((s) => {
-              const on = filters.email_source === s.value;
-              const n = count(s.value);
-              return (
-                <Button key={s.value || "all"} size="sm" variant={on ? "default" : "outline"} aria-pressed={on} title={s.hint} onClick={() => set({ email_source: s.value })}>
-                  {s.label}
-                  {n !== undefined && <span className={cn("tabular", on ? "opacity-80" : "text-muted-foreground")}>{n.toLocaleString()}</span>}
-                </Button>
-              );
-            })}
+          <div className="flex flex-wrap items-center gap-2">
             <span className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground sm:ml-auto">
               <span className="tabular">{list.data ? `${list.data.total.toLocaleString()} ${anyFilter ? "match" : "developers"}` : "Loading…"}</span>
               <Select className="h-8 w-auto" value={String(pageSize)} onChange={(e) => set({ page_size: e.target.value === String(PAGE_SIZES[0]) ? "" : e.target.value })} aria-label="Rows per page">
@@ -269,6 +414,30 @@ function Developers() {
             </span>
           </div>
         </div>
+
+        {selectedCount === 0 && (
+          <p className="border-b px-4 py-2 text-xs text-muted-foreground">
+            Tick developers in the first column (or the box in its heading for the whole page) to set your status on them together.
+          </p>
+        )}
+        {selectedCount > 0 && (
+          <div className="flex flex-wrap items-center gap-2 border-b bg-muted/40 px-4 py-2 text-sm" role="toolbar" aria-label="Change the status of the ticked developers">
+            <span className="font-medium tabular">{selectedCount.toLocaleString()} selected</span>
+            {!allMatching && pageAllTicked && total > selected.size && (
+              <button type="button" className="text-primary underline" onClick={() => setAllMatching(true)}>
+                Select all {total.toLocaleString()} matching
+              </button>
+            )}
+            <span className="text-muted-foreground">· Set my status:</span>
+            {STATUSES.map((s) => (
+              <Button key={s.value} size="sm" variant="outline" disabled={mark.isPending} onClick={() => apply(s.value)}>
+                {s.label}
+              </Button>
+            ))}
+            <Button size="sm" variant="ghost" disabled={mark.isPending} onClick={() => apply(null)}>Clear my status</Button>
+            <Button size="sm" variant="ghost" className="ml-auto" onClick={unselect}><X /> Unselect</Button>
+          </div>
+        )}
         <CardContent className="p-0">
           <DataTable
             fitWidth
@@ -287,6 +456,19 @@ function Developers() {
           />
         </CardContent>
       </Card>
+      <ConfirmDialog
+        open={confirmAll !== null}
+        onOpenChange={(o) => !o && setConfirmAll(null)}
+        title={confirmAll === "clear" ? "Clear your status on all of them?" : `Mark all as ${confirmAll ? STATUS[confirmAll].label : ""}?`}
+        description={
+          <p>
+            This changes <strong>your</strong> status on every one of the {total.toLocaleString()} developers matching the filters, not only this page. Others&apos; statuses stay as they are.
+          </p>
+        }
+        confirmLabel={confirmAll === "clear" ? "Clear my status" : `Mark ${total.toLocaleString()}`}
+        destructive={confirmAll === "clear"}
+        onConfirm={() => mark.mutateAsync({ status: confirmAll === "clear" ? null : confirmAll, all: true })}
+      />
     </>
   );
 }

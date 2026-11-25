@@ -292,6 +292,63 @@ async def test_the_developer_list_searches_filters_and_sorts(admin: httpx.AsyncC
     assert len(csv) == 2 and csv[1].startswith("cid,")
 
 
+async def test_everyone_marks_developers_in_bulk_and_filters_and_exports_by_status(
+    admin: httpx.AsyncClient, client_as: ClientFactory, gh: FakeGitHub
+) -> None:
+    await admin.post(f"{DS}/tokens", json={"token": GOOD})
+    gh.results = {("Texas", "python"): ["ann", "bob", "cid"]}
+    gh.profiles = {name: profile(name, f"{name}@example.com") for name in ("ann", "bob", "cid")}
+    await admin.post(f"{DS}/runs", json={"locations": ["Texas"], "keywords": ["python"]})
+    await steps()
+    ids = {c["login"]: c["id"] for c in (await admin.get(f"{DS}/candidates")).json()["items"]}
+    employee = await client_as("employee")
+
+    async def logins(who: httpx.AsyncClient, **params: Any) -> list[str]:
+        res = await who.get(f"{DS}/candidates", params=params)
+        assert res.status_code == 200, res.text
+        return sorted(c["login"] for c in res.json()["items"])
+
+    # Several at once; marking again changes the status rather than adding a second mark.
+    marked = await employee.post(f"{DS}/candidates/status", json={"status": "seen", "ids": [ids["ann"], ids["bob"]]})
+    assert marked.status_code == 200 and marked.json() == {"updated": 2}
+    await employee.post(f"{DS}/candidates/status", json={"status": "contacted", "ids": [ids["bob"]]})
+    # The administrator marks every developer matching a filter (here: the search box).
+    every = await admin.post(
+        f"{DS}/candidates/status", params={"q": "cid"}, json={"status": "not_fit", "all_matching": True}
+    )
+    assert every.json() == {"updated": 1}
+
+    rows = {c["login"]: c for c in (await admin.get(f"{DS}/candidates")).json()["items"]}
+    assert rows["bob"]["my_status"] is None and [(m["status"], m["mine"]) for m in rows["bob"]["marks"]] == [
+        ("contacted", False)
+    ]
+    assert rows["cid"]["my_status"] == "not_fit" and rows["ann"]["marks"][0]["status"] == "seen"
+
+    # Filters: by anyone (the default) or only by me.
+    assert await logins(admin, status="contacted") == ["bob"]
+    assert await logins(admin, status="none") == []
+    assert await logins(admin, status="none", status_by="me") == ["ann", "bob"]
+    assert await logins(employee, status="seen", status_by="me") == ["ann"]
+    assert (await admin.get(f"{DS}/candidates", params={"status": "maybe"})).status_code == 422
+    counts = (await employee.get(f"{DS}/candidates/status-counts", params={"status_by": "me"})).json()
+    assert counts == {"none": 1, "seen": 1, "contacted": 1, "replied": 0, "not_fit": 0}
+    counts = (await employee.get(f"{DS}/candidates/status-counts", params={"status": "seen"})).json()
+    assert counts == {"none": 0, "seen": 1, "contacted": 1, "replied": 0, "not_fit": 1}  # ignores its own status
+
+    # Export: my status, and everyone's.
+    csv = (await employee.get(f"{DS}/candidates/export", params={"status": "contacted"})).text.strip().splitlines()
+    assert len(csv) == 2 and csv[1].startswith("bob,")
+    assert csv[1].split(",")[-2] == "Contacted" and csv[1].split(",")[-1].endswith(": Contacted")
+
+    # Clearing removes only one's own mark.
+    await admin.post(f"{DS}/candidates/status", json={"status": None, "ids": list(ids.values())})
+    assert await logins(admin, status="none") == ["cid"]
+    assert (await admin.post(f"{DS}/candidates/status", json={"status": "seen", "ids": []})).status_code == 422
+    assert (
+        await admin.post(f"{DS}/candidates/status", json={"status": "great", "ids": [ids["ann"]]})
+    ).status_code == 422
+
+
 async def test_stop_resume_and_a_new_search_replacing_the_last(admin: httpx.AsyncClient, gh: FakeGitHub) -> None:
     await admin.post(f"{DS}/tokens", json={"token": GOOD})
     gh.results = {("Texas", "python"): ["ann", "bob"]}
@@ -499,7 +556,7 @@ async def test_developers_searches_and_tokens_are_shared_and_only_owners_act_on_
     by_me = await employee.get(f"{DS}/candidates", params={"found_by": run["user_id"]})
     assert by_me.json()["total"] == 1
     csv = (await employee.get(f"{DS}/candidates/export")).text.strip().splitlines()
-    assert csv[0].endswith(",found_by") and csv[1].endswith(f",{run['user_name']}")
+    assert csv[0].endswith(",found_by,my_status,team_status") and csv[1].endswith(f",{run['user_name']},,")
 
     everyone = (await admin.get(f"{DS}/runs")).json()["items"]
     assert [(r["id"], r["can_manage"]) for r in everyone] == [(run["id"], True)]  # administrators can stop any

@@ -125,3 +125,6 @@ export type DevCandidate = S["CandidateOut"];
 export type DevFinder = S["FinderOut"];
 export type DevEmailSources = S["EmailSourcesOut"];
 export type DevFacets = S["FacetsOut"];
+export type DevMark = S["MarkOut"];
+export type DevMarkStatus = S["MarkOut"]["status"];
+export type DevStatusCounts = S["StatusCountsOut"];
