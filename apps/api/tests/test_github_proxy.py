@@ -42,6 +42,7 @@ class Opened:
 def direct_afterwards() -> Iterator[None]:
     yield
     github.use_proxy(None)  # the proxy in use is kept in memory: don't leak it into other tests
+    github.take_stats()
 
 
 async def applied() -> GithubProxy | None:
@@ -149,3 +150,84 @@ async def test_checking_a_proxy_reaches_github_through_it_and_shows_the_address_
     monkeypatch.setattr(proxies, "transport", httpx.MockTransport(lambda r: httpx.Response(407)))
     checked = (await admin.post(f"{DS}/proxies/{one['id']}/check")).json()
     assert checked["last_ok"] is False and "407" in checked["last_error"]
+
+
+async def use_new(admin: httpx.AsyncClient, url: str, label: str, *, works: bool = True) -> str:
+    p = (await admin.post(f"{DS}/proxies", json={"label": label, "url": url})).json()
+    async with SessionLocal() as s:
+        await s.execute(update(GithubProxy).where(GithubProxy.label == label).values(last_ok=works))
+        await s.commit()
+    return str(p["id"])
+
+
+async def usage(admin: httpx.AsyncClient) -> dict[str, dict[str, Any]]:
+    return {p["label"]: p["usage"] for p in (await admin.get(f"{DS}/proxies")).json()["items"]}
+
+
+async def test_how_github_answers_through_each_proxy_is_counted_and_judged(
+    admin: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    answers: list[httpx.Response] = []
+    monkeypatch.setattr(github, "transport", httpx.MockTransport(lambda r: answers.pop(0)))
+    one = await use_new(admin, ONE, "One")
+    await use_new(admin, TWO, "Two")
+    await admin.post(f"{DS}/proxies/use", json={"proxy_id": one})
+    await applied()
+    token = "ghp_" + "a" * 36
+
+    limit = httpx.Response(429, headers={"retry-after": "30"})
+    answers += [httpx.Response(200, json={}) for _ in range(20)] + [limit] * 3
+    for _ in range(23):
+        await github.get(token, "/users/octocat")
+    await applied()  # saves the counts
+    seen = await usage(admin)
+    assert seen["One"] == {"requests": 23, "limited": 3, "blocked": 0, "failed": 0, "state": "often_limited"}
+    assert seen["Two"] == {"requests": 0, "limited": 0, "blocked": 0, "failed": 0, "state": "unused"}
+
+    # GitHub refusing the address, and GitHub's limits: shown, but never a reason to switch by itself.
+    answers += [httpx.Response(451, json={"message": "Access restricted"})] * 6 + [limit] * 6
+    for _ in range(12):
+        await github.get(token, "/users/octocat")
+    assert (await applied()) is not None and github.proxy() == ONE
+    seen = await usage(admin)
+    assert (seen["One"]["blocked"], seen["One"]["limited"], seen["One"]["state"]) == (6, 9, "blocked")
+
+
+async def test_a_proxy_that_stops_carrying_requests_is_replaced_by_a_working_backup(
+    admin: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    one = await use_new(admin, ONE, "One")
+    await use_new(admin, TWO, "Two")
+    await admin.post(f"{DS}/proxies/use", json={"proxy_id": one})
+    await applied()
+    monkeypatch.setattr(github, "transport", None)
+    monkeypatch.setattr(github.httpx, "AsyncClient", Opened)  # every request: the proxy can't be reached
+    token = "ghp_" + "a" * 36
+    for _ in range(proxies.FAILOVER_AFTER - 1):
+        await github.get(token, "/users/octocat")
+    await applied()
+    assert github.proxy() == ONE  # a few failures: not yet
+
+    await github.get(token, "/users/octocat")
+    await applied()
+    assert github.proxy() == TWO
+    items = {p["label"]: p for p in (await admin.get(f"{DS}/proxies")).json()["items"]}
+    assert items["Two"]["active"] and not items["One"]["active"]
+    assert items["One"]["last_ok"] is False and "automatically" in items["One"]["last_error"]
+    assert "s3cret" not in items["One"]["last_error"]
+    assert (items["One"]["usage"]["failed"], items["One"]["usage"]["state"]) == (5, "failing")
+
+
+async def test_without_a_working_backup_the_failing_proxy_stays_rather_than_going_direct(
+    admin: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    one = await use_new(admin, ONE, "One")
+    await use_new(admin, TWO, "Two", works=False)  # its last check failed: not a backup
+    await admin.post(f"{DS}/proxies/use", json={"proxy_id": one})
+    await applied()
+    monkeypatch.setattr(github, "transport", None)
+    monkeypatch.setattr(github.httpx, "AsyncClient", Opened)
+    for _ in range(proxies.FAILOVER_AFTER + 2):
+        await github.get("ghp_" + "a" * 36, "/users/octocat")
+    await applied()
+    assert github.proxy() == ONE

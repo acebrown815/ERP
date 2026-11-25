@@ -3757,7 +3757,7 @@ export interface paths {
         };
         /**
          * List Proxies
-         * @description The proxies GitHub requests can go through, and which one is in use.
+         * @description The proxies GitHub requests can go through, which one is in use, and how GitHub answered through each.
          */
         get: operations["list_proxies_api_v1_dev_search_proxies_get"];
         put?: never;
@@ -9232,6 +9232,26 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+            usage?: components["schemas"]["ProxyUsageOut"] | null;
+        };
+        /**
+         * ProxyUsageOut
+         * @description How GitHub answered through the proxy over the last 24 hours.
+         */
+        ProxyUsageOut: {
+            /** Requests */
+            requests: number;
+            /** Limited */
+            limited: number;
+            /** Blocked */
+            blocked: number;
+            /** Failed */
+            failed: number;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "unused" | "healthy" | "often_limited" | "blocked" | "failing";
         };
         /** PublicCompanyOut */
         PublicCompanyOut: {

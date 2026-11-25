@@ -9,18 +9,24 @@ active one to the GitHub client; the worker calls it before each round of search
 """
 
 import uuid
-from datetime import UTC, datetime
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from typing import Literal
 from urllib.parse import urlsplit
 
 import httpx
-from sqlalchemy import select, update
+import structlog
+from sqlalchemy import delete, func, select, update
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import secrets
 from app.core.errors import Forbidden, NotFound, ValidationFailed, field_error
 from app.modules.auth.api import CurrentUser
 from app.modules.dev_search import github
-from app.modules.dev_search.models import GithubProxy
+from app.modules.dev_search.models import GithubProxy, GithubProxyStat
+
+log = structlog.get_logger()
 
 SCHEMES = ("http", "https", "socks5", "socks5h")
 CHECK_TIMEOUT_SECONDS = 20.0
@@ -29,6 +35,16 @@ GITHUB_CHECK = "https://api.github.com/rate_limit"
 IP_CHECK = "https://api.ipify.org?format=json"
 
 transport: httpx.AsyncBaseTransport | None = None  # tests replace it with an httpx.MockTransport
+
+# The proxy in use stops being used after this many requests in a row it couldn't carry at all (unreachable,
+# expired): the next proxy whose last check worked takes over. Never for GitHub's limits or refusals: switching
+# addresses to get around those is what GitHub's abuse detection looks for. Those are shown, and a person decides.
+FAILOVER_AFTER = 5
+STATS_WINDOW = timedelta(hours=24)
+KEEP_STATS = timedelta(days=30)
+# Health from the last 24 hours, worst first.
+OFTEN_LIMITED_SHARE = 0.05
+HealthState = Literal["unused", "healthy", "often_limited", "blocked", "failing"]
 
 
 def can_manage(user: CurrentUser) -> bool:
@@ -157,14 +173,102 @@ def _client(url: str) -> httpx.AsyncClient:
 
 
 async def apply(session: AsyncSession) -> GithubProxy | None:
-    """Hands the active proxy to the GitHub client (or none: direct). Returns it."""
+    """Saves how GitHub answered through the proxies, switches away from the proxy in use if it stopped carrying
+    requests (to a backup that works, if there is one), and hands the active proxy to the GitHub client (or none:
+    direct). Returns it. Commits what it changed."""
+    wrote = await _save_stats(session)
     row = (await session.execute(select(GithubProxy).where(GithubProxy.active.is_(True)))).scalar_one_or_none()
+    if row is not None:
+        row, switched = await _failover(session, row)
+        wrote = wrote or switched
+    if wrote:
+        await session.commit()
     if row is None:
         github.use_proxy(None)
         return None
     try:
-        github.use_proxy(secrets.decrypt(row.url_encrypted))
+        github.use_proxy(secrets.decrypt(row.url_encrypted), proxy_id=row.id)
     except secrets.SecretUnreadable:
         # Not direct instead: that would show the server's address. Searches wait until it's fixed.
         github.use_proxy(None, problem=f"The proxy in use ({row.label}) can't be read on this server: add it again")
     return row
+
+
+async def _save_stats(session: AsyncSession) -> bool:
+    counts = github.take_stats()
+    if not counts:
+        return False
+    known = set((await session.execute(select(GithubProxy.id))).scalars())
+    for (proxy_id, hour), n in counts.items():
+        if proxy_id not in known:
+            continue  # removed meanwhile
+        stmt = insert(GithubProxyStat).values(proxy_id=proxy_id, hour=hour, **n)
+        await session.execute(
+            stmt.on_conflict_do_update(
+                index_elements=["proxy_id", "hour"],
+                set_={k: getattr(GithubProxyStat, k) + stmt.excluded[k] for k in github.STAT_KINDS},
+            )
+        )
+    old = datetime.now(UTC) - KEEP_STATS
+    await session.execute(delete(GithubProxyStat).where(GithubProxyStat.hour < old))
+    return True
+
+
+async def _failover(session: AsyncSession, row: GithubProxy) -> tuple[GithubProxy | None, bool]:
+    """The proxy in use couldn't carry the last few requests at all: use the next one whose last check worked.
+    Without one, keep it (searches wait; going direct would show the server's address)."""
+    failures, reason = github.failures_in_a_row()
+    if failures < FAILOVER_AFTER:
+        return row, False
+    others = [p for p in await all_proxies(session) if p.id != row.id and p.last_ok]
+    if not others:
+        return row, False
+    # The next one after it in the list, wrapping around.
+    later = [p for p in others if (p.created_at, str(p.id)) > (row.created_at, str(row.id))]
+    backup = (later or others)[0]
+    now = datetime.now(UTC)
+    row.active, row.last_ok, row.last_checked_at = False, False, now
+    row.last_error = f"Stopped using it automatically after {failures} requests in a row failed: {reason}"[:300]
+    await session.flush()
+    backup.active = True
+    await session.flush()
+    log.warning("dev_search.proxy_failover", from_proxy=str(row.id), to_proxy=str(backup.id), failures=failures)
+    return backup, True
+
+
+@dataclass
+class Health:
+    requests: int = 0
+    limited: int = 0
+    blocked: int = 0
+    failed: int = 0
+
+    @property
+    def state(self) -> HealthState:
+        """unused, healthy, often_limited, blocked or failing: from the last 24 hours."""
+        if not self.requests:
+            return "unused"
+        if self.failed * 2 >= self.requests:
+            return "failing"
+        if self.blocked:
+            return "blocked"
+        if self.limited >= max(3, self.requests * OFTEN_LIMITED_SHARE):
+            return "often_limited"
+        return "healthy"
+
+
+async def health(session: AsyncSession) -> dict[uuid.UUID, Health]:
+    """Each proxy's counts over the last 24 hours, as saved (the worker saves them every few seconds)."""
+    since = datetime.now(UTC) - STATS_WINDOW
+    rows = await session.execute(
+        select(
+            GithubProxyStat.proxy_id,
+            *(func.sum(getattr(GithubProxyStat, k)) for k in github.STAT_KINDS),
+        )
+        .where(GithubProxyStat.hour >= since.replace(minute=0, second=0, microsecond=0))
+        .group_by(GithubProxyStat.proxy_id)
+    )
+    out: dict[uuid.UUID, Health] = {}
+    for proxy_id, *sums in rows:
+        out[proxy_id] = Health(*(int(x or 0) for x in sums))
+    return out

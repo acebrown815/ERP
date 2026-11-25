@@ -39,11 +39,46 @@ function lastCheck(p: GithubProxy) {
   );
 }
 
+type Usage = NonNullable<GithubProxy["usage"]>;
+
+const HEALTH: Record<Usage["state"], { label: string; variant: "success" | "warning" | "destructive" | "muted"; tip: string }> = {
+  unused: { label: "Not used", variant: "muted", tip: "No GitHub requests went through it in the last 24 hours" },
+  healthy: { label: "Healthy", variant: "success", tip: "GitHub answered normally" },
+  often_limited: { label: "Often limited", variant: "warning", tip: "GitHub's rate limits hit often: searches slow down by themselves; consider fewer searches at once" },
+  blocked: { label: "Blocked", variant: "destructive", tip: "GitHub refused this address (HTTP 451, or 403 without a limit): consider another proxy" },
+  failing: { label: "Failing", variant: "destructive", tip: "The proxy itself couldn't carry many requests (unreachable, or its plan expired)" },
+};
+
+/** The last 24 hours: requests through it and how GitHub answered. */
+function usageCell(u: GithubProxy["usage"]) {
+  if (!u) return <span className="text-muted-foreground">—</span>;
+  const h = HEALTH[u.state];
+  const n = (x: number) => x.toLocaleString();
+  const share = (x: number) => (u.requests ? ` (${Math.round((x / u.requests) * 100)}%)` : "");
+  return (
+    <span className="flex min-w-0 flex-col items-start gap-1" title={h.tip}>
+      <Badge variant={h.variant}>{h.label}</Badge>
+      {u.requests > 0 && (
+        <span className="text-xs text-muted-foreground">
+          {n(u.requests)} requests
+          {u.limited > 0 && <> · <span className="text-amber-600 dark:text-amber-500">{n(u.limited)} limited{share(u.limited)}</span></>}
+          {u.blocked > 0 && <> · <span className="text-destructive">{n(u.blocked)} blocked</span></>}
+          {u.failed > 0 && <> · <span className="text-destructive">{n(u.failed)} failed</span></>}
+        </span>
+      )}
+    </span>
+  );
+}
+
 /** GitHub → Proxies: the proxies GitHub requests can go through. One at a time is in use (or none: direct);
  * administrators add, check and switch them. Never the password: only scheme://host:port is shown. */
 export default function GithubProxiesPage() {
   const qc = useQueryClient();
-  const q = useQuery({ queryKey: ["dev-search", "proxies"], queryFn: () => api.get<GithubProxies>("/dev-search/proxies") });
+  const q = useQuery({
+    queryKey: ["dev-search", "proxies"],
+    queryFn: () => api.get<GithubProxies>("/dev-search/proxies"),
+    refetchInterval: 30_000, // the counts and an automatic switch show without reloading
+  });
   const [label, setLabel] = useState("");
   const [url, setUrl] = useState("");
   const [error, setError] = useState<string | undefined>();
@@ -117,8 +152,17 @@ export default function GithubProxiesPage() {
             </CardTitle>
             <CardDescription>
               Only scheme, host and port are shown; the password is stored encrypted. Tokens stay private either way: the connection to GitHub is encrypted through the proxy.
+              {" "}If the proxy in use stops carrying requests (unreachable, or its plan expired), the next one whose last check worked takes over. GitHub&apos;s limits and refusals are shown here but never switch it by itself: hopping addresses to get around them is what GitHub&apos;s abuse detection looks for.
               {!manage && " Only an administrator can add or switch proxies."}
             </CardDescription>
+            {inUse?.usage && ["often_limited", "blocked", "failing"].includes(inUse.usage.state) && (
+              <p role="alert" className="mt-2 flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-700 dark:text-amber-400">
+                <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden />
+                <span>
+                  The proxy in use, &quot;{inUse.label}&quot;, is {HEALTH[inUse.usage.state].label.toLowerCase()}: {HEALTH[inUse.usage.state].tip}.
+                </span>
+              </p>
+            )}
           </CardHeader>
           <CardContent className="p-0">
             {q.isError ? (
@@ -131,10 +175,11 @@ export default function GithubProxiesPage() {
               <Table className="table-fixed">
                 <THead>
                   <TR>
-                    <TH style={{ width: 200 }}>Name</TH>
+                    <TH style={{ width: 180 }}>Name</TH>
                     <TH>Address</TH>
-                    <TH style={{ width: 260 }}>Last check</TH>
-                    <TH style={{ width: 120 }}>Status</TH>
+                    <TH style={{ width: 250 }} title="How GitHub answered through it">Last 24 hours</TH>
+                    <TH style={{ width: 230 }}>Last check</TH>
+                    <TH style={{ width: 100 }}>Status</TH>
                     {manage && <TH style={{ width: 200 }} />}
                   </TR>
                 </THead>
@@ -143,6 +188,7 @@ export default function GithubProxiesPage() {
                     <TR key={p.id}>
                       <TD className="overflow-hidden"><p className="truncate font-medium" title={p.label}>{p.label}</p></TD>
                       <TD className="overflow-hidden"><p className="truncate font-mono text-xs" title={p.address}>{p.address}</p></TD>
+                      <TD className="overflow-hidden">{usageCell(p.usage)}</TD>
                       <TD className="overflow-hidden">{lastCheck(p)}</TD>
                       <TD>{p.active ? <Badge variant="success">In use</Badge> : <span className="text-muted-foreground">—</span>}</TD>
                       {manage && (

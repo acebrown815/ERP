@@ -65,6 +65,20 @@ class GithubProxy(UUIDPk, Timestamps, Base):
     last_error: Mapped[str | None] = mapped_column(String(300))
 
 
+class GithubProxyStat(Base):
+    """How GitHub answered the requests sent through a proxy, per hour: to tell when its address is limited or
+    refused often (GitHub -> Proxies)."""
+
+    __tablename__ = "github_proxy_stats"
+
+    proxy_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("github_proxies.id", ondelete="CASCADE"), primary_key=True)
+    hour: Mapped[datetime] = mapped_column(primary_key=True)  # the start of the hour (UTC)
+    requests: Mapped[int] = mapped_column(default=0)
+    limited: Mapped[int] = mapped_column(default=0)  # GitHub's rate limits (primary or secondary)
+    blocked: Mapped[int] = mapped_column(default=0)  # GitHub refused the address (HTTP 451, or 403 without a limit)
+    failed: Mapped[int] = mapped_column(default=0)  # the proxy itself: unreachable, login refused (expired), ...
+
+
 class DevSearchRun(UUIDPk, Timestamps, Base):
     __tablename__ = "dev_search_runs"
     __table_args__ = (

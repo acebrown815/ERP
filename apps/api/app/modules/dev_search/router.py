@@ -647,6 +647,16 @@ async def get_export(
 # ---- proxies for GitHub requests ------------------------------------------------------------------------------------
 
 
+class ProxyUsageOut(BaseModel):
+    """How GitHub answered through the proxy over the last 24 hours."""
+
+    requests: int
+    limited: int  # GitHub's rate limits
+    blocked: int  # GitHub refused the address (HTTP 451, or 403 without a limit)
+    failed: int  # the proxy itself couldn't carry the request (unreachable, expired)
+    state: Literal["unused", "healthy", "often_limited", "blocked", "failing"]
+
+
 class ProxyOut(BaseModel):
     """A proxy, as everyone sees it: never its password or full address."""
 
@@ -661,11 +671,26 @@ class ProxyOut(BaseModel):
     last_ip: str | None
     last_error: str | None
     created_at: datetime
+    usage: ProxyUsageOut | None = None
 
 
 class ProxiesOut(BaseModel):
     items: list[ProxyOut]
     can_manage: bool  # administrators add, check, switch and remove them
+
+
+async def _proxies_out(session: AsyncSession, user: CurrentUser) -> ProxiesOut:
+    rows = await proxies.all_proxies(session)
+    usage = await proxies.health(session)
+    items = []
+    for p in rows:
+        h = usage.get(p.id, proxies.Health())
+        out = ProxyOut.model_validate(p)
+        out.usage = ProxyUsageOut(
+            requests=h.requests, limited=h.limited, blocked=h.blocked, failed=h.failed, state=h.state
+        )
+        items.append(out)
+    return ProxiesOut(items=items, can_manage=proxies.can_manage(user))
 
 
 class ProxyIn(BaseModel):
@@ -679,9 +704,8 @@ class UseProxyIn(BaseModel):
 
 @router.get("/proxies", response_model=ProxiesOut)
 async def list_proxies(user: CurrentUser = User, session: AsyncSession = Depends(get_session)) -> ProxiesOut:
-    """The proxies GitHub requests can go through, and which one is in use."""
-    rows = await proxies.all_proxies(session)
-    return ProxiesOut(items=[ProxyOut.model_validate(p) for p in rows], can_manage=proxies.can_manage(user))
+    """The proxies GitHub requests can go through, which one is in use, and how GitHub answered through each."""
+    return await _proxies_out(session, user)
 
 
 @router.post("/proxies", response_model=ProxyOut, status_code=201)
@@ -708,8 +732,7 @@ async def use_proxy(
     """Switch the proxy every search uses (or none: direct). Takes effect within a second or two."""
     await proxies.use(session, user=user, proxy_id=body.proxy_id)
     await session.commit()
-    rows = await proxies.all_proxies(session)
-    return ProxiesOut(items=[ProxyOut.model_validate(p) for p in rows], can_manage=True)
+    return await _proxies_out(session, user)
 
 
 @router.delete("/proxies/{proxy_id}", status_code=204)
