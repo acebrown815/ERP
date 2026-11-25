@@ -60,6 +60,9 @@ class SnapshotCache:
         self._refreshing: asyncio.Task[None] | None = None
         self._snapshot: snap.Snapshot | None = None
         self._loaded_at = 0.0
+        # Bumped by invalidate(): a read that started before an invalidation doesn't count as fresh when it ends
+        # (e.g. a tab assigned to a platform while the sheet was being read).
+        self._generation = 0
         self._bid_tabs: list[BidTab] = []
         self._job_tabs: list[JobTab] = []
         self._taken: frozenset[str] = frozenset()
@@ -81,6 +84,7 @@ class SnapshotCache:
     def invalidate(self) -> None:
         """The next read goes to the sheets, e.g. after tabs were assigned to a platform."""
         self._loaded_at = float("-inf")
+        self._generation += 1
 
     def reread_soon(self) -> None:
         """Read the sheets again in the background, without making anyone wait: a large sheet takes minutes."""
@@ -106,7 +110,11 @@ class SnapshotCache:
 
     async def _refresh_logged(self) -> None:
         try:
-            await self.refresh()
+            # Invalidated while reading: read again, so the change isn't left waiting for the next age limit.
+            for _ in range(3):
+                await self.refresh()
+                if self._fresh(self.ttl):
+                    break
         except Exception:
             log.exception("bidding.refresh_failed")
 
@@ -141,6 +149,7 @@ class SnapshotCache:
         self._taken = frozenset(taken)
 
     async def _load(self) -> None:
+        generation = self._generation
         bid_tabs, job_tabs = await asyncio.gather(
             self._read(self.bids_reader, self._bids_state, "bids"),
             self._read(self.jobs_reader, self._jobs_state, "jobs"),
@@ -162,7 +171,7 @@ class SnapshotCache:
             jobs_source=snap.SourceState(**vars(self._jobs_state) | {"tabs_read": list(self._jobs_state.tabs_read)}),
             taken=self._taken,
         )
-        self._loaded_at = self._monotonic()
+        self._loaded_at = self._monotonic() if generation == self._generation else float("-inf")
         log.info(
             "bidding.sheets_read",
             bids=len(self._snapshot.bids),

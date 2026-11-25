@@ -4,6 +4,7 @@ two sheets, the in-memory cache and the numbers on the pages."""
 import asyncio
 import http.client
 import json
+import threading
 import uuid
 from dataclasses import replace
 from datetime import UTC, date, datetime
@@ -662,3 +663,28 @@ def test_settings_url_must_be_an_apps_script_web_app() -> None:
     ):
         assert check_url(bad, "u") is not None, bad
     assert hint("abcdefgh1234") == "…1234" and hint("") is None and hint("short") == "set"
+
+
+def test_an_invalidation_during_a_read_makes_the_cache_read_again() -> None:
+    """A tab assigned while the sheet is being read: that read doesn't count as fresh, so the change isn't lost."""
+    calls = [0]
+    started, release = threading.Event(), threading.Event()
+
+    def bids() -> list:
+        calls[0] += 1
+        if calls[0] == 1:
+            started.set()
+            release.wait(5)
+        return sample_bid_tabs()
+
+    cache = SnapshotCache(bids_reader=bids, jobs_reader=None, ttl_seconds=300, now=lambda: NOW)
+
+    async def run() -> None:
+        cache.reread_soon()  # the first assignment: a read starts in the background
+        await asyncio.to_thread(started.wait, 5)
+        cache.reread_soon()  # the second, while that read is still going
+        release.set()
+        await cache.get(force=True)
+        assert calls[0] == 2  # read again after the invalidation, not answered by the read that started before it
+
+    asyncio.run(run())
