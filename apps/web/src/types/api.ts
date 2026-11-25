@@ -3470,7 +3470,7 @@ export interface paths {
         };
         /**
          * Get Github Settings
-         * @description GitHub -> Settings: everyone with GitHub access sees them; administrators change them.
+         * @description The daily search limit, shown and changed on the Searches page by anyone with GitHub access.
          */
         get: operations["get_github_settings_api_v1_dev_search_settings_get"];
         /** Put Github Settings */
@@ -3784,7 +3784,7 @@ export interface paths {
         /**
          * Start Export
          * @description Send developers to one of your sheets; the background worker sends them in batches. As each batch reaches
-         *     the sheet, your status on them becomes Contacted (unless it's already Contacted, Replied or Not a fit).
+         *     the sheet, your status on them becomes Contacted where you had none (any status you set stays as it is).
          */
         post: operations["start_export_api_v1_dev_search_exports_post"];
         delete?: never;
@@ -18863,8 +18863,8 @@ export interface operations {
             query?: {
                 q?: string | null;
                 run_id?: string | null;
-                location?: string | null;
-                keyword?: string | null;
+                location?: string[] | null;
+                keyword?: string[] | null;
                 found_by?: string | null;
                 email_source?: ("profile" | "commit") | null;
                 lives_in?: string | null;
@@ -18875,7 +18875,7 @@ export interface operations {
                 added_from?: string | null;
                 added_to?: string | null;
                 sort?: "newest" | "oldest" | "followers" | "repos" | "name";
-                status?: ("none" | "seen" | "contacted" | "replied" | "not_fit") | null;
+                status?: string[] | null;
                 status_by?: "anyone" | "me";
                 exported?: ("any" | "none" | "me" | "not_me") | null;
                 page?: number;
@@ -18912,8 +18912,8 @@ export interface operations {
             query?: {
                 q?: string | null;
                 run_id?: string | null;
-                location?: string | null;
-                keyword?: string | null;
+                location?: string[] | null;
+                keyword?: string[] | null;
                 found_by?: string | null;
                 email_source?: ("profile" | "commit") | null;
                 lives_in?: string | null;
@@ -18924,7 +18924,7 @@ export interface operations {
                 added_from?: string | null;
                 added_to?: string | null;
                 sort?: "newest" | "oldest" | "followers" | "repos" | "name";
-                status?: ("none" | "seen" | "contacted" | "replied" | "not_fit") | null;
+                status?: string[] | null;
                 status_by?: "anyone" | "me";
                 exported?: ("any" | "none" | "me" | "not_me") | null;
             };
@@ -18959,8 +18959,8 @@ export interface operations {
             query?: {
                 q?: string | null;
                 run_id?: string | null;
-                location?: string | null;
-                keyword?: string | null;
+                location?: string[] | null;
+                keyword?: string[] | null;
                 found_by?: string | null;
                 email_source?: ("profile" | "commit") | null;
                 lives_in?: string | null;
@@ -18971,7 +18971,7 @@ export interface operations {
                 added_from?: string | null;
                 added_to?: string | null;
                 sort?: "newest" | "oldest" | "followers" | "repos" | "name";
-                status?: ("none" | "seen" | "contacted" | "replied" | "not_fit") | null;
+                status?: string[] | null;
                 status_by?: "anyone" | "me";
                 exported?: ("any" | "none" | "me" | "not_me") | null;
             };
@@ -19010,8 +19010,8 @@ export interface operations {
             query?: {
                 q?: string | null;
                 run_id?: string | null;
-                location?: string | null;
-                keyword?: string | null;
+                location?: string[] | null;
+                keyword?: string[] | null;
                 found_by?: string | null;
                 email_source?: ("profile" | "commit") | null;
                 lives_in?: string | null;
@@ -19022,7 +19022,7 @@ export interface operations {
                 added_from?: string | null;
                 added_to?: string | null;
                 sort?: "newest" | "oldest" | "followers" | "repos" | "name";
-                status?: ("none" | "seen" | "contacted" | "replied" | "not_fit") | null;
+                status?: string[] | null;
                 status_by?: "anyone" | "me";
                 exported?: ("any" | "none" | "me" | "not_me") | null;
             };
@@ -19077,8 +19077,8 @@ export interface operations {
             query?: {
                 q?: string | null;
                 run_id?: string | null;
-                location?: string | null;
-                keyword?: string | null;
+                location?: string[] | null;
+                keyword?: string[] | null;
                 found_by?: string | null;
                 email_source?: ("profile" | "commit") | null;
                 lives_in?: string | null;
@@ -19089,7 +19089,7 @@ export interface operations {
                 added_from?: string | null;
                 added_to?: string | null;
                 sort?: "newest" | "oldest" | "followers" | "repos" | "name";
-                status?: ("none" | "seen" | "contacted" | "replied" | "not_fit") | null;
+                status?: string[] | null;
                 status_by?: "anyone" | "me";
                 exported?: ("any" | "none" | "me" | "not_me") | null;
             };
@@ -19322,8 +19322,8 @@ export interface operations {
             query?: {
                 q?: string | null;
                 run_id?: string | null;
-                location?: string | null;
-                keyword?: string | null;
+                location?: string[] | null;
+                keyword?: string[] | null;
                 found_by?: string | null;
                 email_source?: ("profile" | "commit") | null;
                 lives_in?: string | null;
@@ -19334,7 +19334,7 @@ export interface operations {
                 added_from?: string | null;
                 added_to?: string | null;
                 sort?: "newest" | "oldest" | "followers" | "repos" | "name";
-                status?: ("none" | "seen" | "contacted" | "replied" | "not_fit") | null;
+                status?: string[] | null;
                 status_by?: "anyone" | "me";
                 exported?: ("any" | "none" | "me" | "not_me") | null;
             };

@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Pause, Play, Search, TriangleAlert, Users } from "lucide-react";
+import { Pause, Play, Search, Settings2, TriangleAlert, Users } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
@@ -11,12 +11,12 @@ import { PageHeader } from "@/components/erp/page-header";
 import { ErrorState, TableSkeleton } from "@/components/erp/states";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Textarea } from "@/components/ui/input";
+import { Select, Textarea } from "@/components/ui/input";
 import { Badge, Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/misc";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { api, ApiError } from "@/lib/api";
 import { tokensNotice } from "@/lib/github-tokens";
-import type { DevDuplicateCheck, DevSearchesToday, DevSearchRun, Page, SharedGithubToken } from "@/lib/types";
+import type { DevDuplicateCheck, DevSearchesToday, DevSearchRun, GithubSettings, Page, SharedGithubToken } from "@/lib/types";
 import { formatDateTime } from "@/lib/utils";
 
 // The lists the GitHub User Collector script started from; edit them before starting.
@@ -120,6 +120,7 @@ function NewRun({ latest }: { latest: DevSearchRun | undefined }) {
     refetchInterval: 60_000,
   });
   const usedUp = today.data?.left === 0;
+  const [limitOpen, setLimitOpen] = useState(false);
   const start = useMutation({
     mutationFn: (confirm: boolean) => api.post<DevSearchRun>("/dev-search/runs", { ...body(), confirm_duplicate: confirm }),
     onSuccess: () => {
@@ -151,21 +152,25 @@ function NewRun({ latest }: { latest: DevSearchRun | undefined }) {
           One location or skill per line. Every location is searched with every skill, up to 1,000 GitHub users each.
           {active(latest) && " Starting it stops the search in progress; you can resume that one later."}
         </CardDescription>
-        {today.data && today.data.limit !== null && (
-          usedUp ? (
-            <p role="alert" className="mt-2 flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-700 dark:text-amber-400">
-              <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
-              <span>
-                All {today.data.limit} of today&apos;s searches have been started (the limit is for everyone together, so GitHub isn&apos;t searched too often).
-                {" "}New searches can start again {formatDateTime(today.data.resets_at)}. A stopped search can still be resumed.
-              </span>
-            </p>
-          ) : (
-            <p className="mt-2 text-sm text-muted-foreground">
-              {today.data.used} of {today.data.limit} searches started today, everyone together; {today.data.left} left.
-              {" "}<Link href="/github/settings" className="underline underline-offset-2">Daily limit</Link>
-            </p>
-          )
+        {today.data && (
+          <div className="mt-2 flex flex-wrap items-start gap-2">
+            {usedUp ? (
+              <p role="alert" className="flex flex-1 items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-700 dark:text-amber-400">
+                <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
+                <span>
+                  All {today.data.limit} of today&apos;s searches have been started (the limit is for everyone together, so GitHub isn&apos;t searched too often).
+                  {" "}New searches can start again {formatDateTime(today.data.resets_at)}. A stopped search can still be resumed.
+                </span>
+              </p>
+            ) : (
+              <p className="py-1.5 text-sm text-muted-foreground">
+                {today.data.limit === null
+                  ? `${today.data.used} searches started today; no daily limit.`
+                  : `${today.data.used} of ${today.data.limit} searches started today, everyone together; ${today.data.left} left.`}
+              </p>
+            )}
+            <Button size="sm" variant="outline" onClick={() => setLimitOpen(true)} title="How many new searches may be started per day"><Settings2 /> Daily limit</Button>
+          </div>
         )}
       </CardHeader>
       <CardContent>
@@ -184,8 +189,58 @@ function NewRun({ latest }: { latest: DevSearchRun | undefined }) {
           </div>
         </form>
       </CardContent>
+      <DailyLimitDialog open={limitOpen} onClose={() => setLimitOpen(false)} />
       <DuplicateDialog check={duplicate} pending={start.isPending} onCancel={() => setDuplicate(null)} onConfirm={() => start.mutate(true)} />
     </Card>
+  );
+}
+
+/** Daily limit: how many new searches may be started per day, everyone together. Anyone with GitHub access sets it. */
+function DailyLimitDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ["dev-search", "settings"], queryFn: () => api.get<GithubSettings>("/dev-search/settings"), enabled: open });
+  const [perDay, setPerDay] = useState("");
+  useEffect(() => {
+    if (open && q.data) setPerDay(q.data.searches_per_day);
+  }, [open, q.data]);
+  const save = useMutation({
+    mutationFn: () => api.put<GithubSettings>("/dev-search/settings", { searches_per_day: perDay }),
+    onSuccess: (updated) => {
+      qc.setQueryData(["dev-search", "settings"], updated);
+      qc.invalidateQueries({ queryKey: ["dev-search", "searches-today"] });
+      toast.success("Daily limit saved");
+      onClose();
+    },
+    onError: (err) => toast.error(err instanceof ApiError ? err.message : "Could not save"),
+  });
+  const label = (v: string) => (v === "off" ? "No limit" : `${v} ${v === "1" ? "search" : "searches"} per day`);
+  return (
+    <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Daily search limit</DialogTitle>
+          <DialogDescription>
+            How many new searches may be started per day, everyone together, so GitHub isn&apos;t searched too often.
+            Resuming a stopped search doesn&apos;t count. The day starts at midnight in the company time zone. Changes are recorded with who made them.
+          </DialogDescription>
+        </DialogHeader>
+        {q.isError ? (
+          <ErrorState error={q.error} onRetry={() => q.refetch()} />
+        ) : (
+          <FormField id="searches_per_day" label="New searches per day">
+            <Select id="searches_per_day" value={perDay} disabled={!q.data} onChange={(e) => setPerDay(e.target.value)}>
+              {(q.data?.choices ?? []).map((v) => (
+                <option key={v} value={v}>{label(v)}</option>
+              ))}
+            </Select>
+          </FormField>
+        )}
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose}>Cancel</Button>
+          <Button disabled={!q.data || save.isPending || perDay === q.data.searches_per_day} onClick={() => save.mutate()}>Save</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 

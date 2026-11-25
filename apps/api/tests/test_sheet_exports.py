@@ -218,8 +218,8 @@ async def test_exporting_every_match_marks_them_contacted_and_a_failing_sheet_is
     await drain(now=now + timedelta(minutes=4))  # then goes through
     state = (await admin.get(f"{DS}/exports/{started.json()['id']}")).json()
     assert (state["status"], state["added"], state["error"]) == ("done", 4, None)
-    # In the sheet: the exporter's status is Contacted, unless it was already further along; others' stay.
-    assert await my_marks(admin) == {"ann": "contacted", "bob": "replied", "cid": "contacted", "dee": "not_fit"}
+    # In the sheet: the exporter's status becomes Contacted only where they had none; any status set stays.
+    assert await my_marks(admin) == {"ann": "seen", "bob": "replied", "cid": "contacted", "dee": "not_fit"}
     assert (await my_marks(other))["cid"] == "seen"
 
     # A sheet that keeps failing fails the export, with why.

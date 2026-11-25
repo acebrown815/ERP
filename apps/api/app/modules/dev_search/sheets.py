@@ -294,17 +294,13 @@ async def exported_to(session: AsyncSession, candidate_ids: list[uuid.UUID]) -> 
 
 
 async def _mark_contacted(session: AsyncSession, user_id: uuid.UUID, ids: list[uuid.UUID], now: datetime) -> None:
-    """In a sheet, they're on its way to being emailed: the exporter's status becomes Contacted where they had none
-    or Seen. Contacted, Replied and Not a fit stay as they are."""
+    """In a sheet, they're on its way to being emailed: the exporter's status becomes Contacted where they had none.
+    A status they set (Seen, Contacted, Replied, Not a fit) stays as it is."""
     stmt = insert(DevCandidateMark).values(
         [{"candidate_id": cid, "user_id": user_id, "status": "contacted", "updated_at": now} for cid in ids]
     )
     await session.execute(
-        stmt.on_conflict_do_update(
-            index_elements=[DevCandidateMark.candidate_id, DevCandidateMark.user_id],
-            set_={"status": stmt.excluded.status, "updated_at": stmt.excluded.updated_at},
-            where=DevCandidateMark.status == "seen",
-        )
+        stmt.on_conflict_do_nothing(index_elements=[DevCandidateMark.candidate_id, DevCandidateMark.user_id])
     )
 
 

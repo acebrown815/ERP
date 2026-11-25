@@ -250,14 +250,14 @@ async def test_the_same_search_again_needs_confirming(
 async def test_searches_per_day_are_limited_for_everyone_together(
     admin: httpx.AsyncClient, client_as: ClientFactory, gh: FakeGitHub
 ) -> None:
-    # Set in GitHub -> Settings: administrators change it, everyone with GitHub access sees it.
+    # Set on the Searches page by anyone with GitHub access (audited); only the listed values.
     me = await sourcer(admin, client_as)
     shown = (await me.get(f"{DS}/settings")).json()
-    assert shown == {"searches_per_day": "3", "choices": ["1", "2", "3", "5", "10", "20", "off"], "can_edit": False}
-    assert (await me.put(f"{DS}/settings", json={"searches_per_day": "20"})).status_code == 403
-    assert (await admin.put(f"{DS}/settings", json={"searches_per_day": "7"})).status_code == 422
-    changed = await admin.put(f"{DS}/settings", json={"searches_per_day": "2"})
-    assert changed.status_code == 200 and changed.json()["searches_per_day"] == "2" and changed.json()["can_edit"]
+    assert shown == {"searches_per_day": "3", "choices": ["1", "2", "3", "5", "10", "20", "off"], "can_edit": True}
+    assert (await me.put(f"{DS}/settings", json={"searches_per_day": "7"})).status_code == 422
+    changed = await me.put(f"{DS}/settings", json={"searches_per_day": "2"})
+    assert changed.status_code == 200 and changed.json()["searches_per_day"] == "2"
+    assert (await (await client_as(None)).put(f"{DS}/settings", json={"searches_per_day": "off"})).status_code == 403
     await admin.post(f"{DS}/tokens", json={"token": GOOD})
     assert (await me.get(f"{DS}/searches-today")).json() | {"resets_at": None} == {
         "limit": 2,
@@ -313,6 +313,9 @@ async def test_the_developer_list_searches_filters_and_sorts(admin: httpx.AsyncC
     assert await logins(hireable="true") == ["ann"]
     assert await logins(has_website="true") == ["bob"]
     assert await logins(keyword="rust") == ["cid"] and await logins(location="Texas", keyword="rust") == []
+    # Several skills or locations: any of them.
+    assert sorted(await logins(keyword=["rust", "python"])) == ["ann", "bob", "cid"]
+    assert await logins(location=["Ohio", "Utah"]) == ["cid"]
     today = datetime.now(UTC).date()
     assert len(await logins(added_from=today.isoformat(), added_to=today.isoformat())) == 3
     assert await logins(added_from=(today + timedelta(days=1)).isoformat()) == []
@@ -369,6 +372,11 @@ async def test_everyone_marks_developers_in_bulk_and_filters_and_exports_by_stat
     assert await logins(admin, status="none", status_by="me") == ["ann", "bob"]
     assert await logins(employee, status="seen", status_by="me") == ["ann"]
     assert (await admin.get(f"{DS}/candidates", params={"status": "maybe"})).status_code == 422
+    # Several statuses: any of them; "me:" ones by me, the others by anyone.
+    assert await logins(admin, status=["contacted", "not_fit"]) == ["bob", "cid"]
+    assert await logins(employee, status=["me:seen", "me:none"]) == ["ann", "cid"]
+    assert await logins(admin, status=["me:none", "replied"]) == ["ann", "bob"]
+    assert (await admin.get(f"{DS}/candidates", params={"status": "me:maybe"})).status_code == 422
     counts = (await employee.get(f"{DS}/candidates/status-counts", params={"status_by": "me"})).json()
     assert counts == {"none": 1, "seen": 1, "contacted": 1, "replied": 0, "not_fit": 0}
     counts = (await employee.get(f"{DS}/candidates/status-counts", params={"status": "seen"})).json()

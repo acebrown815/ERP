@@ -161,7 +161,6 @@ export const NAV: NavSection[] = [
       { label: "Tokens", href: "/github/tokens", icon: KeyRound, anyOf: ["dev_search.use"] },
       { label: "Proxies", href: "/github/proxies", icon: Network, anyOf: ["dev_search.use"] },
       { label: "My Sheets", href: "/github/sheets", icon: FileSpreadsheet, anyOf: ["dev_search.use"] },
-      { label: "Settings", href: "/github/settings", icon: SlidersHorizontal, anyOf: ["dev_search.use"] },
     ],
   },
   {

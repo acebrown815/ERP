@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import lookup
 from app.core.db import get_session
+from app.core.errors import ValidationFailed, field_error
 from app.core.pagination import Page, PageParams, page_params, paginate
 from app.modules.auth.api import CurrentUser, active_user_ids, get_user, require
 from app.modules.dev_search import proxies, service, sheets
@@ -287,7 +288,7 @@ async def searches_today(_: CurrentUser = User, session: AsyncSession = Depends(
 class GithubSettingsOut(BaseModel):
     searches_per_day: str  # "1" .. "20", or "off": no limit
     choices: list[str]
-    can_edit: bool  # administrators
+    can_edit: bool  # anyone with GitHub access
 
 
 class GithubSettingsIn(BaseModel):
@@ -297,14 +298,14 @@ class GithubSettingsIn(BaseModel):
 async def _settings_out(session: AsyncSession, user: CurrentUser) -> GithubSettingsOut:
     value = await settings.policy(session, service.SEARCHES_PER_DAY)
     choices = [*sorted(settings.POLICY_VALUES[service.SEARCHES_PER_DAY] - {"off"}, key=int), "off"]
-    return GithubSettingsOut(searches_per_day=str(value), choices=choices, can_edit=service.sees_all(user))
+    return GithubSettingsOut(searches_per_day=str(value), choices=choices, can_edit=True)
 
 
 @router.get("/settings", response_model=GithubSettingsOut)
 async def get_github_settings(
     user: CurrentUser = User, session: AsyncSession = Depends(get_session)
 ) -> GithubSettingsOut:
-    """GitHub -> Settings: everyone with GitHub access sees them; administrators change them."""
+    """The daily search limit, shown and changed on the Searches page by anyone with GitHub access."""
     return await _settings_out(session, user)
 
 
@@ -365,8 +366,8 @@ async def resume_run(
 def _filter(
     q: Annotated[str | None, Query(max_length=100)] = None,
     run_id: uuid.UUID | None = None,
-    location: Annotated[str | None, Query(max_length=200)] = None,
-    keyword: Annotated[str | None, Query(max_length=200)] = None,
+    location: Annotated[list[str] | None, Query(max_length=200)] = None,  # any of them
+    keyword: Annotated[list[str] | None, Query(max_length=200)] = None,  # any of them
     found_by: uuid.UUID | None = None,
     email_source: Literal["profile", "commit"] | None = None,
     lives_in: Annotated[str | None, Query(max_length=200)] = None,
@@ -377,20 +378,25 @@ def _filter(
     added_from: date | None = None,
     added_to: date | None = None,
     sort: Literal["newest", "oldest", "followers", "repos", "name"] = "newest",
-    status: Literal["none", "seen", "contacted", "replied", "not_fit"] | None = None,
+    # Any of: none / seen / contacted / replied / not_fit (by anyone, or as status_by), or "me:" + one (by me).
+    status: Annotated[list[str] | None, Query(max_length=40)] = None,
     status_by: Literal["anyone", "me"] = "anyone",
     exported: Literal["any", "none", "me", "not_me"] | None = None,
     user: CurrentUser = User,
 ) -> service.CandidateFilter:
+    statuses = [s for s in status or [] if s]
+    bad = [s for s in statuses if not service.STATUS_FILTER.match(s)]
+    if bad:
+        raise ValidationFailed("Unknown status", errors=[field_error("status", f"Unknown status: {bad[0]}")])
     return service.CandidateFilter(
         exported=exported,
-        status=status,
+        status=statuses,
         status_by=status_by,
         viewer_id=user.id,
         q=q,
         run_id=run_id,
-        location=location,
-        keyword=keyword,
+        location=[v for v in location or [] if v][:200],
+        keyword=[v for v in keyword or [] if v][:200],
         found_by=found_by,
         email_source=email_source,
         lives_in=lives_in,
@@ -684,7 +690,7 @@ async def start_export(
     session: AsyncSession = Depends(get_session),
 ) -> ExportOut:
     """Send developers to one of your sheets; the background worker sends them in batches. As each batch reaches
-    the sheet, your status on them becomes Contacted (unless it's already Contacted, Replied or Not a fit)."""
+    the sheet, your status on them becomes Contacted where you had none (any status you set stays as it is)."""
     ids = await service.matching_ids(session, f) if body.all_matching else body.ids
     export = await sheets.start_export(session, user=user, webhook_id=body.webhook_id, candidate_ids=ids)
     await session.commit()

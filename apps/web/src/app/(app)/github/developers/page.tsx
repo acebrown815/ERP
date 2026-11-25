@@ -10,6 +10,7 @@ import { toast } from "sonner";
 
 import { ConfirmDialog } from "@/components/erp/confirm-dialog";
 import { DataTable } from "@/components/erp/data-table";
+import { MultiSelect, type MultiOption } from "@/components/erp/multi-select";
 import { PageHeader } from "@/components/erp/page-header";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -58,14 +59,6 @@ function ExportedTo({ exports }: { exports: DevExportedTo[] }) {
   );
 }
 
-const EXPORTED = [
-  { value: "", label: "Exported or not" },
-  { value: "none", label: "Not exported by anyone" },
-  { value: "not_me", label: "Not exported by me" },
-  { value: "any", label: "Exported by anyone" },
-  { value: "me", label: "Exported by me" },
-];
-
 const PAGE_SIZES = [50, 100, 200];
 const SORTS = [
   { value: "newest", label: "Newest first" },
@@ -81,10 +74,15 @@ const SOURCES: { value: EmailSource; label: string; hint: string }[] = [
   { value: "commit", label: "From a commit", hint: "Not public on their profile: taken from one of their public commits" },
 ];
 // Filters kept in the address (shareable, survive a reload). Values are strings; "" = not set.
-const FILTER_KEYS = ["q", "keyword", "location", "email_source", "status", "status_by", "exported", "lives_in", "min_followers", "min_repos", "hireable", "has_website", "added_from", "added_to"] as const;
+const FILTER_KEYS = ["q", "email_source", "lives_in", "min_followers", "min_repos", "hireable", "has_website", "added_from", "added_to"] as const;
+// Filters that take several values (any of them), each repeated in the address: ?keyword=python&keyword=rust.
+// A status is "contacted" (by anyone) or "me:contacted" (by me); "none" is not marked.
+const LIST_KEYS = ["keyword", "location", "status"] as const;
 const MORE_KEYS = ["lives_in", "min_followers", "min_repos", "hireable", "has_website", "added_from", "added_to"] as const;
 type FilterKey = (typeof FILTER_KEYS)[number];
+type ListKey = (typeof LIST_KEYS)[number];
 type Filters = Record<FilterKey, string>;
+type Lists = Record<ListKey, string[]>;
 
 /** One line of text, cut to its cell's width; the whole text shows on hover. A link when given `href`. */
 function Clip({ text, href, className, title, newTab = true }: { text: string; href?: string; className?: string; title?: string; newTab?: boolean }) {
@@ -96,16 +94,28 @@ function Clip({ text, href, className, title, newTab = true }: { text: string; h
   );
 }
 
-/** A text box that reports what's typed once typing pauses, so a list of thousands isn't asked for on every key. */
-function TypingInput({ value, onChange, delay = 350, ...props }: { value: string; onChange: (v: string) => void; delay?: number } & Omit<InputHTMLAttributes<HTMLInputElement>, "value" | "onChange">) {
+/** A text box that applies what's typed on Enter (or, with `applyOnBlur`, when leaving it), not on every key: the list
+ * isn't asked for while typing, so the page stays still. Escape puts back what's applied. */
+function EnterInput({ value, onChange, applyOnBlur = false, ...props }: { value: string; onChange: (v: string) => void; applyOnBlur?: boolean } & Omit<InputHTMLAttributes<HTMLInputElement>, "value" | "onChange">) {
   const [text, setText] = useState(value);
   useEffect(() => setText(value), [value]);
-  useEffect(() => {
-    if (text === value) return;
-    const t = setTimeout(() => onChange(text), delay);
-    return () => clearTimeout(t);
-  }, [text]); // eslint-disable-line react-hooks/exhaustive-deps
-  return <Input value={text} onChange={(e) => setText(e.target.value)} {...props} />;
+  const apply = () => {
+    if (text.trim() !== value) onChange(text);
+  };
+  return (
+    <Input
+      value={text}
+      onChange={(e) => setText(e.target.value)}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          apply();
+        } else if (e.key === "Escape") setText(value);
+      }}
+      onBlur={applyOnBlur ? apply : undefined}
+      {...props}
+    />
+  );
 }
 
 function Developers() {
@@ -113,6 +123,7 @@ function Developers() {
   const pathname = usePathname();
   const params = useSearchParams();
   const filters = Object.fromEntries(FILTER_KEYS.map((k) => [k, params.get(k) ?? ""])) as Filters;
+  const lists = Object.fromEntries(LIST_KEYS.map((k) => [k, params.getAll(k).filter(Boolean)])) as Lists;
   const sort = params.get("sort") || "newest";
   const page = Math.max(1, Number(params.get("page")) || 1);
   const pageSize = PAGE_SIZES.includes(Number(params.get("page_size"))) ? Number(params.get("page_size")) : PAGE_SIZES[0]!;
@@ -120,11 +131,12 @@ function Developers() {
   const [moreOpen, setMoreOpen] = useState(moreActive > 0);
 
   /** Changes filters in the address; any change but the page goes back to page 1. */
-  const set = (patch: Partial<Filters & { sort: string; page: string; page_size: string }>) => {
+  const set = (patch: Partial<Filters & Lists & { sort: string; page: string; page_size: string }>) => {
     const next = new URLSearchParams(params.toString());
     for (const [k, v] of Object.entries(patch)) {
-      if (v) next.set(k, v);
-      else next.delete(k);
+      next.delete(k);
+      if (Array.isArray(v)) v.forEach((item) => next.append(k, item));
+      else if (v) next.set(k, v);
     }
     if (!("page" in patch)) next.delete("page");
     const qs = next.toString();
@@ -132,9 +144,11 @@ function Developers() {
   };
   const clearAll = () => router.replace(pathname, { scroll: false });
 
-  const query = Object.fromEntries(Object.entries(filters).filter(([, v]) => v)) as Partial<Filters>;
+  const query = {
+    ...Object.fromEntries(Object.entries(filters).filter(([, v]) => v)),
+    ...Object.fromEntries(Object.entries(lists).filter(([, v]) => v.length)),
+  } as Partial<Filters & Lists>;
   const others = Object.fromEntries(Object.entries(query).filter(([k]) => k !== "email_source"));
-  const byMe = filters.status_by === "me";
   const queryKey = JSON.stringify([query, sort]);
 
   // Developers ticked (kept across pages), or every developer matching the filters.
@@ -205,7 +219,7 @@ function Developers() {
     refetchInterval: 30000,
   });
   // Counts in the status dropdown (by anyone, and mine), for the other filters as they are.
-  const othersButStatus = Object.fromEntries(Object.entries(query).filter(([k]) => k !== "status" && k !== "status_by"));
+  const othersButStatus = Object.fromEntries(Object.entries(query).filter(([k]) => k !== "status"));
   const countsBy = (by: "anyone" | "me") => ({
     queryKey: ["dev-search", "status-counts", by, othersButStatus],
     queryFn: () => api.get<DevStatusCounts>("/dev-search/candidates/status-counts", { ...othersButStatus, status_by: by }),
@@ -215,9 +229,21 @@ function Developers() {
   const anyoneCounts = useQuery(countsBy("anyone"));
   const myCounts = useQuery(countsBy("me"));
   const facets = useQuery({ queryKey: ["dev-search", "facets"], queryFn: () => api.get<DevFacets>("/dev-search/candidates/facets"), refetchInterval: 60000 });
-  const exportQs = new URLSearchParams({ ...(query as Record<string, string>), sort });
+  const exportQs = new URLSearchParams();
+  for (const [k, v] of Object.entries({ ...query, sort })) (Array.isArray(v) ? v : [v]).forEach((item) => exportQs.append(k, item));
+  const facetOptions = (fs: { value: string; count: number }[] | undefined): MultiOption[] =>
+    (fs ?? []).map((f) => ({ value: f.value, label: f.value, hint: f.count.toLocaleString() }));
+  const statusOptions: MultiOption[] = (["anyone", "me"] as const).flatMap((by) => {
+    const counts = by === "me" ? myCounts.data : anyoneCounts.data;
+    const prefix = by === "me" ? "me:" : "";
+    const who = by === "me" ? "by me" : "by anyone";
+    return [
+      { value: `${prefix}none`, label: `Not marked ${who}`, hint: counts?.none.toLocaleString() },
+      ...STATUSES.map((st) => ({ value: `${prefix}${st.value}`, label: `${st.label} ${who}`, hint: counts?.[st.value].toLocaleString() })),
+    ];
+  });
   const count = (s: EmailSource) => (sources.data ? (s === "" ? sources.data.profile + sources.data.commit : sources.data[s]) : undefined);
-  const anyFilter = Object.keys(query).some((k) => k !== "status_by");
+  const anyFilter = Object.keys(query).length > 0;
   const pageIds = useMemo(() => (list.data?.items ?? []).map((c) => c.id), [list.data]);
   const pageAllTicked = pageIds.length > 0 && pageIds.every((id) => selected.has(id));
   const toggle = (ids: string[], on: boolean) => {
@@ -353,12 +379,13 @@ function Developers() {
           <div className="flex flex-wrap items-center gap-3">
             <div className="relative min-w-0 flex-1 basis-64">
               <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
-              <TypingInput
+              <EnterInput
                 className="pl-8"
-                placeholder='Search name, email, company, bio, location… (several words, or "a phrase")'
+                placeholder='Search name, email, company, bio, location… and press Enter (several words, or "a phrase")'
                 value={filters.q}
                 onChange={(v) => set({ q: v.trim() })}
-                aria-label="Search developers"
+                aria-label="Search developers (press Enter)"
+                enterKeyHint="search"
               />
             </div>
             <Select className="w-full sm:w-48" value={sort} onChange={(e) => set({ sort: e.target.value === "newest" ? "" : e.target.value })} aria-label="Sort">
@@ -368,14 +395,12 @@ function Developers() {
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
-            <Select className="w-full sm:w-48" value={filters.keyword} onChange={(e) => set({ keyword: e.target.value })} aria-label="Skill">
-              <option value="">Any skill</option>
-              {facets.data?.keywords.map((f) => <option key={f.value} value={f.value}>{f.value} ({f.count.toLocaleString()})</option>)}
-            </Select>
-            <Select className="w-full sm:w-52" value={filters.location} onChange={(e) => set({ location: e.target.value })} aria-label="Searched location">
-              <option value="">Any searched location</option>
-              {facets.data?.locations.map((f) => <option key={f.value} value={f.value}>{f.value} ({f.count.toLocaleString()})</option>)}
-            </Select>
+            <div className="w-full sm:w-48" title="Skill searched; ticking several shows developers found with any of them">
+              <MultiSelect placeholder="Any skill" noun="skills" options={facetOptions(facets.data?.keywords)} value={lists.keyword} onChange={(keyword) => set({ keyword })} />
+            </div>
+            <div className="w-full sm:w-52" title="Location searched; ticking several shows developers found in any of them">
+              <MultiSelect placeholder="Any searched location" noun="locations" options={facetOptions(facets.data?.locations)} value={lists.location} onChange={(location) => set({ location })} />
+            </div>
             <Select
               className="w-full sm:w-48"
               value={filters.email_source}
@@ -389,34 +414,9 @@ function Developers() {
                 </option>
               ))}
             </Select>
-            <Select
-              className="w-full sm:w-56"
-              value={filters.status ? `${byMe ? "me" : "anyone"}:${filters.status}` : ""}
-              onChange={(e) => {
-                const [by, status] = e.target.value ? e.target.value.split(":") : ["", ""];
-                set({ status, status_by: by === "me" ? "me" : "" });
-              }}
-              aria-label="Status"
-              title="Your own status, or anyone's on the team"
-            >
-              <option value="">Any status</option>
-              {(["anyone", "me"] as const).map((by) => {
-                const counts = by === "me" ? myCounts.data : anyoneCounts.data;
-                return (
-                  <optgroup key={by} label={by === "me" ? "My status" : "Status by anyone"}>
-                    <option value={`${by}:none`}>{by === "me" ? "Not marked by me" : "Not marked by anyone"}{withCount(counts?.none)}</option>
-                    {STATUSES.map((s) => (
-                      <option key={s.value} value={`${by}:${s.value}`}>
-                        {s.label}{by === "me" ? " by me" : ""}{withCount(counts?.[s.value])}
-                      </option>
-                    ))}
-                  </optgroup>
-                );
-              })}
-            </Select>
-            <Select className="w-full sm:w-52" value={filters.exported} onChange={(e) => set({ exported: e.target.value })} aria-label="Exported to a sheet" title="Whether they were sent to a Google Sheet">
-              {EXPORTED.map((o) => <option key={o.value || "all"} value={o.value}>{o.label}</option>)}
-            </Select>
+            <div className="w-full sm:w-56" title="Your own status, or anyone's on the team; ticking several shows developers with any of them">
+              <MultiSelect placeholder="Any status" noun="statuses" options={statusOptions} value={lists.status} onChange={(status) => set({ status })} />
+            </div>
             <Button variant={moreOpen || moreActive ? "secondary" : "outline"} aria-expanded={moreOpen} onClick={() => setMoreOpen((o) => !o)}>
               <SlidersHorizontal /> More filters{moreActive > 0 && <Badge className="ml-1">{moreActive}</Badge>}
             </Button>
@@ -427,15 +427,15 @@ function Developers() {
             <div className="grid gap-3 rounded-md border bg-muted/30 p-3 sm:grid-cols-2 lg:grid-cols-4">
               <div className="flex flex-col gap-1">
                 <Label htmlFor="lives_in">Lives in</Label>
-                <TypingInput id="lives_in" placeholder="e.g. Austin, Berlin" value={filters.lives_in} onChange={(v) => set({ lives_in: v.trim() })} />
+                <EnterInput applyOnBlur id="lives_in" placeholder="e.g. Austin, Berlin" value={filters.lives_in} onChange={(v) => set({ lives_in: v.trim() })} />
               </div>
               <div className="flex flex-col gap-1">
                 <Label htmlFor="min_followers">At least … followers</Label>
-                <TypingInput id="min_followers" type="number" min={0} inputMode="numeric" placeholder="0" value={filters.min_followers} onChange={(v) => set({ min_followers: Number(v) > 0 ? String(Math.floor(Number(v))) : "" })} />
+                <EnterInput applyOnBlur id="min_followers" type="number" min={0} inputMode="numeric" placeholder="0" value={filters.min_followers} onChange={(v) => set({ min_followers: Number(v) > 0 ? String(Math.floor(Number(v))) : "" })} />
               </div>
               <div className="flex flex-col gap-1">
                 <Label htmlFor="min_repos">At least … repositories</Label>
-                <TypingInput id="min_repos" type="number" min={0} inputMode="numeric" placeholder="0" value={filters.min_repos} onChange={(v) => set({ min_repos: Number(v) > 0 ? String(Math.floor(Number(v))) : "" })} />
+                <EnterInput applyOnBlur id="min_repos" type="number" min={0} inputMode="numeric" placeholder="0" value={filters.min_repos} onChange={(v) => set({ min_repos: Number(v) > 0 ? String(Math.floor(Number(v))) : "" })} />
               </div>
               <div className="flex flex-col justify-end gap-2">
                 <label className="flex items-center gap-2 text-sm">
@@ -554,7 +554,7 @@ function Developers() {
                 )}
               </div>
               <p className="text-sm">
-                Once they&apos;re in the sheet, your status on them becomes <Badge variant="default">Contacted</Badge>. A status of Replied or Not a fit stays as it is.
+                Once they&apos;re in the sheet, your status on them becomes <Badge variant="default">Contacted</Badge> where you had none. A status you already set stays as it is.
               </p>
               <p className="text-xs text-muted-foreground">Emails from a commit are labelled as such in the sheet (email_source = commit), and are emailed like the others.</p>
             </div>

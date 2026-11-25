@@ -16,7 +16,7 @@ import io
 import random
 import re
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -241,13 +241,12 @@ async def searches_today(session: AsyncSession) -> DailySearches:
     )
 
 
-SEARCHES_PER_DAY = "dev_searches_per_day"  # kept in the company policies; set from GitHub -> Settings
+SEARCHES_PER_DAY = "dev_searches_per_day"  # kept in the company policies; set from GitHub -> Searches
 
 
 async def set_searches_per_day(session: AsyncSession, user: CurrentUser, value: str) -> None:
-    """Administrators only: the limit is everyone's. Validated (and audited) by the settings module."""
-    if not sees_all(user):
-        raise Forbidden("Only an administrator can change the GitHub settings")
+    """Anyone with GitHub access (the route requires it), from the Searches page. Validated, and audited with
+    who changed it, by the settings module."""
     company = await settings.get_company(session)
     await settings.update_company(
         session, actor_id=user.id, version=company.version, changes={"policies": {SEARCHES_PER_DAY: value}}
@@ -391,8 +390,8 @@ def total_searches(run: DevSearchRun) -> int:
 class CandidateFilter:
     q: str | None = None
     run_id: uuid.UUID | None = None
-    location: str | None = None
-    keyword: str | None = None
+    location: list[str] = field(default_factory=list)  # any of these searched locations
+    keyword: list[str] = field(default_factory=list)  # any of these skills
     found_by: uuid.UUID | None = None
     email_source: str | None = None  # "profile" (public on their profile) or "commit" (taken from a public commit)
     lives_in: str | None = None  # text in the location on their GitHub profile
@@ -403,8 +402,9 @@ class CandidateFilter:
     added_from: date | None = None  # saved on or after this day (UTC)
     added_to: date | None = None  # saved on or before this day (UTC)
     sort: str = "newest"  # see SORTS
-    # Marks: a status in MARK_STATUSES, or "none" (not marked); by "anyone" (default) or by "me" (viewer_id).
-    status: str | None = None
+    # Marks, any of: a status in MARK_STATUSES or "none" (not marked), by anyone; prefixed "me:" (e.g. "me:none"),
+    # by the viewer (viewer_id). Unprefixed ones follow status_by ("anyone", or "me"), which also sets status_counts'.
+    status: list[str] = field(default_factory=list)
     status_by: str = "anyone"
     viewer_id: uuid.UUID | None = None
     # Exported to a sheet: "any" / "none" (by anyone), "me" / "not_me" (by the viewer).
@@ -447,10 +447,14 @@ def _word_matches(word: str) -> Any:
     )
 
 
-def _marked(f: CandidateFilter, status: str | None) -> Any:
-    """Developers with a mark (of `status`, or any status when None), by the viewer or by anyone, as f.status_by."""
+STATUS_FILTER = re.compile(r"^(?:(me|anyone):)?(none|" + "|".join(MARK_STATUSES) + r")$")
+
+
+def _marked(f: CandidateFilter, status: str | None, by: str | None = None) -> Any:
+    """Developers with a mark (of `status`, or any status when None), by the viewer or by anyone (`by`, else
+    f.status_by)."""
     mark = select(DevCandidateMark.candidate_id).where(DevCandidateMark.candidate_id == DevCandidate.id)
-    if f.status_by == "me":
+    if (by or f.status_by) == "me":
         mark = mark.where(DevCandidateMark.user_id == f.viewer_id)
     if status is not None:
         mark = mark.where(DevCandidateMark.status == status)
@@ -467,10 +471,14 @@ def candidates_stmt(f: CandidateFilter) -> Select[Any]:
                 DevSheetExport.user_id == f.viewer_id
             )
         stmt = stmt.where(sent.exists() if f.exported in ("any", "me") else ~sent.exists())
-    if f.status == "none":
-        stmt = stmt.where(~_marked(f, None))
-    elif f.status in MARK_STATUSES:
-        stmt = stmt.where(_marked(f, f.status))
+    clauses = []
+    for token in f.status:
+        found = STATUS_FILTER.match(token)
+        if found:
+            by, status = found.groups()
+            clauses.append(~_marked(f, None, by) if status == "none" else _marked(f, status, by))
+    if clauses:
+        stmt = stmt.where(or_(*clauses))
     if f.lives_in and f.lives_in.strip():
         stmt = stmt.where(DevCandidate.location.ilike(_like(f.lives_in.strip()), escape="\\"))
     if f.min_followers:
@@ -494,9 +502,9 @@ def candidates_stmt(f: CandidateFilter) -> Select[Any]:
     if f.run_id:
         stmt = stmt.where(DevCandidate.run_id == f.run_id)
     if f.location:
-        stmt = stmt.where(DevCandidate.found_location == f.location)
+        stmt = stmt.where(DevCandidate.found_location.in_(f.location))
     if f.keyword:
-        stmt = stmt.where(DevCandidate.found_keyword == f.keyword)
+        stmt = stmt.where(DevCandidate.found_keyword.in_(f.keyword))
     if f.q and f.q.strip():
         # Every word must match somewhere (name, login, email, location, company, bio, website, the search that found
         # them): "python berlin" finds Python people in Berlin. "Exact phrases" in quotes stay one word.
@@ -562,7 +570,7 @@ async def email_sources(session: AsyncSession, f: CandidateFilter) -> dict[str, 
 async def status_counts(session: AsyncSession, f: CandidateFilter) -> dict[str, int]:
     """Of the developers matching `f` (whatever its status), how many are not marked and how many have each status,
     by the viewer or by anyone (f.status_by). By anyone, a developer two people marked differently counts in both."""
-    rest = CandidateFilter(**{**f.__dict__, "status": None})
+    rest = CandidateFilter(**{**f.__dict__, "status": []})
     matching = candidates_stmt(rest).order_by(None).with_only_columns(DevCandidate.id).subquery()
     mark = select(DevCandidateMark.candidate_id).where(DevCandidateMark.candidate_id == matching.c.id)
     if f.status_by == "me":
