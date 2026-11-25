@@ -556,7 +556,7 @@ function Developers() {
               <p className="text-sm">
                 Once they&apos;re in the sheet, your status on them becomes <Badge variant="default">Contacted</Badge>. A status of Replied or Not a fit stays as it is.
               </p>
-              <p className="text-xs text-muted-foreground">Emails from a commit are labelled as such in the sheet and are emailed only once someone approves them there (outreach_approved = YES).</p>
+              <p className="text-xs text-muted-foreground">Emails from a commit are labelled as such in the sheet (email_source = commit), and are emailed like the others.</p>
             </div>
           )}
           <DialogFooter>

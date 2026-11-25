@@ -190,7 +190,7 @@ export default function SheetsPage() {
                 <li>After changing the script later, use <strong>Deploy → Manage deployments → Edit → New version</strong>, so the same URL runs the new code.</li>
               </ol>
               <p className="mt-3 text-xs text-muted-foreground">
-                Developers whose email came from a commit get <code>email_source = commit</code> and are emailed only once someone sets <code>outreach_approved</code> to YES in the sheet.
+                Developers whose email came from a commit get <code>email_source = commit</code>, so you can tell them apart in the sheet; they&apos;re emailed like the others.
               </p>
             </CardContent>
           </Card>
