@@ -35,6 +35,7 @@ class FakeGitHub:
         self.budget: dict[str, tuple[int, datetime]] = {}  # token -> (remaining, reset), sent on every reply
         self.secondary: set[str] = set()  # tokens getting a secondary-limit 403 with retry-after
         self.commit_emails: dict[str, str] = {}  # login -> the email on their latest commit in their own repo
+        self.blocked: set[str] = set()  # logins whose repository GitHub blocks for legal reasons (HTTP 451)
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         response = self.answer(request)
@@ -78,6 +79,8 @@ class FakeGitHub:
             return httpx.Response(200, json=[repo] if login in self.commit_emails else [])
         if path.startswith("/repos/") and path.endswith("/proj/commits"):
             login = path.split("/")[2]
+            if login in self.blocked:
+                return httpx.Response(451, json={"message": "Repository access blocked"})
             commit = {
                 "sha": "a" * 40,
                 "author": {"login": login},
@@ -640,3 +643,32 @@ async def test_a_token_can_be_checked_again(admin: httpx.AsyncClient, gh: FakeGi
     gh.limited = {GOOD}  # at its limit: still working, used again after the reset
     limited = (await admin.post(f"{DS}/tokens/{token['id']}/check")).json()
     assert limited["status"] == "ok" and limited["limited_until"]
+
+
+async def test_a_repository_blocked_for_legal_reasons_is_skipped_rather_than_retried(
+    admin: httpx.AsyncClient, gh: FakeGitHub
+) -> None:
+    """HTTP 451 (e.g. a DMCA takedown) is the same from every address: the developer is passed over, the search
+    goes on."""
+    await admin.post(f"{DS}/tokens", json={"token": GOOD})
+    gh.results = {("Texas", "python"): ["kai", "ann"]}
+    gh.profiles = {"kai": profile("kai"), "ann": profile("ann", "ann@example.com")}
+    gh.commit_emails, gh.blocked = {"kai": "kai@example.com"}, {"kai"}
+    run = (await admin.post(f"{DS}/runs", json={"locations": ["Texas"], "keywords": ["python"]})).json()
+    await steps()
+
+    assert [c["login"] for c in (await admin.get(f"{DS}/candidates")).json()["items"]] == ["ann"]
+    done = (await admin.get(f"{DS}/runs/{run['id']}")).json()
+    assert done["status"] == "done", done
+
+
+def test_http_451_for_the_whole_server_is_a_failure_that_names_the_proxy_not_a_skip() -> None:
+    """A blocked repository is skipped; GitHub refusing this server (its location) is not: that needs a proxy."""
+    now = datetime.now(UTC)
+    blocked = httpx.Response(451, json={"message": "Repository access blocked", "block": {"reason": "dmca"}})
+    assert github._reply(blocked, now).kind == "not_found"
+    refused = httpx.Response(451, json={"message": "Access restricted due to trade controls"})
+    reply = github._reply(refused, now)
+    assert reply.kind == "failed" and "this server's address" in reply.message and "Proxies" in reply.message
+    assert "trade controls" in reply.message
+    assert github._reply(httpx.Response(451, content=b"<html>"), now).kind == "failed"

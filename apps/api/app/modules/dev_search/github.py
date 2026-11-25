@@ -139,6 +139,27 @@ def _budget(response: httpx.Response) -> Budget | None:
     return Budget(resource, int(remaining), datetime.fromtimestamp(int(reset), UTC))
 
 
+def _github_message(response: httpx.Response) -> str:
+    try:
+        body = response.json()
+    except ValueError:
+        return ""
+    message = body.get("message") if isinstance(body, dict) else None
+    return message.strip()[:200] if isinstance(message, str) else ""
+
+
+def _repository_blocked(response: httpx.Response) -> bool:
+    """One repository blocked for everyone (e.g. a DMCA takedown): {"message": "Repository access blocked",
+    "block": {...}}. Skipped like a missing one: retrying, or a proxy, can't help."""
+    try:
+        body = response.json()
+    except ValueError:
+        return False
+    return isinstance(body, dict) and (
+        "block" in body or str(body.get("message", "")).lower() == "repository access blocked"
+    )
+
+
 def _reply(response: httpx.Response, now: datetime) -> Reply:
     status = response.status_code
     if status == 200:
@@ -162,8 +183,19 @@ def _reply(response: httpx.Response, now: datetime) -> Reply:
             message="rate limit reached",
             secondary=response.headers.get("x-ratelimit-remaining") != "0",
         )
-    if status in (404, 410, 422):
+    if status in (404, 410, 422) or (status == 451 and _repository_blocked(response)):
         return Reply("not_found", message=f"HTTP {status}")
+    if status == 451:
+        # Not one blocked repository: GitHub refuses this server (its address or location, e.g. trade controls).
+        # The same token works elsewhere; a proxy in another place does too.
+        said = _github_message(response)
+        return Reply(
+            "failed",
+            message="GitHub refuses requests from this server's address (HTTP 451, unavailable for legal reasons)"
+            + (f": {said}" if said else "")
+            + ". Use a proxy (GitHub -> Proxies).",
+            status_code=status,
+        )
     if status == 403:
         return Reply("bad_token", message="GitHub refused this request with the token (HTTP 403)")
     return Reply("failed", message=f"GitHub returned HTTP {status}", status_code=status)
