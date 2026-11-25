@@ -1,4 +1,5 @@
-"""The GitHub REST API, with one person's token. Tests replace `transport` with an httpx.MockTransport."""
+"""The GitHub REST API, with one person's token; through the active proxy (GitHub -> Proxies), if any. Tests
+replace `transport` with an httpx.MockTransport."""
 
 import re
 from dataclasses import dataclass
@@ -85,13 +86,44 @@ def _reset_at(response: httpx.Response, now: datetime) -> datetime:
     return now + timedelta(minutes=1)
 
 
+PROXY_SCHEMES = ("http", "https", "socks5", "socks5h")
+# The proxy every GitHub request goes through: the active one under GitHub -> Proxies (proxies.apply() sets it before
+# requests are made). None: direct. Never logged: it holds a password.
+_proxy_url: str | None = None
+# Set when a proxy is in use but can't be used (its address can't be read): requests fail with this rather than go
+# direct, which would show the server's address.
+_proxy_problem: str | None = None
+
+
+def use_proxy(url: str | None, *, problem: str | None = None) -> None:
+    global _proxy_url, _proxy_problem
+    _proxy_url, _proxy_problem = url or None, problem
+
+
+def proxy() -> str | None:
+    return _proxy_url
+
+
+def _client(via: str | None) -> httpx.AsyncClient:
+    if via is not None and transport is None:  # tests' MockTransport answers directly
+        return httpx.AsyncClient(base_url=API, timeout=TIMEOUT_SECONDS, proxy=via)
+    return httpx.AsyncClient(base_url=API, timeout=TIMEOUT_SECONDS, transport=transport)
+
+
 async def get(token: str, path: str, *, now: datetime | None = None) -> Reply:
     now = now or datetime.now(UTC)
+    via = proxy()
+    if _proxy_problem:
+        return Reply("failed", message=_proxy_problem)
     try:
-        async with httpx.AsyncClient(base_url=API, timeout=TIMEOUT_SECONDS, transport=transport) as client:
+        async with _client(via) as client:
             response = await client.get(path, headers=_headers(token))
+    except httpx.ProxyError as e:
+        # The message names the cause, never the proxy's address or password.
+        return Reply("failed", message=f"could not reach GitHub through the proxy ({type(e).__name__})")
     except httpx.HTTPError as e:
-        return Reply("failed", message=f"could not reach GitHub ({type(e).__name__})")
+        where = " through the proxy" if via else ""
+        return Reply("failed", message=f"could not reach GitHub{where} ({type(e).__name__})")
     reply = _reply(response, now)
     reply.token_expires_at = _expires_at(response)
     reply.budget = _budget(response)

@@ -3748,6 +3748,87 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/dev-search/proxies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Proxies
+         * @description The proxies GitHub requests can go through, and which one is in use.
+         */
+        get: operations["list_proxies_api_v1_dev_search_proxies_get"];
+        put?: never;
+        /** Add Proxy */
+        post: operations["add_proxy_api_v1_dev_search_proxies_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dev-search/proxies/{proxy_id}/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check Proxy
+         * @description Through the proxy: is GitHub reachable, and which address does it see.
+         */
+        post: operations["check_proxy_api_v1_dev_search_proxies__proxy_id__check_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dev-search/proxies/use": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Use Proxy
+         * @description Switch the proxy every search uses (or none: direct). Takes effect within a second or two.
+         */
+        post: operations["use_proxy_api_v1_dev_search_proxies_use_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dev-search/proxies/{proxy_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete Proxy
+         * @description Removing the proxy in use means searches go direct.
+         */
+        delete: operations["delete_proxy_api_v1_dev_search_proxies__proxy_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/health": {
         parameters: {
             query?: never;
@@ -9105,6 +9186,53 @@ export interface components {
             /** Status */
             status?: ("planned" | "active" | "on_hold" | "completed" | "cancelled") | null;
         };
+        /** ProxiesOut */
+        ProxiesOut: {
+            /** Items */
+            items: components["schemas"]["ProxyOut"][];
+            /** Can Manage */
+            can_manage: boolean;
+        };
+        /** ProxyIn */
+        ProxyIn: {
+            /**
+             * Label
+             * @default
+             */
+            label: string;
+            /** Url */
+            url: string;
+        };
+        /**
+         * ProxyOut
+         * @description A proxy, as everyone sees it: never its password or full address.
+         */
+        ProxyOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Label */
+            label: string;
+            /** Address */
+            address: string;
+            /** Active */
+            active: boolean;
+            /** Last Checked At */
+            last_checked_at: string | null;
+            /** Last Ok */
+            last_ok: boolean | null;
+            /** Last Ip */
+            last_ip: string | null;
+            /** Last Error */
+            last_error: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
         /** PublicCompanyOut */
         PublicCompanyOut: {
             /** Name */
@@ -10780,6 +10908,11 @@ export interface components {
             project_id: string;
             /** Link */
             link: string;
+        };
+        /** UseProxyIn */
+        UseProxyIn: {
+            /** Proxy Id */
+            proxy_id: string | null;
         };
         /** UserCreateIn */
         UserCreateIn: {
@@ -19053,6 +19186,152 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ExportOut"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_proxies_api_v1_dev_search_proxies_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProxiesOut"];
+                };
+            };
+        };
+    };
+    add_proxy_api_v1_dev_search_proxies_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProxyIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProxyOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    check_proxy_api_v1_dev_search_proxies__proxy_id__check_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                proxy_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProxyOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    use_proxy_api_v1_dev_search_proxies_use_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UseProxyIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProxiesOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_proxy_api_v1_dev_search_proxies__proxy_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                proxy_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

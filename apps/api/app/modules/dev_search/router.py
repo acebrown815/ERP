@@ -19,7 +19,7 @@ from app.core import lookup
 from app.core.db import get_session
 from app.core.pagination import Page, PageParams, page_params, paginate
 from app.modules.auth.api import CurrentUser, active_user_ids, get_user, require
-from app.modules.dev_search import service, sheets
+from app.modules.dev_search import proxies, service, sheets
 from app.modules.dev_search.models import DevSearchRun, DevSheetExport
 
 router = APIRouter(prefix="/dev-search", tags=["dev-search"])
@@ -642,3 +642,81 @@ async def get_export(
     export_id: uuid.UUID, user: CurrentUser = User, session: AsyncSession = Depends(get_session)
 ) -> ExportOut:
     return _export_out(await sheets.get_export(session, user, export_id))
+
+
+# ---- proxies for GitHub requests ------------------------------------------------------------------------------------
+
+
+class ProxyOut(BaseModel):
+    """A proxy, as everyone sees it: never its password or full address."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    label: str
+    address: str  # scheme://host:port
+    active: bool
+    last_checked_at: datetime | None
+    last_ok: bool | None
+    last_ip: str | None
+    last_error: str | None
+    created_at: datetime
+
+
+class ProxiesOut(BaseModel):
+    items: list[ProxyOut]
+    can_manage: bool  # administrators add, check, switch and remove them
+
+
+class ProxyIn(BaseModel):
+    label: str = Field(default="", max_length=80)
+    url: str = Field(min_length=1, max_length=500)
+
+
+class UseProxyIn(BaseModel):
+    proxy_id: uuid.UUID | None  # null: no proxy, GitHub requests go direct
+
+
+@router.get("/proxies", response_model=ProxiesOut)
+async def list_proxies(user: CurrentUser = User, session: AsyncSession = Depends(get_session)) -> ProxiesOut:
+    """The proxies GitHub requests can go through, and which one is in use."""
+    rows = await proxies.all_proxies(session)
+    return ProxiesOut(items=[ProxyOut.model_validate(p) for p in rows], can_manage=proxies.can_manage(user))
+
+
+@router.post("/proxies", response_model=ProxyOut, status_code=201)
+async def add_proxy(body: ProxyIn, user: CurrentUser = User, session: AsyncSession = Depends(get_session)) -> ProxyOut:
+    row = await proxies.add_proxy(session, user=user, label=body.label, url=body.url)
+    await session.commit()
+    return ProxyOut.model_validate(row)
+
+
+@router.post("/proxies/{proxy_id}/check", response_model=ProxyOut)
+async def check_proxy(
+    proxy_id: uuid.UUID, user: CurrentUser = User, session: AsyncSession = Depends(get_session)
+) -> ProxyOut:
+    """Through the proxy: is GitHub reachable, and which address does it see."""
+    row = await proxies.check(session, user=user, proxy_id=proxy_id)
+    await session.commit()
+    return ProxyOut.model_validate(row)
+
+
+@router.post("/proxies/use", response_model=ProxiesOut)
+async def use_proxy(
+    body: UseProxyIn, user: CurrentUser = User, session: AsyncSession = Depends(get_session)
+) -> ProxiesOut:
+    """Switch the proxy every search uses (or none: direct). Takes effect within a second or two."""
+    await proxies.use(session, user=user, proxy_id=body.proxy_id)
+    await session.commit()
+    rows = await proxies.all_proxies(session)
+    return ProxiesOut(items=[ProxyOut.model_validate(p) for p in rows], can_manage=True)
+
+
+@router.delete("/proxies/{proxy_id}", status_code=204)
+async def delete_proxy(
+    proxy_id: uuid.UUID, user: CurrentUser = User, session: AsyncSession = Depends(get_session)
+) -> Response:
+    """Removing the proxy in use means searches go direct."""
+    await proxies.delete_proxy(session, user=user, proxy_id=proxy_id)
+    await session.commit()
+    return Response(status_code=204)

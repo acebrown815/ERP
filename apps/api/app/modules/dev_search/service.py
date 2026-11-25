@@ -28,7 +28,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core import lookup, secrets
 from app.core.errors import Conflict, Forbidden, NotFound, ValidationFailed, field_error
 from app.modules.auth.api import CurrentUser, active_user_ids
-from app.modules.dev_search import github
+from app.modules.dev_search import github, proxies
 from app.modules.dev_search.models import (
     MARK_STATUSES,
     DevCandidate,
@@ -93,6 +93,7 @@ async def add_token(session: AsyncSession, *, user: CurrentUser, label: str, tok
     label = label.strip() or "GitHub token"
     if len(token) < 20 or any(c.isspace() for c in token):
         raise ValidationFailed("That doesn't look like a GitHub token", errors=[field_error("token", "Not a token")])
+    await proxies.apply(session)
     reply = await github.get(token, "/user")
     if reply.kind == "bad_token":
         raise ValidationFailed("GitHub refused this token", errors=[field_error("token", reply.message)])
@@ -129,6 +130,7 @@ async def check_token(session: AsyncSession, *, user: CurrentUser, token_id: uui
         await session.flush()
         return row
     now = datetime.now(UTC)
+    await proxies.apply(session)
     reply = await github.get(secret, "/user", now=now)
     if reply.kind == "failed":
         raise ValidationFailed(f"Couldn't reach GitHub to check it: {reply.message}")
@@ -819,6 +821,7 @@ async def work_once(session_factory: Any, now: datetime | None = None) -> int:
     """One step for each run that is running, or paused and due. Returns how many runs did a step."""
     now = now or datetime.now(UTC)
     async with session_factory() as session:
+        await proxies.apply(session)  # GitHub requests go through the proxy in use (GitHub -> Proxies), if any
         due = (
             (
                 await session.execute(

@@ -131,3 +131,5 @@ export type DevStatusCounts = S["StatusCountsOut"];
 export type SheetWebhook = S["WebhookOut"];
 export type SheetExport = S["ExportOut"];
 export type DevExportedTo = S["ExportedToOut"];
+export type GithubProxy = S["ProxyOut"];
+export type GithubProxies = S["ProxiesOut"];

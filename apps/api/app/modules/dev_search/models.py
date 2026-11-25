@@ -3,6 +3,7 @@ Collector Apps Script; see collector.py).
 
 - GithubToken: a person's GitHub tokens (encrypted). Every search uses any of them (a random working one per
   request); only the owner checks or removes one.
+- GithubProxy: proxies GitHub requests can go through; at most one active, switched by administrators.
 - DevSearchRun: one search, its conditions and its place in them, worked through by the background worker.
 - DevCandidate: a developer found with a public profile or public commit email, once per GitHub account.
 - DevCheckedLogin: users looked up who showed no email, so searches never look them up again.
@@ -14,7 +15,7 @@ Collector Apps Script; see collector.py).
 import uuid
 from datetime import datetime
 
-from sqlalchemy import CheckConstraint, ForeignKey, Index, String, Text, func
+from sqlalchemy import CheckConstraint, ForeignKey, Index, String, Text, func, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -43,6 +44,24 @@ class GithubToken(UUIDPk, Timestamps, Base):
     limited_until: Mapped[datetime | None]  # out of its rate limit until then; used again after
     expires_at: Mapped[datetime | None]  # as GitHub reports it; None: no expiry date (or not known yet)
     last_used_at: Mapped[datetime | None]
+    last_error: Mapped[str | None] = mapped_column(String(300))
+
+
+class GithubProxy(UUIDPk, Timestamps, Base):
+    """A proxy GitHub requests can go through. At most one is active (in use); none: direct. Administrators switch
+    them; the address is kept encrypted (it holds the password) and only host:port is ever shown."""
+
+    __tablename__ = "github_proxies"
+    __table_args__ = (Index("uq_github_proxies_active", "active", unique=True, postgresql_where=text("active")),)
+
+    label: Mapped[str] = mapped_column(String(80))
+    url_encrypted: Mapped[str] = mapped_column(Text)  # app/core/secrets.py; never returned by the API
+    address: Mapped[str] = mapped_column(String(300))  # scheme://host:port, no username or password
+    active: Mapped[bool] = mapped_column(default=False)
+    added_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    last_checked_at: Mapped[datetime | None]
+    last_ok: Mapped[bool | None]
+    last_ip: Mapped[str | None] = mapped_column(String(64))  # the address GitHub sees, from the last check
     last_error: Mapped[str | None] = mapped_column(String(300))
 
 
