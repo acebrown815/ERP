@@ -369,6 +369,7 @@ function Developers() {
             <Button variant={moreOpen || moreActive ? "secondary" : "outline"} aria-expanded={moreOpen} onClick={() => setMoreOpen((o) => !o)}>
               <SlidersHorizontal /> More filters{moreActive > 0 && <Badge className="ml-1">{moreActive}</Badge>}
             </Button>
+            {anyFilter && <Button variant="ghost" onClick={clearAll}><X /> Clear filters</Button>}
           </div>
 
           {moreOpen && (
@@ -404,15 +405,6 @@ function Developers() {
             </div>
           )}
 
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground sm:ml-auto">
-              <span className="tabular">{list.data ? `${list.data.total.toLocaleString()} ${anyFilter ? "match" : "developers"}` : "Loading…"}</span>
-              <Select className="h-8 w-auto" value={String(pageSize)} onChange={(e) => set({ page_size: e.target.value === String(PAGE_SIZES[0]) ? "" : e.target.value })} aria-label="Rows per page">
-                {PAGE_SIZES.map((n) => <option key={n} value={n}>{n} per page</option>)}
-              </Select>
-              {anyFilter && <Button size="sm" variant="ghost" onClick={clearAll}><X /> Clear filters</Button>}
-            </span>
-          </div>
         </div>
 
         {selectedCount === 0 && (
@@ -452,7 +444,19 @@ function Developers() {
                 {anyFilter ? <>No developers match. <button type="button" className="underline" onClick={clearAll}>Clear the filters</button>.</> : <>No developers yet. <Link className="underline" href="/github/searches">Start a search</Link>.</>}
               </p>
             }
-            pagination={list.data ? { page, pageSize, total: list.data.total, onPageChange: (p) => set({ page: p > 1 ? String(p) : "" }) } : undefined}
+            pagination={
+              list.data
+                ? {
+                    page,
+                    pageSize,
+                    total: list.data.total,
+                    noun: anyFilter ? (list.data.total === 1 ? "developer matches" : "developers match") : list.data.total === 1 ? "developer" : "developers",
+                    onPageChange: (p) => set({ page: p > 1 ? String(p) : "" }),
+                    pageSizes: PAGE_SIZES,
+                    onPageSizeChange: (s) => set({ page_size: s === PAGE_SIZES[0] ? "" : String(s) }),
+                  }
+                : undefined
+            }
           />
         </CardContent>
       </Card>

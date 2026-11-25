@@ -13,11 +13,21 @@ import { useState, type ReactNode } from "react";
 
 import { EmptyState, ErrorState, TableSkeleton } from "@/components/erp/states";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { Input, Select } from "@/components/ui/input";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { pageItems, parsePageInput } from "@/lib/pagination";
 
-export type Pagination = { page: number; pageSize: number; total: number; onPageChange: (page: number) => void };
+export type Pagination = {
+  page: number;
+  pageSize: number;
+  total: number;
+  onPageChange: (page: number) => void;
+  /** With these, the bar also lets people pick rows per page, and shows even when everything fits on one page. */
+  pageSizes?: number[];
+  onPageSizeChange?: (size: number) => void;
+  /** What the rows are, for the total ("1,234 developers"); default "rows". */
+  noun?: string;
+};
 
 /** With this few pages, every page has its own button or is one click away, so no "Go to page" box. */
 const PAGE_BOX_FROM = 7;
@@ -119,7 +129,7 @@ export function DataTable<T>({
         </TBody>
       </Table>
       {rows.length === 0 && (empty ?? <EmptyState title="Nothing here yet" />)}
-      {pagination && pagination.total > pagination.pageSize && (
+      {pagination && (pagination.total > pagination.pageSize || (pagination.onPageSizeChange && pagination.total > 0)) && (
         <PageControls pagination={pagination} lastPage={lastPage} />
       )}
     </div>
@@ -127,16 +137,26 @@ export function DataTable<T>({
 }
 
 function PageControls({ pagination, lastPage }: { pagination: Pagination; lastPage: number }) {
-  const { page, pageSize, total, onPageChange } = pagination;
+  const { page, pageSize, total, onPageChange, pageSizes, onPageSizeChange, noun } = pagination;
   const [typed, setTyped] = useState("");
   const typedPage = parsePageInput(typed, lastPage);
+  const n = (v: number) => v.toLocaleString();
 
   return (
     <nav aria-label="Pagination" className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t px-3 py-2 text-sm text-muted-foreground">
-      <span className="tabular">
-        {(page - 1) * pageSize + 1}–{Math.min(page * pageSize, total)} of {total} · Page {page} of {lastPage}
+      <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <span className="tabular">
+          {noun ? <><strong className="font-medium text-foreground">{n(total)}</strong> {noun} · </> : null}
+          {n((page - 1) * pageSize + 1)}–{n(Math.min(page * pageSize, total))} of {n(total)}
+          {lastPage > 1 && ` · Page ${n(page)} of ${n(lastPage)}`}
+        </span>
+        {pageSizes && onPageSizeChange && (
+          <Select className="h-8 w-auto" value={String(pageSize)} onChange={(e) => onPageSizeChange(Number(e.target.value))} aria-label="Rows per page">
+            {pageSizes.map((s) => <option key={s} value={s}>{s} per page</option>)}
+          </Select>
+        )}
       </span>
-      <div className="flex flex-wrap items-center gap-1">
+      {lastPage > 1 && <div className="flex flex-wrap items-center gap-1">
         <Button variant="outline" size="icon" aria-label="Previous page" disabled={page <= 1} onClick={() => onPageChange(page - 1)}>
           <ChevronLeft />
         </Button>
@@ -175,7 +195,7 @@ function PageControls({ pagination, lastPage }: { pagination: Pagination; lastPa
             <Button type="submit" variant="outline" size="sm" disabled={typedPage === null}>Go</Button>
           </form>
         )}
-      </div>
+      </div>}
     </nav>
   );
 }
