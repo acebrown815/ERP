@@ -162,6 +162,9 @@ async def test_an_export_goes_in_batches_and_shows_where_each_developer_went(
         "python",
     )
     assert bob["commit_url"].startswith("https://github.com/bob/") and bob["exported_by"]
+    # Where to look at their code: the commit's repository, or (a profile email) their repositories.
+    assert bob["repository"] == "https://github.com/bob/p"
+    assert sheet.rows["ann@example.com"]["repository"] == "https://github.com/ann?tab=repositories"
     assert sheet.rows["eve@example.com"]["name"] == "'=HYPERLINK(evil)"  # never run as a formula
     assert (await admin.get(f"{DS}/webhooks")).json()[0]["last_result"] == "3 added, 1 already in the sheet"
 
