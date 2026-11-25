@@ -3647,6 +3647,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/dev-search/sheet-script": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Sheet Script
+         * @description The Apps Script to paste into a sheet (GitHub -> My Sheets): it takes the exported developers and sends the
+         *     invitations. The latest version, kept with the code.
+         */
+        get: operations["sheet_script_api_v1_dev_search_sheet_script_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/dev-search/webhooks": {
         parameters: {
             query?: never;
@@ -18953,6 +18974,24 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+        };
+    };
+    sheet_script_api_v1_dev_search_sheet_script_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

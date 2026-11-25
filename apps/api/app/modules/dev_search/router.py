@@ -9,6 +9,7 @@ random working one per request).
 
 import uuid
 from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Query, Response
@@ -537,6 +538,20 @@ def _webhook_out(hook: object) -> WebhookOut:
     out = WebhookOut.model_validate(hook)
     out.has_secret = bool(getattr(hook, "secret_encrypted", None))
     return out
+
+
+SHEET_SCRIPT = Path(__file__).parent / "assets" / "AI-Collaboration-Email_Invitation_Sender.gs"
+
+
+@router.get("/sheet-script", response_class=Response)
+async def sheet_script(_: CurrentUser = User) -> Response:
+    """The Apps Script to paste into a sheet (GitHub -> My Sheets): it takes the exported developers and sends the
+    invitations. The latest version, kept with the code."""
+    return Response(
+        SHEET_SCRIPT.read_bytes(),
+        media_type="text/plain; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{SHEET_SCRIPT.name}"', "Cache-Control": "no-store"},
+    )
 
 
 @router.get("/webhooks", response_model=list[WebhookOut])

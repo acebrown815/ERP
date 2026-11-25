@@ -155,6 +155,15 @@ export default function GithubProxiesPage() {
               {" "}If the proxy in use stops carrying requests (unreachable, or its plan expired), the next one whose last check worked takes over. GitHub&apos;s limits and refusals are shown here but never switch it by itself: hopping addresses to get around them is what GitHub&apos;s abuse detection looks for.
               {!manage && " Only an administrator can add or switch proxies."}
             </CardDescription>
+            {q.data && items.length > 0 && !inUse && (
+              <p role="alert" className="mt-2 flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-700 dark:text-amber-400">
+                <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden />
+                <span>
+                  No proxy is in use: GitHub requests go direct, from the server&apos;s own address.
+                  {manage ? " Choose Use this on the proxy searches should go through." : " An administrator chooses one."}
+                </span>
+              </p>
+            )}
             {inUse?.usage && ["often_limited", "blocked", "failing"].includes(inUse.usage.state) && (
               <p role="alert" className="mt-2 flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-700 dark:text-amber-400">
                 <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden />

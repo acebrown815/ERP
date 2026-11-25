@@ -13,7 +13,7 @@ import pytest
 from app.core.db import SessionLocal
 from app.modules.dev_search import sheets
 from app.modules.dev_search.models import DevCandidate
-from tests.conftest import ClientFactory
+from tests.conftest import ClientFactory, new_client
 
 DS = "/api/v1/dev-search"
 URL = "https://script.google.com/macros/s/AKfycbx" + "a" * 40 + "/exec"
@@ -230,3 +230,15 @@ async def test_exporting_every_match_marks_them_contacted_and_a_failing_sheet_is
     failed = (await admin.get(f"{DS}/exports/{again['id']}")).json()
     assert failed["status"] == "failed" and failed["finished_at"] and "didn't answer" in failed["error"]
     assert (await admin.post(f"{DS}/exports", json={"webhook_id": hook["id"], "ids": []})).status_code == 422
+
+
+async def test_the_sheet_script_can_be_downloaded_by_anyone_with_github_access(client_as: ClientFactory) -> None:
+    employee = await client_as("employee")
+    res = await employee.get(f"{DS}/sheet-script")
+    assert res.status_code == 200 and res.headers["content-type"].startswith("text/plain")
+    assert 'filename="AI-Collaboration-Email_Invitation_Sender.gs"' in res.headers["content-disposition"]
+    # The version that takes exported developers (target "github") and says so in its answer.
+    assert "function doPost(e)" in res.text and "target: 'github'" in res.text
+    assert (await (await client_as(None)).get(f"{DS}/sheet-script")).status_code == 403  # GitHub access only
+    async with new_client() as anonymous:
+        assert (await anonymous.get(f"{DS}/sheet-script")).status_code == 401  # signed in only

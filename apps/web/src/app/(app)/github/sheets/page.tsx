@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { FileSpreadsheet, Plug, Plus, Trash2 } from "lucide-react";
+import { Copy, Download, FileSpreadsheet, Plug, Plus, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -30,6 +30,20 @@ function exportState(e: SheetExport) {
       {e.error && <span className="truncate text-xs text-warning" title={e.error}>Retrying: {e.error}</span>}
     </span>
   );
+}
+
+/** The Apps Script to paste into a sheet: the latest version, kept with the code. */
+const SCRIPT_URL = "/api/v1/dev-search/sheet-script";
+
+async function copyScript() {
+  try {
+    const res = await fetch(SCRIPT_URL, { credentials: "same-origin" });
+    if (!res.ok) throw new Error(String(res.status));
+    await navigator.clipboard.writeText(await res.text());
+    toast.success("Script copied: paste it into Apps Script");
+  } catch {
+    toast.error("Couldn't copy it: use Download instead");
+  }
 }
 
 /** GitHub → My Sheets (private to each person): your Google Sheets (their Apps Script web app URL) to export developers to, and your exports. */
@@ -183,11 +197,21 @@ export default function SheetsPage() {
               <CardDescription>Once per spreadsheet.</CardDescription>
             </CardHeader>
             <CardContent>
+              <div className="mb-4 flex flex-wrap gap-2">
+                <Button variant="outline" size="sm" asChild>
+                  <a href={SCRIPT_URL} download title="The latest version of the script"><Download /> Download the script (.gs)</a>
+                </Button>
+                <Button variant="outline" size="sm" onClick={copyScript} title="To paste straight into Apps Script">
+                  <Copy /> Copy the script
+                </Button>
+              </div>
               <ol className="list-decimal space-y-2 pl-5 text-sm">
-                <li>Open the spreadsheet, then <strong>Extensions → Apps Script</strong>, and paste in the latest <code>AI-Collaboration-Email_Invitation_Sender.gs</code>.</li>
+                <li>Open the spreadsheet, then <strong>Extensions → Apps Script</strong>. Replace what&apos;s in <code>Code.gs</code> with the script above (or add it as a new file).</li>
+                <li>In Apps Script, <strong>Services (+) → Drive API</strong> → Add: the script shares the invitation document with it.</li>
                 <li>Optional: <strong>Project Settings → Script Properties</strong>, add <code>IMPORT_SECRET</code> with a long random value, and enter the same here.</li>
                 <li><strong>Deploy → New deployment → Web app</strong>: Execute as <em>Me</em>, Who has access <em>Anyone</em>. Copy the <strong>Web app URL</strong> (ends in <code>/exec</code>).</li>
                 <li>After changing the script later, use <strong>Deploy → Manage deployments → Edit → New version</strong>, so the same URL runs the new code.</li>
+                <li>To send the invitations every 6 hours, choose <code>createSenderTrigger</code> in the function list and click <strong>Run</strong> once (Google asks for permission the first time).</li>
               </ol>
               <p className="mt-3 text-xs text-muted-foreground">
                 Developers whose email came from a commit get <code>email_source = commit</code>, so you can tell them apart in the sheet; they&apos;re emailed like the others.
