@@ -3,6 +3,7 @@ privacy. Runs against the in-memory server in mail/transport.py (ERP_MAIL_BACKEN
 
 import json
 from email.message import EmailMessage
+from pathlib import Path
 
 import httpx
 import pytest
@@ -408,3 +409,29 @@ async def test_the_worker_syncs_everyone(alice: httpx.AsyncClient) -> None:
     FAKE.deliver("alice@chonryong.com", sample_message("alice@chonryong.com", "From the worker", "hi"))
     assert await service.sync_all() == 1
     assert "From the worker" in {m["subject"] for m in await inbox(alice)}
+
+
+def test_a_server_with_no_mail_key_uses_its_own(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    from app.core import secrets
+    from app.core.config import get_settings
+    from app.modules.mail import crypto
+
+    s = get_settings()
+    monkeypatch.setattr(s, "env", "prod")
+    monkeypatch.setattr(s, "mail_secret_key", "")
+    monkeypatch.setattr(s, "secrets_key", "")
+    monkeypatch.setattr(s, "secrets_dir", str(tmp_path))
+    secrets._server_key.cache_clear()
+    try:
+        token = crypto.encrypt("mailbox-password")
+        assert (tmp_path / secrets.KEY_FILE).exists()  # made by the server, nothing set by hand
+        assert crypto.decrypt(token) == "mailbox-password"
+        # Not the key that GitHub tokens use, though made from it.
+        with pytest.raises(secrets.SecretUnreadable):
+            secrets.decrypt(token.decode())
+        # A key of your own takes over; what was saved before then needs saving again (the next sign-in does it).
+        monkeypatch.setattr(s, "mail_secret_key", "chosen-by-hand")
+        with pytest.raises(crypto.KeyChanged):
+            crypto.decrypt(token)
+    finally:
+        secrets._server_key.cache_clear()

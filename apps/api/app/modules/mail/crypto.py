@@ -1,21 +1,21 @@
-"""Mailbox passwords are stored encrypted with ERP_MAIL_SECRET_KEY (core/config.py), never in plain text."""
+"""Mailbox passwords are stored encrypted, never in plain text.
+
+The key: ERP_MAIL_SECRET_KEY when set; otherwise one derived from the server's own key (core/secrets.py: made once on
+the server and kept in its `secrets` volume, outside the backups), so nothing has to be set up by hand. Losing it costs
+little: a saved password that can't be read is saved again at the person's next sign-in with their mailbox password.
+"""
 
 import base64
 import hashlib
 
 from cryptography.fernet import Fernet, InvalidToken
 
+from app.core import secrets
 from app.core.config import get_settings
-from app.core.errors import ValidationFailed
-
-DEV_KEY = "dev-only-mail-key-do-not-use-in-production"
 
 
 def _fernet() -> Fernet:
-    s = get_settings()
-    secret = s.mail_secret_key or (DEV_KEY if s.env != "prod" else "")
-    if not secret:
-        raise ValidationFailed("Mail isn't set up on the server yet: ERP_MAIL_SECRET_KEY is missing")
+    secret = get_settings().mail_secret_key or f"mail:{secrets.key_text()}"
     return Fernet(base64.urlsafe_b64encode(hashlib.sha256(secret.encode()).digest()))
 
 
@@ -24,7 +24,7 @@ def encrypt(password: str) -> bytes:
 
 
 class KeyChanged(Exception):
-    """The password was saved with a different ERP_MAIL_SECRET_KEY: the mailbox needs connecting again."""
+    """The password was saved with a different key: the mailbox needs connecting again (signing in does it)."""
 
 
 def decrypt(token: bytes) -> str:

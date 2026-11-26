@@ -1,4 +1,4 @@
-"""Encryption for credentials kept in the database (GitHub tokens): Fernet.
+"""Encryption for credentials kept in the database (GitHub tokens; Mail derives its key from this one too): Fernet.
 
 The key, in order:
 1. ERP_SECRETS_KEY, when set (any long random string; it is hashed into a Fernet key).
@@ -59,12 +59,16 @@ def _server_key(directory: str) -> str:
     return key
 
 
-def _fernet() -> Fernet:
+def key_text() -> str:
+    """The key in use (see above): ERP_SECRETS_KEY, else the server's own, else the fixed one for dev and tests."""
     settings = get_settings()
-    key = settings.secrets_key
-    if not key:
-        key = _server_key(settings.secrets_dir) if settings.env == "prod" else DEV_KEY
-    return Fernet(base64.urlsafe_b64encode(hashlib.sha256(key.encode()).digest()))
+    if settings.secrets_key:
+        return settings.secrets_key
+    return _server_key(settings.secrets_dir) if settings.env == "prod" else DEV_KEY
+
+
+def _fernet() -> Fernet:
+    return Fernet(base64.urlsafe_b64encode(hashlib.sha256(key_text().encode()).digest()))
 
 
 def encrypt(value: str) -> str:

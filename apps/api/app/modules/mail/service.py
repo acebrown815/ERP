@@ -40,7 +40,7 @@ async def _blocking[T](fn: Callable[..., T], *args: Any) -> T:
 
 def _problem(exc: Exception) -> str:
     if isinstance(exc, crypto.KeyChanged):
-        return "The saved password can no longer be read. Connect your mailbox again."
+        return "The saved password can no longer be read. Sign out and in again with your mailbox password."
     return str(exc) or exc.__class__.__name__
 
 

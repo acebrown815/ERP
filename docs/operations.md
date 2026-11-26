@@ -151,13 +151,12 @@ Mail shows each person their own company mailbox (Namecheap Private Email at `ma
 
 DNS for `chonryong.com` (Namecheap BasicDNS) has the MX, SPF (`include:spf.privateemail.com`), DKIM (`privateemail._domainkey`) and DMARC (`_dmarc`) records already.
 
-**Turning it on, in the server's `.env`, then `docker compose up -d`:**
+**Nothing to set up on the server.** It works with what the install already has:
 
-1. `ERP_MAIL_SECRET_KEY=` a long random value (`openssl rand -hex 32`). It encrypts the mailbox passwords the ERP saves. **Never change it and keep a copy with the backups, away from the server**: without it, a restored database can't use the saved passwords, and everyone has to sign in again before Mail works. Until it is set, connecting a mailbox says Mail isn't set up yet.
-2. Each person's ERP email must be their `@chonryong.com` mailbox address.
-3. Once **every** staff member has a mailbox: `ERP_MAIL_LOGIN_DOMAIN=chonryong.com`. From then on, people at that domain sign in to the ERP with their mailbox password (checked by the mail server) and their mailbox connects at that moment. Someone without a mailbox yet still signs in with their ERP password. A password is changed in Namecheap webmail; the new one works at the next sign-in and the old one stops. While the mail server can't be reached, the last password that worked still signs in.
+- **Signing in.** Staff whose ERP email is at the site's domain (`ERP_DOMAIN`, `chonryong.com`) sign in with their mailbox password, checked by the mail server, and their mailbox connects at that moment. Someone without a mailbox yet keeps signing in with their ERP password; once their mailbox exists, their first sign-in with its password links it, and from then on only the mailbox password works. A password is changed in Namecheap webmail: the new one works at the next sign-in and the old one stops. While the mail server can't be reached, the last password that worked still signs in. So each person's ERP email must be their `@chonryong.com` address. To use another domain, or turn this off, set `ERP_MAIL_LOGIN_DOMAIN` in `.env` (empty: off).
+- **The saved passwords** are encrypted with a key derived from the server's own (see Security notes: `ERP_SECRETS_KEY`, or the key the server made in the `erp_secrets` volume). It is not in the backups. If it is lost (a new server, the volume removed), nothing is lost on the mail server: each person's saved password is saved again the next time they sign in. `ERP_MAIL_SECRET_KEY` sets a key of your own instead.
 
-Someone already signed in when this is switched on sees "Connect your mailbox" until they sign out and in again.
+Someone already signed in when Mail is first deployed sees "Connect your mailbox" until they sign out and in again.
 
 ## Health and monitoring
 
