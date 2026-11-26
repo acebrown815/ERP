@@ -59,12 +59,17 @@ export function mailHref(slug: string, opts: { id?: string; page?: number; q?: s
   return `/mail/${encodeURIComponent(slug)}${opts.id ? `/${opts.id}` : ""}${tail ? `?${tail}` : ""}`;
 }
 
-export function useMailbox(enabled = true) {
+/** The mailbox, checked every few seconds: when the worker has copied new mail (it watches the Inbox and copies
+ * new mail the moment it arrives), `last_synced_at` moves on and Mail shows it (mail-shell.tsx). A small read of
+ * the database, never of the mail server; paused while the tab is in the background. Every 5 seconds while Mail
+ * is open, every 15 elsewhere (for the unread counts in the side menu). */
+export function useMailbox(enabled = true, everyMs = 15_000) {
   return useQuery({
     queryKey: ["mail", "account"],
     queryFn: () => api.get<Mailbox>("/mail/account"),
     enabled,
-    refetchInterval: (query) => (query.state.data?.account?.status === "syncing" ? 3000 : 60_000),
+    staleTime: 0,
+    refetchInterval: (query) => (query.state.data?.account?.status === "syncing" ? 3000 : everyMs),
   });
 }
 
@@ -73,7 +78,7 @@ export function useMailFolders(enabled: boolean) {
     queryKey: ["mail", "folders"],
     queryFn: () => api.get<MailFolder[]>("/mail/folders"),
     enabled,
-    refetchInterval: 60_000,
+    refetchInterval: 30_000,
     retry: (count, err) => !(err instanceof ApiError && err.status === 404) && count < 2,
   });
 }

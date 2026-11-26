@@ -209,11 +209,15 @@ async def _sync_folders(
     session: AsyncSession, account: MailAccount, mailbox: transport.Mailbox, only: set[str] | None
 ) -> list[dict[str, Any]]:
     """Returns the new unread messages that arrived in the inbox (not counting a first sync)."""
-    remote_folders = [f for f in await _blocking(mailbox.folders) if f.selectable]
     existing = {
         f.path: f
         for f in (await session.execute(select(MailFolder).where(MailFolder.account_id == account.id))).scalars()
     }
+    if only is not None and only <= existing.keys():
+        # Folders we know (the Inbox, when new mail comes): no need to ask the server for its list of folders.
+        remote_folders = [transport.Folder(path=p, name=existing[p].name, role=existing[p].role) for p in only]
+    else:
+        remote_folders = [f for f in await _blocking(mailbox.folders) if f.selectable]
     if only is None:
         for path, gone in existing.items():
             if path not in {f.path for f in remote_folders}:
@@ -277,15 +281,22 @@ async def _sync_folders(
     return arrived
 
 
-async def sync_account(session: AsyncSession, account_id: uuid.UUID, *, only: Iterable[str] | None = None) -> bool:
-    """Bring the copy in line with the server. False if another sync of this mailbox is running or it failed."""
+async def sync_account(
+    session: AsyncSession,
+    account_id: uuid.UUID,
+    *,
+    only: Iterable[str] | None = None,
+    connection: transport.Mailbox | None = None,
+) -> bool:
+    """Bring the copy in line with the server. False if another sync of this mailbox is running or it failed.
+    `connection`: one already open to use (and leave open), instead of signing in again."""
     account = (
         await session.execute(select(MailAccount).where(MailAccount.id == account_id).with_for_update(skip_locked=True))
     ).scalar_one_or_none()
     if account is None:
         return False
     try:
-        mailbox = await _blocking(_open, account)
+        mailbox: transport.Mailbox = connection if connection is not None else await _blocking(_open, account)
     except (transport.LoginFailed, transport.MailServerError, crypto.KeyChanged) as exc:
         account.status, account.last_error = "error", _problem(exc)
         await session.flush()
@@ -302,7 +313,8 @@ async def sync_account(session: AsyncSession, account_id: uuid.UUID, *, only: It
         await session.flush()
         return False
     finally:
-        await _blocking(mailbox.close)
+        if connection is None:
+            await _blocking(mailbox.close)
     account.status, account.last_error, account.last_synced_at = "ok", None, datetime.now(UTC)
     if arrived:
         newest = max(arrived, key=lambda r: r["uid"])

@@ -411,6 +411,28 @@ async def test_the_worker_syncs_everyone(alice: httpx.AsyncClient) -> None:
     assert "From the worker" in {m["subject"] for m in await inbox(alice)}
 
 
+async def test_new_mail_arrives_by_itself_within_seconds(alice: httpx.AsyncClient) -> None:
+    """The worker watches each Inbox (IMAP IDLE): new mail is copied when the server says so, with no sync asked."""
+    import asyncio
+
+    from app.modules.mail import watch
+
+    stop = asyncio.Event()
+    loop = asyncio.create_task(watch.watch_loop(stop))
+    try:
+        await asyncio.sleep(0.5)  # the watcher connects
+        FAKE.deliver("alice@chonryong.com", sample_message("alice@chonryong.com", "Hot off the press", "hi"))
+        for _ in range(50):
+            if "Hot off the press" in {m["subject"] for m in await inbox(alice)}:
+                break
+            await asyncio.sleep(0.1)
+        else:
+            pytest.fail("the new email wasn't copied within 5 seconds")
+    finally:
+        stop.set()
+        await loop
+
+
 def test_a_server_with_no_mail_key_uses_its_own(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     from app.core import secrets
     from app.core.config import get_settings

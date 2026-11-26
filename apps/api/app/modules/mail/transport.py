@@ -96,6 +96,7 @@ class Mailbox(Protocol):
     def move(self, path: str, uids: list[int], destination: str) -> None: ...
     def delete(self, path: str, uids: list[int]) -> None: ...
     def append(self, path: str, raw: bytes, flags: Iterable[str]) -> None: ...
+    def wait_for_change(self, path: str, timeout: float) -> bool: ...
     def close(self) -> None: ...
 
 
@@ -169,6 +170,14 @@ class ImapMailbox:
     def append(self, path: str, raw: bytes, flags: Iterable[str]) -> None:
         self.box.append(raw, path, dt=datetime.now(UTC), flag_set=list(flags))
 
+    def wait_for_change(self, path: str, timeout: float) -> bool:
+        """IMAP IDLE: wait until the server says this folder changed (new mail, flags, removals), or the timeout."""
+        self._select(path)
+        try:
+            return bool(self.box.idle.wait(timeout=timeout))
+        except (OSError, ssl.SSLError) as exc:
+            raise MailServerError(f"Lost the mail server: {exc}") from exc
+
     def close(self) -> None:
         with contextlib.suppress(Exception):
             self.box.logout()
@@ -240,6 +249,8 @@ class FakeServer:
         self.users: dict[str, _FakeUser] = {}
         self.sent: list[tuple[str, list[str], bytes]] = []
         self.lock = threading.Lock()
+        self.changed = threading.Condition(self.lock)  # any mailbox changed: for wait_for_change
+        self.version = 0
 
     def reset(self) -> None:
         with self.lock:
@@ -277,9 +288,12 @@ class FakeServer:
 
     @staticmethod
     def _add(folder: _FakeFolder, raw: bytes, flags: set[str]) -> int:
+        """With FAKE.lock held."""
         uid = folder.next_uid
         folder.next_uid += 1
         folder.messages[uid] = (set(flags), raw)
+        FAKE.version += 1
+        FAKE.changed.notify_all()
         return uid
 
     def deliver(self, username: str, raw: bytes, folder: str = "INBOX", flags: Iterable[str] = ()) -> int:
@@ -348,6 +362,11 @@ class FakeMailbox:
     def append(self, path: str, raw: bytes, flags: Iterable[str]) -> None:
         with FAKE.lock:
             FakeServer._add(self._folder(path), raw, set(flags))
+
+    def wait_for_change(self, path: str, timeout: float) -> bool:
+        with FAKE.changed:
+            start = FAKE.version
+            return FAKE.changed.wait_for(lambda: FAKE.version != start, timeout)
 
     def close(self) -> None:
         pass

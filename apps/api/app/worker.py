@@ -3,6 +3,8 @@
 - processes the transactional outbox continuously
 - every ERP_MAIL_SYNC_SECONDS (2 minutes): everyone's connected mailbox is copied from the mail server, alongside
   everything else so a slow mail server holds nothing up
+- alongside, in its own loop: each connected mailbox's Inbox is watched (IMAP IDLE), so new mail is copied the
+  moment it arrives
 - every minute: calendar reminders, "due today" task notices, and weekly reports (Friday's reminder, Monday's
   missing reports to their managers)
 - nightly (after 02:00 company time): consistency checks, the Watchlist (new serious findings notify finance and
@@ -85,6 +87,15 @@ async def mail_job() -> int:
     from app.modules.mail import api as mail
 
     return await mail.sync_all()
+
+
+async def mail_watch_loop(stop: asyncio.Event) -> None:
+    from app.modules.mail import api as mail
+
+    try:
+        await mail.watch_loop(stop)
+    except Exception:
+        log.exception("worker.mail_watch_failed")
 
 
 async def notify_admins(session: AsyncSession, *, kind: str, title: str, body: str, link: str) -> None:
@@ -204,6 +215,7 @@ async def run() -> None:
     last_nightly = last_nightly_run(await company_timezone())
     searches = asyncio.create_task(dev_search_loop(stop))
     exports = asyncio.create_task(sheet_export_loop(stop))
+    mail_watch = asyncio.create_task(mail_watch_loop(stop))
     while not stop.is_set():
         try:
             handled = await process_batch(SessionLocal, settings.worker_batch_size)
@@ -248,6 +260,7 @@ async def run() -> None:
             await mail_task
     await searches
     await exports
+    await mail_watch
     await engine.dispose()
     log.info("worker.stopped")
 

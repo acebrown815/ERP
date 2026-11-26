@@ -124,7 +124,7 @@ function Connected({ mailbox, children }: { mailbox: Mailbox; children: ReactNod
 /** Everything under /mail: your mailbox once it's connected (a form to connect it before that). */
 export function MailShell({ children }: { children: ReactNode }) {
   const me = useMe();
-  const box = useMailbox();
+  const box = useMailbox(true, 5_000);
   if (box.isError) return <ErrorState error={box.error} onRetry={() => box.refetch()} />;
   if (!box.data) return <TableSkeleton />;
   if (!box.data.account) {

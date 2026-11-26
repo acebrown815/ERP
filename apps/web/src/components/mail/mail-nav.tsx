@@ -1,5 +1,6 @@
 "use client";
 
+import { useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, Star } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -30,9 +31,15 @@ export function useMailNavShown(enabled: boolean): boolean {
 /** Mail's folders, under Mail in the side menu: Inbox, Starred, Sent, Drafts, and the rest under More. */
 export function MailNav({ onNavigate }: { onNavigate?: () => void }) {
   const pathname = usePathname();
+  const qc = useQueryClient();
   const box = useMailbox();
   const folders = useMailFolders(!!box.data?.account);
   const [more, setMore] = useState(false);
+  // New mail copied (on any page): the unread counts follow within seconds.
+  const synced = box.data?.account?.last_synced_at;
+  useEffect(() => {
+    if (synced) qc.invalidateQueries({ queryKey: ["mail", "folders"] });
+  }, [synced, qc]);
   useEffect(() => {
     try {
       setMore(localStorage.getItem(MORE_KEY) === "1");
