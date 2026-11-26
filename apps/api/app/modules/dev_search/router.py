@@ -7,6 +7,8 @@ with dev_search.use at scope all); only a token's owner checks or removes it. Se
 random working one per request).
 """
 
+import csv
+import io
 import uuid
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
@@ -22,6 +24,7 @@ from app.core.errors import ValidationFailed, field_error
 from app.core.pagination import Page, PageParams, page_params, paginate
 from app.modules.auth.api import CurrentUser, active_user_ids, get_user, require
 from app.modules.dev_search import proxies, service, sheets
+from app.modules.dev_search.audit_log import record
 from app.modules.dev_search.models import DevSearchRun, DevSheetExport
 from app.modules.settings import api as settings
 
@@ -548,11 +551,22 @@ async def list_finders(_: CurrentUser = User, session: AsyncSession = Depends(ge
 @router.get("/candidates/export")
 async def export_candidates(
     f: service.CandidateFilter = Depends(_filter),
-    _: CurrentUser = User,
+    user: CurrentUser = User,
     session: AsyncSession = Depends(get_session),
 ) -> Response:
+    content = await service.candidates_csv(session, f)
+    rows = sum(1 for _ in csv.reader(io.StringIO(content))) - 1
+    await record(
+        session,
+        user,
+        "developers.download",
+        "dev_candidates",
+        None,
+        {"developers": rows, **service.filter_summary(f)},
+    )
+    await session.commit()
     return Response(
-        content=await service.candidates_csv(session, f),
+        content=content,
         media_type="text/csv",
         headers={"Content-Disposition": 'attachment; filename="github-developers.csv"'},
     )

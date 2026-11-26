@@ -25,6 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core import secrets
 from app.core.errors import NotFound, ValidationFailed, field_error
 from app.modules.auth.api import CurrentUser, get_user
+from app.modules.dev_search.audit_log import record
 from app.modules.dev_search.models import (
     DevCandidate,
     DevCandidateExport,
@@ -251,6 +252,9 @@ async def start_export(
     export = DevSheetExport(user_id=user.id, webhook_id=hook.id, webhook_label=hook.label, candidate_ids=ids)
     session.add(export)
     await session.flush()
+    await record(
+        session, user, "developers.export", "dev_sheet_export", export.id, {"sheet": hook.label, "developers": len(ids)}
+    )
     return export
 
 

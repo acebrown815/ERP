@@ -420,6 +420,34 @@ async def test_stop_resume_and_a_new_search_replacing_the_last(admin: httpx.Asyn
     assert blank.status_code == 422
 
 
+async def test_github_operations_are_in_the_audit_log_with_who_did_them(
+    admin: httpx.AsyncClient, client_as: ClientFactory, gh: FakeGitHub
+) -> None:
+    me = await sourcer(admin, client_as)
+    whoami = (await me.get("/api/v1/auth/me")).json()
+    await me.post(f"{DS}/tokens", json={"token": GOOD, "label": "Mine"})
+    gh.results = {("Texas", "python"): ["ann", "bob"]}
+    gh.profiles = {"ann": profile("ann", "ann@example.com"), "bob": profile("bob", "bob@example.com")}
+    run = (await me.post(f"{DS}/runs", json={"locations": ["Texas"], "keywords": ["python"]})).json()
+    await me.post(f"{DS}/runs/{run['id']}/stop")
+    await me.post(f"{DS}/runs/{run['id']}/resume")
+    await steps()
+    ids = [c["id"] for c in (await me.get(f"{DS}/candidates")).json()["items"]]
+    await me.post(f"{DS}/candidates/status", json={"status": "seen", "ids": ids})
+    assert (await me.get(f"{DS}/candidates/export", params={"keyword": "python"})).status_code == 200
+
+    logs = (await admin.get("/api/v1/audit-logs", params={"action": "github.", "page_size": 50})).json()["items"]
+    entries = [(e["action"], e["actor_user_id"], e["actor_name"]) for e in reversed(logs)]
+    actions = [a for a, _, _ in entries]
+    # Only these: stopping, resuming, statuses and tokens aren't logged.
+    assert actions == ["github.search.started", "github.developers.download"]
+    assert {(uid, name) for _, uid, name in entries} == {(whoami["id"], whoami["full_name"])}
+    by_action = {e["action"]: e["after"] for e in logs}
+    assert by_action["github.search.started"]["locations"] == ["Texas"]
+    assert by_action["github.search.started"]["searches"] == 1
+    assert by_action["github.developers.download"] == {"developers": 2, "keyword": ["python"]}
+
+
 async def test_at_the_rate_limit_it_moves_to_the_next_token_then_pauses(
     admin: httpx.AsyncClient, gh: FakeGitHub
 ) -> None:

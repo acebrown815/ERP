@@ -206,6 +206,8 @@ async def test_exporting_every_match_marks_them_contacted_and_a_failing_sheet_is
     )
     assert started.status_code == 201, started.text
     assert started.json()["total"] == 4
+    logged = (await admin.get("/api/v1/audit-logs", params={"action": "github.developers.export"})).json()["items"]
+    assert [e["after"] for e in logged] == [{"sheet": hook["label"], "developers": 4}] and logged[0]["actor_name"]
     before = {"ann": "seen", "bob": "replied", "cid": None, "dee": "not_fit"}
     assert await my_marks(admin) == before  # nothing changes until the sheet has them
 

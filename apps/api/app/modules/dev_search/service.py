@@ -30,6 +30,7 @@ from app.core import lookup, secrets
 from app.core.errors import Conflict, Forbidden, NotFound, TooManyRequests, ValidationFailed, field_error
 from app.modules.auth.api import CurrentUser, active_user_ids
 from app.modules.dev_search import github, proxies
+from app.modules.dev_search.audit_log import record
 from app.modules.dev_search.models import (
     MARK_STATUSES,
     DevCandidate,
@@ -327,6 +328,19 @@ async def start_run(
     run = DevSearchRun(user_id=user.id, locations=locations, keywords=keywords, last_activity_at=now)
     session.add(run)
     await session.flush()
+    await record(
+        session,
+        user,
+        "search.started",
+        "dev_search_run",
+        run.id,
+        {
+            "locations": locations,
+            "keywords": keywords,
+            "searches": len(locations) * len(keywords),
+            "same_as_earlier_confirmed": confirm_duplicate,
+        },
+    )
     return run
 
 
@@ -667,6 +681,16 @@ async def finders(session: AsyncSession) -> list[tuple[uuid.UUID, int]]:
         .order_by(n.desc())
     )
     return [(uid, count) for uid, count in rows.all() if uid is not None]
+
+
+def filter_summary(f: CandidateFilter) -> dict[str, Any]:
+    """The filters set (for the audit log): what was searched, without the viewer or the empty ones."""
+    defaults = {"sort": "newest", "status_by": "anyone"}
+    return {
+        k: (str(v) if isinstance(v, (uuid.UUID, date)) else v)
+        for k, v in f.__dict__.items()
+        if k != "viewer_id" and v not in (None, "", [], False) and defaults.get(k) != v
+    }
 
 
 async def candidates_csv(session: AsyncSession, f: CandidateFilter) -> str:

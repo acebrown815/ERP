@@ -26,6 +26,7 @@ const ACTION_FILTERS = [
   { value: "currency.", label: "Currencies" },
   { value: "exchange_rate.", label: "Exchange rates" },
   { value: "attachment.", label: "Attachments" },
+  { value: "github.", label: "GitHub (searches, exports, downloads)" },
 ];
 
 function Changes({ entry }: { entry: AuditEntry }) {
