@@ -22,7 +22,7 @@ from imap_tools.errors import MailboxLoginError
 
 from app.core.config import get_settings
 
-SEEN, FLAGGED, ANSWERED, DELETED = "\\Seen", "\\Flagged", "\\Answered", "\\Deleted"
+SEEN, FLAGGED, ANSWERED, DELETED, DRAFT = "\\Seen", "\\Flagged", "\\Answered", "\\Deleted", "\\Draft"
 
 ROLE_FLAGS = {
     "\\sent": "sent",

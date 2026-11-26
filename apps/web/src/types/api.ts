@@ -4061,7 +4061,8 @@ export interface paths {
         };
         /**
          * List Messages
-         * @description A folder's emails, newest first; with `q` and no folder, a search of the whole mailbox.
+         * @description A folder's emails, newest first. With `q` and no folder, a search of the whole mailbox; with `flagged` and no
+         *     folder, Starred: the starred emails of every folder except Spam and Trash.
          */
         get: operations["list_messages_api_v1_mail_messages_get"];
         put?: never;
@@ -4130,6 +4131,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/mail/messages/bulk": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Bulk Action
+         * @description One action on several emails: mark read or unread, star, move, archive, spam, or Trash (which deletes for
+         *     good the ones already in Trash).
+         */
+        post: operations["bulk_action_api_v1_mail_messages_bulk_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/mail/messages/{message_id}/attachments/{index}": {
         parameters: {
             query?: never;
@@ -4158,9 +4180,31 @@ export interface paths {
         put?: never;
         /**
          * Send Message
-         * @description Send an email (multipart: `message` as JSON, plus any attachments as `files`). A copy goes to Sent.
+         * @description Send an email (multipart: `message` as JSON, plus any attachments as `files`). A copy goes to Sent; the
+         *     draft it was written from, if any, is removed.
          */
         post: operations["send_message_api_v1_mail_send_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mail/drafts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Save Draft
+         * @description Save an unfinished email to Drafts on the mail server. With `draft_id`, it replaces that earlier save:
+         *     the new files are added to the `keep_attachments` of the earlier one.
+         */
+        post: operations["save_draft_api_v1_mail_drafts_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4960,6 +5004,16 @@ export interface components {
              * @default true
              */
             dry_run: boolean;
+        };
+        /** Body_save_draft_api_v1_mail_drafts_post */
+        Body_save_draft_api_v1_mail_drafts_post: {
+            /**
+             * Message
+             * @description MailComposeIn as JSON
+             */
+            message: string;
+            /** Files */
+            files?: string[] | null;
         };
         /** Body_send_message_api_v1_mail_send_post */
         Body_send_message_api_v1_mail_send_post: {
@@ -7976,6 +8030,27 @@ export interface components {
             /** Inline */
             inline: boolean;
         };
+        /** MailBulkIn */
+        MailBulkIn: {
+            /** Ids */
+            ids: string[];
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "read" | "unread" | "star" | "unstar" | "move" | "archive" | "spam" | "not_spam" | "trash";
+            /** Folder Id */
+            folder_id?: string | null;
+        };
+        /** MailBulkOut */
+        MailBulkOut: {
+            /** Count */
+            count: number;
+            /** Moved To */
+            moved_to: string | null;
+            /** Deleted */
+            deleted: number;
+        };
         /** MailConnectIn */
         MailConnectIn: {
             /**
@@ -7994,6 +8069,16 @@ export interface components {
              * @default
              */
             signature: string;
+        };
+        /** MailDraftOut */
+        MailDraftOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Attachments */
+            attachments: components["schemas"]["MailAttachmentOut"][];
         };
         /** MailFlagsIn */
         MailFlagsIn: {
@@ -8058,6 +8143,8 @@ export interface components {
             has_attachments: boolean;
             /** Cc Addrs */
             cc_addrs: components["schemas"]["MailAddressOut"][];
+            /** Bcc Addrs */
+            bcc_addrs: components["schemas"]["MailAddressOut"][];
             /** Reply To */
             reply_to: components["schemas"]["MailAddressOut"][];
             /** Message Id */
@@ -20788,6 +20875,39 @@ export interface operations {
             };
         };
     };
+    bulk_action_api_v1_mail_messages_bulk_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MailBulkIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MailBulkOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     download_attachment_api_v1_mail_messages__message_id__attachments__index__get: {
         parameters: {
             query?: never;
@@ -20839,6 +20959,39 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_draft_api_v1_mail_drafts_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_save_draft_api_v1_mail_drafts_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MailDraftOut"];
+                };
             };
             /** @description Validation Error */
             422: {

@@ -81,6 +81,7 @@ def upgrade() -> None:
         sa.Column("from_addr", sa.String(length=320), nullable=False),
         sa.Column("to_addrs", postgresql.JSONB(astext_type=sa.Text()), nullable=False),
         sa.Column("cc_addrs", postgresql.JSONB(astext_type=sa.Text()), nullable=False),
+        sa.Column("bcc_addrs", postgresql.JSONB(astext_type=sa.Text()), server_default="[]", nullable=False),
         sa.Column("reply_to", postgresql.JSONB(astext_type=sa.Text()), nullable=False),
         sa.Column("sent_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("seen", sa.Boolean(), nullable=False),

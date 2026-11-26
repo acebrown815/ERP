@@ -3,8 +3,9 @@
 import { ChevronRight } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 
+import { MailNav, useMailNavShown } from "@/components/mail/mail-nav";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -125,6 +126,10 @@ export function Sidebar({ collapsed = false, onNavigate }: { collapsed?: boolean
       .map((i) => (me.restricted_access && i.hireLabel ? { ...i, label: i.hireLabel } : i)),
   })).filter((s) => s.items.length);
 
+  // Mail's folders sit under Mail (when the mailbox is connected); then the folder is the highlighted row.
+  const mailVisible = sections.some(({ items }) => items.some((i) => i.href === "/mail"));
+  const mailFolders = useMailNavShown(mailVisible && !collapsed);
+
   if (collapsed) {
     return (
       <nav aria-label="Main" className="flex flex-1 flex-col items-center gap-1 overflow-y-auto py-3">
@@ -139,7 +144,16 @@ export function Sidebar({ collapsed = false, onNavigate }: { collapsed?: boolean
     <nav aria-label="Main" className="flex flex-1 flex-col gap-0.5 overflow-y-auto px-3 py-3">
       {sections.map(({ section, items }) => {
         if (section.flat) {
-          return items.map((item) => <ItemLink key={item.href} item={item} active={item.href === current} onNavigate={onNavigate} />);
+          return items.map((item) =>
+            item.href === "/mail" ? (
+              <Fragment key={item.href}>
+                <ItemLink item={item} active={item.href === current && !mailFolders} onNavigate={onNavigate} />
+                {mailFolders && <MailNav onNavigate={onNavigate} />}
+              </Fragment>
+            ) : (
+              <ItemLink key={item.href} item={item} active={item.href === current} onNavigate={onNavigate} />
+            ),
+          );
         }
         const isOpen = open.includes(section.label);
         const containsActive = items.some((i) => i.href === current);

@@ -53,6 +53,7 @@ class Parsed:
     sender: Address | None
     to: list[Address]
     cc: list[Address]
+    bcc: list[Address]  # only in your own copies: Sent and Drafts
     reply_to: list[Address]
     sent_at: datetime | None
     text: str
@@ -189,6 +190,7 @@ def parse(raw: bytes) -> Parsed:
         sender=senders[0] if senders else None,
         to=_addresses(msg, "to"),
         cc=_addresses(msg, "cc"),
+        bcc=_addresses(msg, "bcc"),
         reply_to=_addresses(msg, "reply-to"),
         sent_at=_date(msg),
         text=text,

@@ -12,6 +12,7 @@ export const ERP_SECTIONS = new Set([
   "dashboard",
   "employees",
   "github",
+  "mail",
   "me",
   "parties",
   "projects",

@@ -1,7 +1,7 @@
 import json
 import uuid
 from datetime import datetime
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 from urllib.parse import quote
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, Query, UploadFile
@@ -102,6 +102,7 @@ class MailMessageRow(BaseModel):
 
 class MailMessageOut(MailMessageRow):
     cc_addrs: list[MailAddressOut]
+    bcc_addrs: list[MailAddressOut]  # only in your own copies (Sent, Drafts)
     reply_to: list[MailAddressOut]
     message_id: str | None
     body_text: str
@@ -128,6 +129,25 @@ class MailComposeIn(BaseModel):
     body: str = Field(default="", max_length=1_000_000)
     in_reply_to: uuid.UUID | None = None  # the email being answered
     forward_of: uuid.UUID | None = None  # the email being forwarded: its attachments go along
+    draft_id: uuid.UUID | None = None  # the draft this continues: replaced when saving again, removed once sent
+    keep_attachments: list[int] | None = Field(default=None, max_length=200)  # of the draft's; None: all
+
+
+class MailDraftOut(BaseModel):
+    id: uuid.UUID
+    attachments: list[MailAttachmentOut]
+
+
+class MailBulkIn(BaseModel):
+    ids: list[uuid.UUID] = Field(min_length=1, max_length=500)
+    action: Literal["read", "unread", "star", "unstar", "move", "archive", "spam", "not_spam", "trash"]
+    folder_id: uuid.UUID | None = None  # for "move"
+
+
+class MailBulkOut(BaseModel):
+    count: int
+    moved_to: str | None
+    deleted: int
 
 
 def _server() -> MailServerOut:
@@ -237,12 +257,17 @@ async def list_messages(
     user: CurrentUser = Depends(current_user),
     session: AsyncSession = Depends(get_session),
 ) -> Page[MailMessageRow]:
-    """A folder's emails, newest first; with `q` and no folder, a search of the whole mailbox."""
+    """A folder's emails, newest first. With `q` and no folder, a search of the whole mailbox; with `flagged` and no
+    folder, Starred: the starred emails of every folder except Spam and Trash."""
     account = await service.require_account(session, user.id)
+    not_in: list[uuid.UUID] = []
     if folder_id is None and not q:
-        inbox = await service.folder_by_role(session, account, "inbox")
-        folder_id = inbox.id if inbox else None
-    stmt = service.list_stmt(account, folder_id=folder_id, q=q, unread=unread, flagged=flagged)
+        if flagged:
+            not_in = [f.id for f in await service.folders(session, account) if f.role in ("junk", "trash")]
+        else:
+            inbox = await service.folder_by_role(session, account, "inbox")
+            folder_id = inbox.id if inbox else None
+    stmt = service.list_stmt(account, folder_id=folder_id, q=q, unread=unread, flagged=flagged, not_in=not_in)
     rows, total = await paginate(session, stmt, params)
     return Page(items=[_row(r) for r in rows], total=total, page=params.page, page_size=params.page_size)
 
@@ -259,6 +284,7 @@ async def read_message(
     out = MailMessageOut(
         **_row(message).model_dump(),
         cc_addrs=[MailAddressOut(**a) for a in message.cc_addrs],
+        bcc_addrs=[MailAddressOut(**a) for a in message.bcc_addrs],
         reply_to=[MailAddressOut(**a) for a in message.reply_to],
         message_id=message.message_id,
         body_text=message.body_text,
@@ -294,6 +320,17 @@ async def move_message(
     return target
 
 
+@router.post("/mail/messages/bulk", response_model=MailBulkOut)
+async def bulk_action(
+    body: MailBulkIn, user: CurrentUser = Depends(current_user), session: AsyncSession = Depends(get_session)
+) -> MailBulkOut:
+    """One action on several emails: mark read or unread, star, move, archive, spam, or Trash (which deletes for
+    good the ones already in Trash)."""
+    result = await service.bulk(session, user.id, body.ids, body.action, to_folder_id=body.folder_id)
+    await session.commit()
+    return MailBulkOut(count=result.count, moved_to=result.moved_to, deleted=result.deleted)
+
+
 @router.delete("/mail/messages/{message_id}")
 async def delete_message(
     message_id: uuid.UUID, user: CurrentUser = Depends(current_user), session: AsyncSession = Depends(get_session)
@@ -325,14 +362,7 @@ async def download_attachment(
     )
 
 
-@router.post("/mail/send", status_code=204)
-async def send_message(
-    message: Annotated[str, Form(description="MailComposeIn as JSON")],
-    files: Annotated[list[UploadFile] | None, File()] = None,
-    user: CurrentUser = Depends(current_user),
-    session: AsyncSession = Depends(get_session),
-) -> None:
-    """Send an email (multipart: `message` as JSON, plus any attachments as `files`). A copy goes to Sent."""
+async def _compose_form(message: str, files: list[UploadFile] | None) -> tuple[service.Compose, list[service.Upload]]:
     try:
         body = MailComposeIn.model_validate(json.loads(message))
     except (ValidationError, json.JSONDecodeError) as exc:
@@ -348,19 +378,36 @@ async def send_message(
         uploads.append(
             service.Upload(f.filename or "attachment", f.content_type or "application/octet-stream", content)
         )
-    await service.send(
-        session,
-        user_id=user.id,
-        to=body.to,
-        cc=body.cc,
-        bcc=body.bcc,
-        subject=body.subject,
-        body=body.body,
-        in_reply_to=body.in_reply_to,
-        forward_of=body.forward_of,
-        uploads=uploads,
-    )
+    return service.Compose(**body.model_dump()), uploads
+
+
+@router.post("/mail/send", status_code=204)
+async def send_message(
+    message: Annotated[str, Form(description="MailComposeIn as JSON")],
+    files: Annotated[list[UploadFile] | None, File()] = None,
+    user: CurrentUser = Depends(current_user),
+    session: AsyncSession = Depends(get_session),
+) -> None:
+    """Send an email (multipart: `message` as JSON, plus any attachments as `files`). A copy goes to Sent; the
+    draft it was written from, if any, is removed."""
+    compose, uploads = await _compose_form(message, files)
+    await service.send(session, user_id=user.id, compose=compose, uploads=uploads)
     await session.commit()
+
+
+@router.post("/mail/drafts", response_model=MailDraftOut)
+async def save_draft(
+    message: Annotated[str, Form(description="MailComposeIn as JSON")],
+    files: Annotated[list[UploadFile] | None, File()] = None,
+    user: CurrentUser = Depends(current_user),
+    session: AsyncSession = Depends(get_session),
+) -> MailDraftOut:
+    """Save an unfinished email to Drafts on the mail server. With `draft_id`, it replaces that earlier save:
+    the new files are added to the `keep_attachments` of the earlier one."""
+    compose, uploads = await _compose_form(message, files)
+    saved = await service.save_draft(session, user_id=user.id, compose=compose, uploads=uploads)
+    await session.commit()
+    return MailDraftOut(id=saved.id, attachments=[MailAttachmentOut(**a) for a in saved.attachments])
 
 
 @router.get("/mail/contacts", response_model=list[MailAddressOut])

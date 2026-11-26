@@ -148,3 +148,6 @@ export type MailFolder = S["MailFolderOut"];
 export type MailRow = S["MailMessageRow"];
 export type MailMessage = S["MailMessageOut"];
 export type MailAddress = S["MailAddressOut"];
+export type MailAttachment = S["MailAttachmentOut"];
+export type MailDraft = S["MailDraftOut"];
+export type MailBulk = S["MailBulkOut"];

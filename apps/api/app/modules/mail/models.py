@@ -76,6 +76,7 @@ class MailMessage(UUIDPk, Base):
     from_addr: Mapped[str] = mapped_column(String(320), default="")
     to_addrs: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list)
     cc_addrs: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list)
+    bcc_addrs: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list, server_default="[]")
     reply_to: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list)
     sent_at: Mapped[datetime]
     seen: Mapped[bool] = mapped_column(default=False)

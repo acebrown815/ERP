@@ -199,6 +199,140 @@ async def test_move_delete_and_search(alice: httpx.AsyncClient) -> None:
     assert FAKE.users["alice@chonryong.com"].folders["Trash"].messages == {}
 
 
+async def test_bulk_actions_and_starred(alice: httpx.AsyncClient) -> None:
+    for subject in ("One", "Two", "Three"):
+        FAKE.deliver("alice@chonryong.com", sample_message("alice@chonryong.com", subject, "x"))
+    await alice.post(f"{M}/sync")
+    server = FAKE.users["alice@chonryong.com"].folders
+
+    async def bulk(action: str, *subjects: str, **extra: object) -> dict:
+        # A moved email is copied back into its new folder under a new id: look them up each time.
+        ids = {m["subject"]: m["id"] for role in (await folders(alice)) for m in await in_folder(alice, role)}
+        r = await alice.post(f"{M}/messages/bulk", json={"ids": [ids[s] for s in subjects], "action": action, **extra})
+        assert r.status_code == 200, r.text
+        return r.json()
+
+    async def starred() -> list[str]:
+        return sorted(
+            m["subject"] for m in (await alice.get(f"{M}/messages", params={"flagged": True})).json()["items"]
+        )
+
+    assert (await bulk("read", "One", "Two"))["count"] == 2
+    assert (await folders(alice))["inbox"]["unread"] == 2  # Three and the welcome message
+    assert sum(transport.SEEN in f for f, _ in server["INBOX"].messages.values()) == 2
+
+    # Starred: from every folder (Three is in Archive now), never Spam or Trash.
+    await bulk("star", "One", "Three")
+    assert (await bulk("archive", "Three"))["moved_to"] == "Archive"
+    assert await starred() == ["One", "Three"]
+    assert (await bulk("spam", "One"))["moved_to"] == "Spam"
+    assert await starred() == ["Three"]
+    assert (await bulk("not_spam", "One"))["moved_to"] == "Inbox"
+
+    # Trash from two folders at once; from Trash, gone for good.
+    assert await bulk("trash", "One", "Three") == {"count": 2, "moved_to": "Trash", "deleted": 0}
+    assert await bulk("trash", "One", "Three") == {"count": 2, "moved_to": None, "deleted": 2}
+    assert server["Trash"].messages == {} and await in_folder(alice, "trash") == []
+
+    target = (await folders(alice))["archive"]["id"]
+    assert (await bulk("move", "Two", folder_id=target))["moved_to"] == "Archive"
+    [two] = await in_folder(alice, "archive")
+    assert (await alice.post(f"{M}/messages/bulk", json={"ids": [two["id"]], "action": "move"})).status_code == 404
+
+
+async def test_bulk_is_only_your_own_mail(alice: httpx.AsyncClient, client_as: ClientFactory) -> None:
+    [welcome] = await inbox(alice)
+    bob = await client_as("employee")
+    await connect(bob, "bob@chonryong.com", "Bob")
+    r = await bob.post(f"{M}/messages/bulk", json={"ids": [welcome["id"]], "action": "trash"})
+    assert r.status_code == 404
+    assert len(await inbox(alice)) == 1
+
+
+async def save_draft(
+    c: httpx.AsyncClient, files: list[tuple[str, bytes, str]] | None = None, **fields: object
+) -> httpx.Response:
+    return await c.post(
+        f"{M}/drafts",
+        data={"message": json.dumps(fields)},
+        files=[("files", f) for f in files or []] or None,
+    )
+
+
+async def test_drafts_are_saved_on_the_server_and_sent_from(alice: httpx.AsyncClient) -> None:
+    # Unfinished is fine: no recipient yet, an address half typed.
+    first = await save_draft(alice, to="bob@", subject="Plan", body="Draft one", files=[("a.txt", b"A", "text/plain")])
+    assert first.status_code == 200, first.text
+    draft = first.json()
+    assert [a["filename"] for a in draft["attachments"]] == ["a.txt"]
+    server = FAKE.users["alice@chonryong.com"].folders["Drafts"].messages
+    assert len(server) == 1 and transport.DRAFT in next(iter(server.values()))[0]
+
+    # Saving again replaces it: one draft, with the kept file and the new one.
+    again = await save_draft(
+        alice,
+        to="bob@chonryong.com",
+        bcc="boss@chonryong.com",
+        subject="Plan",
+        body="Draft two",
+        draft_id=draft["id"],
+        keep_attachments=[a["index"] for a in draft["attachments"]],
+        files=[("b.txt", b"B", "text/plain")],
+    )
+    draft = again.json()
+    assert sorted(a["filename"] for a in draft["attachments"]) == ["a.txt", "b.txt"]
+    [row] = await in_folder(alice, "drafts")
+    assert row["id"] == draft["id"] and len(server) == 1
+    opened = (await alice.get(f"{M}/messages/{draft['id']}")).json()
+    assert opened["body_text"].strip() == "Draft two" and opened["bcc_addrs"][0]["email"] == "boss@chonryong.com"
+
+    # Leaving one file out drops it.
+    a_index = next(a["index"] for a in draft["attachments"] if a["filename"] == "a.txt")
+    draft = (
+        await save_draft(
+            alice,
+            to="bob@chonryong.com",
+            subject="Plan",
+            body="Draft three",
+            draft_id=draft["id"],
+            keep_attachments=[a_index],
+        )
+    ).json()
+    assert [a["filename"] for a in draft["attachments"]] == ["a.txt"]
+
+    # Sending it: out it goes with its file, and Drafts is empty again.
+    sent = await send(alice, to="bob@chonryong.com", subject="Plan", body="Final", draft_id=draft["id"])
+    assert sent.status_code == 204, sent.text
+    assert [a["filename"] for a in parse.parse(FAKE.sent[-1][2]).attachments] == ["a.txt"]
+    assert await in_folder(alice, "drafts") == [] and server == {}
+    assert (await folders(alice))["drafts"]["total"] == 0
+
+
+async def test_a_reply_saved_as_a_draft_still_answers(alice: httpx.AsyncClient) -> None:
+    [welcome] = await inbox(alice)
+    draft = (
+        await save_draft(
+            alice, to="team@chonryong.com", subject="Re: Welcome", body="Thanks", in_reply_to=welcome["id"]
+        )
+    ).json()
+    # Continued later from Drafts, where the ERP no longer knows which email it answers.
+    assert (
+        await send(alice, to="team@chonryong.com", subject="Re: Welcome", body="Thanks!", draft_id=draft["id"])
+    ).status_code == 204
+    sent = parse.parse(FAKE.sent[-1][2])
+    assert (
+        sent.in_reply_to and sent.in_reply_to == (await alice.get(f"{M}/messages/{welcome['id']}")).json()["message_id"]
+    )
+    assert (await alice.get(f"{M}/messages/{welcome['id']}")).json()["answered"] is True
+    # Discarding a draft deletes it for good, not to Trash.
+    other = (await save_draft(alice, subject="Never mind")).json()
+    assert (await alice.delete(f"{M}/messages/{other['id']}")).json() == {"result": "deleted"}
+    assert await in_folder(alice, "trash") == []
+    # Only drafts can be continued.
+    r = await save_draft(alice, subject="x", draft_id=welcome["id"])
+    assert r.status_code == 422
+
+
 # ---- sending ---------------------------------------------------------------------------------------
 
 

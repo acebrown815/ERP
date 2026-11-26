@@ -191,6 +191,7 @@ def _row(account: MailAccount, folder: MailFolder, item: transport.Fetched) -> d
         "from_addr": (sender.email if sender else "")[:320],
         "to_addrs": [a.as_dict() for a in p.to],
         "cc_addrs": [a.as_dict() for a in p.cc],
+        "bcc_addrs": [a.as_dict() for a in p.bcc],
         "reply_to": [a.as_dict() for a in p.reply_to],
         "sent_at": p.sent_at or datetime.now(UTC),
         "seen": transport.SEEN in item.flags,
@@ -352,11 +353,20 @@ async def folder_by_role(session: AsyncSession, account: MailAccount, role: str)
 
 
 def list_stmt(
-    account: MailAccount, *, folder_id: uuid.UUID | None, q: str | None, unread: bool, flagged: bool
+    account: MailAccount,
+    *,
+    folder_id: uuid.UUID | None,
+    q: str | None,
+    unread: bool,
+    flagged: bool,
+    not_in: Iterable[uuid.UUID] = (),
 ) -> Select[MailMessage]:
     stmt = select(MailMessage).where(MailMessage.account_id == account.id).order_by(MailMessage.sent_at.desc())
     if folder_id:
         stmt = stmt.where(MailMessage.folder_id == folder_id)
+    skipped = list(not_in)
+    if skipped:
+        stmt = stmt.where(MailMessage.folder_id.not_in(skipped))
     if q:
         like = f"%{q.strip()}%"
         stmt = stmt.where(
@@ -452,10 +462,10 @@ async def move(
 
 
 async def delete_message(session: AsyncSession, user_id: uuid.UUID, message_id: uuid.UUID) -> str:
-    """To Trash; from Trash (or with no Trash folder), gone for good. Returns which."""
+    """To Trash; from Trash (or with no Trash folder), gone for good, and a draft is discarded. Returns which."""
     account, folder, message = await message_for(session, user_id, message_id)
     trash = await folder_by_role(session, account, "trash")
-    if trash is not None and folder.id != trash.id:
+    if trash is not None and folder.id != trash.id and folder.role != "drafts":
         await move(session, user_id, message_id, to_folder_id=trash.id)
         return "trash"
     await _on_server(account, lambda m: m.delete(folder.path, [message.uid]))
@@ -463,6 +473,118 @@ async def delete_message(session: AsyncSession, user_id: uuid.UUID, message_id: 
     folder.total = max(0, folder.total - 1)
     await session.flush()
     return "deleted"
+
+
+BULK_ACTIONS = ("read", "unread", "star", "unstar", "move", "archive", "spam", "not_spam", "trash")
+_MOVE_TO_ROLE = {"archive": "archive", "spam": "junk", "not_spam": "inbox"}
+_ROLE_LABEL = {"archive": "Archive", "junk": "Spam", "inbox": "Inbox"}
+
+
+@dataclass
+class BulkResult:
+    count: int
+    moved_to: str | None = None  # the folder they went to
+    deleted: int = 0  # deleted for good: they were in Trash already
+
+
+async def _recount(session: AsyncSession, folder_ids: Iterable[uuid.UUID]) -> None:
+    for fid in folder_ids:
+        folder = await session.get(MailFolder, fid)
+        if folder is None:
+            continue
+        total, unread = (
+            await session.execute(
+                select(func.count(), func.count().filter(MailMessage.seen.is_(False))).where(
+                    MailMessage.folder_id == fid
+                )
+            )
+        ).one()
+        folder.total, folder.unread = total, unread
+
+
+async def bulk(
+    session: AsyncSession,
+    user_id: uuid.UUID,
+    ids: list[uuid.UUID],
+    action: str,
+    *,
+    to_folder_id: uuid.UUID | None = None,
+) -> BulkResult:
+    """One action on several emails (from any folders), in one visit to the mail server. "trash" moves them to
+    Trash, and deletes for good the ones already there."""
+    account = await require_account(session, user_id)
+    messages = list(
+        (
+            await session.execute(
+                select(MailMessage).where(MailMessage.account_id == account.id, MailMessage.id.in_(ids))
+            )
+        ).scalars()
+    )
+    if not messages:
+        raise NotFound("Email not found")
+    by_id = {f.id: f for f in await folders(session, account)}
+    groups: dict[uuid.UUID, list[MailMessage]] = {}
+    for m in messages:
+        groups.setdefault(m.folder_id, []).append(m)
+
+    if action in ("read", "unread", "star", "unstar"):
+        flag = transport.SEEN if action in ("read", "unread") else transport.FLAGGED
+        value = action in ("read", "star")
+
+        def set_flags_on_server(mailbox: transport.Mailbox) -> None:
+            for fid, msgs in groups.items():
+                mailbox.set_flag(by_id[fid].path, [m.uid for m in msgs], flag, value)
+
+        await _on_server(account, set_flags_on_server)
+        for m in messages:
+            if flag == transport.SEEN:
+                m.seen = value
+            else:
+                m.flagged = value
+        await session.flush()
+        await _recount(session, groups)
+        await session.flush()
+        return BulkResult(len(messages))
+
+    target: MailFolder | None
+    if action == "move":
+        target = by_id.get(to_folder_id) if to_folder_id else None
+        if target is None:
+            raise NotFound("Folder not found")
+    elif action in _MOVE_TO_ROLE:
+        role = _MOVE_TO_ROLE[action]
+        target = next((f for f in by_id.values() if f.role == role), None)
+        if target is None:
+            raise Conflict(f"Your mailbox has no {_ROLE_LABEL[role]} folder")
+    elif action == "trash":
+        target = next((f for f in by_id.values() if f.role == "trash"), None)
+    else:
+        raise ValidationFailed("Unknown action", errors=[field_error("action", f"One of: {', '.join(BULK_ACTIONS)}")])
+
+    moving = {fid: msgs for fid, msgs in groups.items() if target is not None and fid != target.id}
+    erasing = {fid: msgs for fid, msgs in groups.items() if action == "trash" and (target is None or fid == target.id)}
+
+    def move_on_server(mailbox: transport.Mailbox) -> None:
+        for fid, msgs in moving.items():
+            assert target is not None
+            mailbox.move(by_id[fid].path, [m.uid for m in msgs], target.path)
+        for fid, msgs in erasing.items():
+            mailbox.delete(by_id[fid].path, [m.uid for m in msgs])
+
+    await _on_server(account, move_on_server)
+    for msgs in [*moving.values(), *erasing.values()]:
+        for m in msgs:
+            await session.delete(m)
+    await session.flush()
+    await _recount(session, groups)
+    if moving and target is not None:
+        await sync_account(session, account.id, only=[*(by_id[f].path for f in moving), target.path])
+    await session.flush()
+    return BulkResult(
+        len(messages),
+        moved_to=target.name if moving and target is not None else None,
+        deleted=sum(len(v) for v in erasing.values()),
+    )
 
 
 async def attachment(
@@ -479,7 +601,7 @@ async def attachment(
     return part
 
 
-# ---- sending ---------------------------------------------------------------------------------------
+# ---- sending and drafts ----------------------------------------------------------------------------
 
 
 @dataclass
@@ -489,34 +611,77 @@ class Upload:
     content: bytes
 
 
-def _recipients(field: str, value: str) -> list[tuple[str, str]]:
+@dataclass
+class Compose:
+    to: str = ""
+    cc: str = ""
+    bcc: str = ""
+    subject: str = ""
+    body: str = ""
+    in_reply_to: uuid.UUID | None = None  # the email being answered
+    forward_of: uuid.UUID | None = None  # the email being forwarded: its attachments go along
+    draft_id: uuid.UUID | None = None  # the draft this continues: replaced when saving, removed once sent
+    keep_attachments: list[int] | None = None  # of that draft's attachments, the ones that stay (None: all)
+
+
+def _recipients(field: str, value: str, *, strict: bool = True) -> list[tuple[str, str]]:
     pairs = [(n.strip(), a.strip()) for n, a in getaddresses([value]) if a.strip()]
     bad = [a for _, a in pairs if "@" not in a or " " in a or a.count("@") != 1]
-    if bad:
+    if bad and strict:
         raise ValidationFailed("Check the addresses", errors=[field_error(field, f"Not an email address: {bad[0]}")])
     return pairs
 
 
-async def send(
-    session: AsyncSession,
-    *,
-    user_id: uuid.UUID,
-    to: str,
-    cc: str,
-    bcc: str,
-    subject: str,
-    body: str,
-    in_reply_to: uuid.UUID | None,
-    forward_of: uuid.UUID | None,
-    uploads: list[Upload],
-) -> None:
-    account = await require_account(session, user_id)
-    to_list, cc_list, bcc_list = _recipients("to", to), _recipients("cc", cc), _recipients("bcc", bcc)
+async def _draft(session: AsyncSession, user_id: uuid.UUID, draft_id: uuid.UUID) -> tuple[MailFolder, MailMessage]:
+    _, folder, message = await message_for(session, user_id, draft_id)
+    if folder.role != "drafts":
+        raise ValidationFailed("Not a draft", errors=[field_error("draft_id", "This email isn't in Drafts")])
+    return folder, message
+
+
+@dataclass
+class _Built:
+    message: EmailMessage
+    recipients: list[str]
+    original: tuple[MailFolder, MailMessage] | None  # the email answered, marked as such once this is sent
+    draft: tuple[MailFolder, MailMessage] | None
+
+
+async def _answered_by_draft(
+    session: AsyncSession, account: MailAccount, draft: tuple[MailFolder, MailMessage]
+) -> tuple[MailFolder, MailMessage] | None:
+    found = (
+        (
+            await session.execute(
+                select(MailMessage).where(
+                    MailMessage.account_id == account.id,
+                    MailMessage.message_id == draft[1].in_reply_to,
+                    MailMessage.folder_id != draft[0].id,
+                )
+            )
+        )
+        .scalars()
+        .first()
+    )
+    if found is None:
+        return None
+    folder = await session.get(MailFolder, found.folder_id)
+    return (folder, found) if folder is not None else None
+
+
+async def _build(
+    session: AsyncSession, account: MailAccount, user_id: uuid.UUID, c: Compose, uploads: list[Upload], *, strict: bool
+) -> _Built:
+    """The email as it will be sent, or saved as a draft (which may be unfinished: no recipients, odd addresses)."""
+    to_list = _recipients("to", c.to, strict=strict)
+    cc_list = _recipients("cc", c.cc, strict=strict)
+    bcc_list = _recipients("bcc", c.bcc, strict=strict)
     everyone = [a for _, a in to_list + cc_list + bcc_list]
-    if not everyone:
+    if strict and not everyone:
         raise ValidationFailed("Who is it to?", errors=[field_error("to", "Add at least one recipient", "required")])
     if len(everyone) > 50:
         raise ValidationFailed("Too many recipients", errors=[field_error("to", "At most 50 recipients")])
+    draft = await _draft(session, user_id, c.draft_id) if c.draft_id else None
 
     msg = EmailMessage()
     msg["From"] = formataddr((account.display_name, account.email))
@@ -525,32 +690,43 @@ async def send(
     if cc_list:
         msg["Cc"] = ", ".join(formataddr(p) for p in cc_list)
     if bcc_list:
-        msg["Bcc"] = ", ".join(formataddr(p) for p in bcc_list)  # kept in the Sent copy, never transmitted
-    msg["Subject"] = subject.strip()
+        msg["Bcc"] = ", ".join(formataddr(p) for p in bcc_list)  # kept in your own copy, never transmitted
+    msg["Subject"] = c.subject.strip()
     msg["Date"] = format_datetime(datetime.now(UTC))
     msg["Message-ID"] = make_msgid(domain=account.email.rsplit("@", 1)[-1])
-    original: tuple[MailAccount, MailFolder, MailMessage] | None = None
-    if in_reply_to:
-        original = await message_for(session, user_id, in_reply_to)
-        o = original[2]
+    original: tuple[MailFolder, MailMessage] | None = None
+    if c.in_reply_to:
+        _, o_folder, o = await message_for(session, user_id, c.in_reply_to)
+        original = (o_folder, o)
         if o.message_id:
             msg["In-Reply-To"] = o.message_id
             msg["References"] = " ".join(x for x in [o.references or "", o.message_id] if x).strip()[:4000]
-    msg.set_content(body)
+    elif draft is not None and draft[1].in_reply_to:
+        # A reply saved as a draft and continued later still answers the same email.
+        msg["In-Reply-To"] = draft[1].in_reply_to
+        if draft[1].references:
+            msg["References"] = draft[1].references[:4000]
+        original = await _answered_by_draft(session, account, draft)
+    msg.set_content(c.body)
 
     files = list(uploads)
-    if forward_of:
-        _, f_folder, f_msg = await message_for(session, user_id, forward_of)
-        if f_msg.attachments:
+    carry: tuple[MailFolder, MailMessage, list[int] | None] | None = None
+    if draft is not None:
+        carry = (draft[0], draft[1], c.keep_attachments)
+    elif c.forward_of:
+        _, f_folder, f_msg = await message_for(session, user_id, c.forward_of)
+        carry = (f_folder, f_msg, None)
+    if carry is not None:
+        source_folder, source, keep = carry
+        wanted = [a for a in source.attachments if not a.get("inline") and (keep is None or a["index"] in keep)]
+        if wanted:
             found: list[transport.Fetched] = []
-            await _on_server(account, lambda m: found.extend(m.fetch(f_folder.path, [f_msg.uid])))
-            for a in f_msg.attachments if found else []:
-                if a.get("inline"):
-                    continue
+            await _on_server(account, lambda m: found.extend(m.fetch(source_folder.path, [source.uid])))
+            for a in wanted if found else []:
                 part = parse.attachment(found[0].raw, a["index"])
                 if part:
                     files.append(Upload(*part))
-    total = sum(len(f.content) for f in files) + len(body.encode())
+    total = sum(len(f.content) for f in files) + len(c.body.encode())
     if total > get_settings().mail_max_send_bytes:
         mb = get_settings().mail_max_send_bytes // (1024 * 1024)
         raise ValidationFailed("Too large to send", errors=[field_error("attachments", f"At most {mb} MB in all")])
@@ -559,10 +735,24 @@ async def send(
         msg.add_attachment(
             f.content, maintype=maintype or "application", subtype=subtype or "octet-stream", filename=f.filename
         )
+    return _Built(msg, everyone, original, draft)
 
+
+async def _sync_for_sure(session: AsyncSession, account_id: uuid.UUID, paths: list[str]) -> None:
+    """Sync these folders now. If the worker is syncing this mailbox at this moment, wait for it to finish."""
+    for _ in range(10):
+        if await sync_account(session, account_id, only=paths):
+            return
+        await asyncio.sleep(1)
+
+
+async def send(session: AsyncSession, *, user_id: uuid.UUID, compose: Compose, uploads: list[Upload]) -> None:
+    account = await require_account(session, user_id)
+    built = await _build(session, account, user_id, compose, uploads, strict=True)
+    msg, original, draft = built.message, built.original, built.draft
     password = crypto.decrypt(account.password_encrypted)
     try:
-        await _blocking(transport.send, account.username, password, msg, everyone)
+        await _blocking(transport.send, account.username, password, msg, built.recipients)
     except transport.LoginFailed as exc:
         raise Conflict(str(exc)) from exc
     except transport.MailServerError as exc:
@@ -575,17 +765,61 @@ async def send(
         if sent is not None:
             mailbox.append(sent.path, raw, [transport.SEEN])
         if original is not None:
-            mailbox.set_flag(original[1].path, [original[2].uid], transport.ANSWERED, True)
+            mailbox.set_flag(original[0].path, [original[1].uid], transport.ANSWERED, True)
+        if draft is not None:
+            mailbox.delete(draft[0].path, [draft[1].uid])
 
     try:
         await _on_server(account, after)
     except Conflict:
         log.warning("mail.sent_copy_failed", account=str(account.id))  # it was sent; only the copy is missing
     if original is not None:
-        original[2].answered = True
+        original[1].answered = True
+    if draft is not None:
+        await session.delete(draft[1])
+        await session.flush()
+        await _recount(session, [draft[0].id])
     await session.flush()
     if sent is not None:
         await sync_account(session, account.id, only=[sent.path])
+
+
+async def save_draft(
+    session: AsyncSession, *, user_id: uuid.UUID, compose: Compose, uploads: list[Upload]
+) -> MailMessage:
+    """Save to Drafts on the mail server (so it is in webmail too), replacing the earlier save of the same draft.
+    Returns the draft as copied back."""
+    account = await require_account(session, user_id)
+    drafts = await folder_by_role(session, account, "drafts")
+    if drafts is None:
+        raise Conflict("Your mailbox has no Drafts folder")
+    built = await _build(session, account, user_id, compose, uploads, strict=False)
+    raw = built.message.as_bytes()
+    message_id = built.message["Message-ID"]
+    previous = built.draft
+
+    def act(mailbox: transport.Mailbox) -> None:
+        mailbox.append(drafts.path, raw, [transport.SEEN, transport.DRAFT])
+        if previous is not None:
+            mailbox.delete(previous[0].path, [previous[1].uid])
+
+    await _on_server(account, act)
+    if previous is not None:
+        await session.delete(previous[1])
+        await session.flush()
+    await _sync_for_sure(session, account.id, [drafts.path])
+    saved = (
+        (
+            await session.execute(
+                select(MailMessage).where(MailMessage.folder_id == drafts.id, MailMessage.message_id == message_id)
+            )
+        )
+        .scalars()
+        .first()
+    )
+    if saved is None:
+        raise Conflict("The draft was saved on the mail server but couldn't be read back. Open it from Drafts.")
+    return saved
 
 
 async def contacts(
