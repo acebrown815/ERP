@@ -21,15 +21,16 @@ function entry(f: MailFolder): Entry {
   return { slug: folderSlug(f), label: folderLabel(f), icon: folderIcon(f), count, bold: f.role !== "drafts" && count > 0 };
 }
 
-/** The mailbox is connected and its folders are in the menu (so Mail itself isn't the highlighted row). */
+/** The mailbox is connected and copied, so its folders go in the menu under Mail. Until then (just connected at
+ * sign-in: the first copy starts when Mail is opened), Mail stays a link to Mail. */
 export function useMailNavShown(enabled: boolean): boolean {
   const box = useMailbox(enabled);
   const folders = useMailFolders(enabled && !!box.data?.account);
-  return !!box.data?.account && !!folders.data;
+  return !!box.data?.account && !!folders.data?.length;
 }
 
 /** Mail's folders, under Mail in the side menu: Inbox, Starred, Sent, Drafts, and the rest under More. */
-export function MailNav({ onNavigate }: { onNavigate?: () => void }) {
+export function MailNav({ id, onNavigate }: { id?: string; onNavigate?: () => void }) {
   const pathname = usePathname();
   const qc = useQueryClient();
   const box = useMailbox();
@@ -47,7 +48,7 @@ export function MailNav({ onNavigate }: { onNavigate?: () => void }) {
       /* storage unavailable */
     }
   }, []);
-  if (!box.data?.account || !folders.data) return null;
+  if (!box.data?.account || !folders.data?.length) return null;
 
   const current = pathname.startsWith("/mail/") ? decodeURIComponent(pathname.split("/")[2] ?? "") : "";
   const all: Entry[] = folders.data.map(entry);
@@ -91,7 +92,7 @@ export function MailNav({ onNavigate }: { onNavigate?: () => void }) {
   };
 
   return (
-    <ul aria-label="Mail folders" className="mb-1 ml-[1.15rem] mt-0.5 flex flex-col gap-0.5 border-l border-sidebar-border pl-2">
+    <ul id={id} aria-label="Mail folders" className="mb-1 ml-[1.15rem] mt-0.5 flex flex-col gap-0.5 border-l border-sidebar-border pl-2">
       {primary.map(row)}
       {rest.length > 0 && (
         <li>

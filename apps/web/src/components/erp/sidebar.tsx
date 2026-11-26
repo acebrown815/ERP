@@ -3,7 +3,7 @@
 import { ChevronRight } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Fragment, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 
 import { MailNav, useMailNavShown } from "@/components/mail/mail-nav";
 import {
@@ -19,6 +19,7 @@ import { useMe } from "@/lib/session";
 import { cn } from "@/lib/utils";
 
 const OPEN_KEY = "nav.open";
+const MAIL = "Mail"; // Mail's folders open and close like a group
 
 function readOpen(): string[] {
   try {
@@ -102,14 +103,14 @@ export function Sidebar({ collapsed = false, onNavigate }: { collapsed?: boolean
   const current = activeHref(pathname);
   const [open, setOpen] = useState<string[]>([]);
 
-  // Restore the groups the user left open, and always open the group holding the current page.
+  // Restore the groups the user left open, and always open the group holding the current page (Mail in Mail).
   useEffect(() => {
-    const holder = NAV.find((s) => !s.flat && s.items.some((i) => i.href === current))?.label;
+    const holder = pathname.startsWith("/mail/") ? MAIL : NAV.find((s) => !s.flat && s.items.some((i) => i.href === current))?.label;
     setOpen((prev) => {
       const base = prev.length ? prev : readOpen();
       return holder && !base.includes(holder) ? [...base, holder] : base;
     });
-  }, [current]);
+  }, [current, pathname]);
 
   const toggle = (label: string) =>
     setOpen((prev) => {
@@ -146,10 +147,25 @@ export function Sidebar({ collapsed = false, onNavigate }: { collapsed?: boolean
         if (section.flat) {
           return items.map((item) =>
             item.href === "/mail" ? (
-              <Fragment key={item.href}>
-                <ItemLink item={item} active={item.href === current && !mailFolders} onNavigate={onNavigate} />
-                {mailFolders && <MailNav onNavigate={onNavigate} />}
-              </Fragment>
+              mailFolders ? (
+                // With the mailbox connected, Mail is a group like the others: its folders open and close under it.
+                <div key={item.href}>
+                  <button
+                    type="button"
+                    aria-expanded={open.includes(MAIL)}
+                    aria-controls="nav-mail"
+                    onClick={() => toggle(MAIL)}
+                    className={cn(rowClass, "w-full", item.href === current && !open.includes(MAIL) && "text-white")}
+                  >
+                    <item.icon className={cn("size-4 shrink-0", item.href === current ? "text-primary" : "text-sidebar-muted")} aria-hidden />
+                    <span className="truncate">{item.label}</span>
+                    <ChevronRight className={cn("ml-auto size-4 shrink-0 text-sidebar-muted transition-transform", open.includes(MAIL) && "rotate-90")} aria-hidden />
+                  </button>
+                  {open.includes(MAIL) && <MailNav id="nav-mail" onNavigate={onNavigate} />}
+                </div>
+              ) : (
+                <ItemLink key={item.href} item={item} active={item.href === current} onNavigate={onNavigate} />
+              )
             ) : (
               <ItemLink key={item.href} item={item} active={item.href === current} onNavigate={onNavigate} />
             ),

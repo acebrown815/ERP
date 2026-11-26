@@ -29,8 +29,11 @@ test("employees read, send and reply to email in the ERP, and nobody else sees t
   await signIn(alice, "alice@example.com");
   await connect(alice, "alice@chonryong.com");
 
-  // The folders are in the side menu, under Mail.
+  // The folders are in the side menu, under Mail, which opens and closes like the other groups.
   for (const name of ["Inbox", "Starred", "Sent", "Drafts"]) await expect(folder(alice, name)).toBeVisible();
+  await alice.getByRole("button", { name: "Mail", exact: true }).click();
+  await expect(folder(alice, "Inbox")).toHaveCount(0);
+  await alice.getByRole("button", { name: "Mail", exact: true }).click();
   await expect(folder(alice, "Inbox")).toHaveText("Inbox1");
   await alice.getByRole("button", { name: "More", exact: true }).click();
   for (const name of ["Spam", "Trash", "Archive"]) await expect(folder(alice, name)).toBeVisible();
@@ -155,8 +158,10 @@ test("staff at the company domain sign in with their mailbox password, and Mail 
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page).toHaveURL(/\/dashboard/);
 
-  // Mail is connected already: no form, her inbox is there.
+  // Mail is connected already: opening it, her inbox is there (copied the first time Mail is opened), and then her
+  // folders are under Mail in the side menu.
   await page.getByRole("link", { name: "Mail", exact: true }).click();
+  await expect(folder(page, "Inbox")).toBeVisible({ timeout: 15_000 });
   await expect(page.getByRole("heading", { name: "Connect your mailbox" })).toHaveCount(0);
   await expect(page.getByRole("link", { name: /Welcome to your mailbox/ })).toBeVisible({ timeout: 15_000 });
   await page.getByRole("button", { name: "Mail settings" }).click();
