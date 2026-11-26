@@ -67,7 +67,7 @@ class GithubProxy(UUIDPk, Timestamps, Base):
 
 class GithubProxyStat(Base):
     """How GitHub answered the requests sent through a proxy, per hour: to tell when its address is limited or
-    refused often (GitHub -> Proxies)."""
+    refused often (GitHub -> Tokens & Proxies)."""
 
     __tablename__ = "github_proxy_stats"
 

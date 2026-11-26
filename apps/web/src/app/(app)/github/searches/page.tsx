@@ -378,7 +378,7 @@ export default function SearchesPage() {
         actions={
           <>
             <Button variant="outline" asChild><Link href="/github/developers"><Users /> Developers found</Link></Button>
-            <Button variant="outline" asChild><Link href="/github/tokens">Tokens</Link></Button>
+            <Button variant="outline" asChild><Link href="/github/tokens">Tokens &amp; Proxies</Link></Button>
           </>
         }
       />

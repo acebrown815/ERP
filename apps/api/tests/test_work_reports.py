@@ -55,9 +55,9 @@ async def kinds(client: httpx.AsyncClient) -> list[str]:
 @pytest.fixture
 async def team(client_as: ClientFactory) -> Team:
     t = Team()
-    t.manager = await client_as("employee")
+    t.manager = await client_as("project_manager")
     t.manager_id = await factories.employee("Mia Manager", user_id=t.manager.user_id)  # type: ignore[attr-defined]
-    t.me = await client_as("employee")
+    t.me = await client_as("project_manager")
     t.me_id = await factories.employee("Eli Employee", user_id=t.me.user_id)  # type: ignore[attr-defined]
     await set_manager(t.me_id, t.manager_id)
     customer = await factories.customer("Client")
@@ -148,7 +148,7 @@ async def test_a_plan_can_have_as_many_lines_as_needed(team: Team) -> None:
 async def test_reports_are_private_to_the_author_and_their_reviewers(team: Team, client_as: ClientFactory) -> None:
     week = await this_week(team.me)
     report = (await team.me.put(f"{WR}/mine/{week}", json=body(team.project, submit=True))).json()
-    stranger = await client_as("employee")
+    stranger = await client_as("project_manager")
     await factories.employee("Sam Stranger", user_id=stranger.user_id)  # type: ignore[attr-defined]
     assert (await stranger.get(f"{WR}/{report['id']}")).status_code == 404
     assert (await stranger.post(f"{WR}/{report['id']}/review", json={"rating": 1})).status_code == 404
@@ -316,7 +316,7 @@ async def test_without_a_manager_administrators_review(team: Team, client_as: Cl
 
 
 async def test_the_team_view_shows_who_reported(team: Team, client_as: ClientFactory) -> None:
-    second = await client_as("employee")
+    second = await client_as("project_manager")
     second_id = await factories.employee("Ana Second", user_id=second.user_id)  # type: ignore[attr-defined]
     await set_manager(second_id, team.manager_id)
     await factories.employee("No Sign-in")  # no sign-in: not asked to report
@@ -449,3 +449,41 @@ async def test_weeks_before_reports_were_first_used_are_never_missing(team: Team
     assert trend["submitted_rate"] == "1.00"  # only this week counts, and it is in
     mine = (await team.me.get(f"{WR}/mine")).json()
     assert mine["due_text"] == "Friday 18:00 (UTC)"
+
+
+# ---- who writes them: a role's "Write a weekly report every week" -------------------------------------
+
+
+async def test_only_roles_that_write_weekly_reports_owe_them(
+    team: Team, admin: httpx.AsyncClient, client_as: ClientFactory
+) -> None:
+    week = await this_week(team.me)
+    # The Employee role doesn't write them: no page of their own, no reminder, never missing.
+    staff = await client_as("employee")
+    staff_id = await factories.employee("Sam Staff", user_id=staff.user_id)  # type: ignore[attr-defined]
+    await set_manager(staff_id, team.manager_id)
+    refused = await staff.get(f"{WR}/mine")
+    assert refused.status_code == 403 and refused.json()["type"] == "forbidden"
+    assert (await staff.put(f"{WR}/mine/{week}", json=body(team.project))).status_code == 403
+    team_view = (await team.manager.get(f"{WR}/team")).json()
+    assert "Sam Staff" not in str(team_view)
+    async with SessionLocal() as s:
+        friday = datetime.combine(week + timedelta(days=4), datetime.min.time(), UTC).replace(hour=15)
+        assert await work_reports.send_reminders(s, friday) == 2  # the Project Managers only
+        await s.commit()
+    assert "work_report_due" not in await kinds(staff)
+
+    # Someone who doesn't write them but has people reporting to them: their page is the team's reports.
+    lead = await client_as("employee")
+    lead_id = await factories.employee("Lee Lead", user_id=lead.user_id)  # type: ignore[attr-defined]
+    await set_manager(staff_id, lead_id)
+    assert (await lead.get(f"{WR}/mine")).json()["type"] == "reviews_only"
+
+    # A role given it (Settings -> Roles) makes them write one.
+    role = await admin.post(
+        f"{API}/roles", json={"key": "writer", "name": "Writer", "grants": {"work_reports.submit": "own"}}
+    )
+    assert role.status_code == 201, role.text
+    writer = await client_as("writer")
+    await factories.employee("Wes Writer", user_id=writer.user_id)  # type: ignore[attr-defined]
+    assert (await writer.get(f"{WR}/mine")).status_code == 200

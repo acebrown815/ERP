@@ -615,8 +615,9 @@ function WeeklyReport() {
   const q = useQuery({ retry: false, queryKey: ["weekly", "mine", own ?? "current"], queryFn: () => api.get<WeeklyMine>("/work-reports/mine", { week: own }) });
   if (q.isError) {
     if (q.error instanceof ApiError && (q.error.status === 404 || q.error.status === 403)) {
-      // No reports of their own (an administrator without an employee record): the team's reports are the page.
-      if (can("work_reports.review")) {
+      // No reports of their own (an administrator without an employee record, or someone whose role doesn't write
+      // them but who has people reporting to them): the team's reports are the page.
+      if (can("work_reports.review") || q.error.code === "reviews_only") {
         return (
           <>
             <PageHeader title={TEAM_TITLE} description={TEAM_TEXT} />

@@ -244,7 +244,7 @@ async def test_a_submitted_report_is_read_at_once_and_only_again_when_its_text_c
     client_as: ClientFactory, admin: httpx.AsyncClient, fake_ai: FakeAi
 ) -> None:
     await admin.put(f"{API}/settings/ai", json={"provider": "anthropic", "api_key": "sk-ant-test-1234"})
-    me = await client_as("employee")
+    me = await client_as("project_manager")
     await employee("Eli", user_id=me.user_id)  # type: ignore[attr-defined]
     week = WEEKS[-1].isoformat()
     body = {"projects": [], "done": "<p>Built the Zenith Labs landing page.</p>", "plans": [], "blockers": ""}

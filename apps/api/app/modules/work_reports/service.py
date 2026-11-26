@@ -1,6 +1,8 @@
 """Weekly work reports (docs: the module's models.py).
 
-Who reports: staff with a sign-in who are active that week; hired managers, contractors and freelancers don't.
+Who reports: staff with a sign-in who are active that week and whose role gives them work_reports.submit ("Write a
+weekly report every week": the Project Manager role by default, not the Employee role); hired managers, contractors
+and freelancers don't.
 Who reviews: the employee's manager ("Reports to" on their employee record); without one, everyone holding
 work_reports.review (administrators). Reviewers see submitted reports, rate them and comment.
 """
@@ -61,20 +63,28 @@ async def zone(session: AsyncSession) -> ZoneInfo:
 # ---- who reports, who reviews -----------------------------------------------------------------------
 
 
-async def owes_reports(session: AsyncSession, employee: employees.Employee) -> bool:
-    return (
-        employee.user_id is not None
-        and employee.status != "terminated"
-        and not await employees.is_restricted(session, employee)
-    )
+SUBMIT = "work_reports.submit"
+
+
+async def owes_reports(
+    session: AsyncSession, employee: employees.Employee, reporting: set[uuid.UUID] | None = None
+) -> bool:
+    """Staff with a sign-in whose role has them write weekly reports. `reporting`: the users with that grant,
+    when the caller checks many employees."""
+    if employee.user_id is None or employee.status == "terminated":
+        return False
+    if reporting is None:
+        reporting = await rbac.user_ids_granted(session, SUBMIT)
+    return employee.user_id in reporting and not await employees.is_restricted(session, employee)
 
 
 async def reporters(session: AsyncSession, week: date) -> list[employees.Employee]:
-    """Who owes a report for `week`: staff with a sign-in, working that week and not on leave."""
+    """Who owes a report for `week`: staff who write them, working that week and not on leave."""
+    reporting = await rbac.user_ids_granted(session, SUBMIT)
     out = []
     for e in await employees.active_in(session):
         employed = e.start_date <= week + timedelta(days=DUE_WEEKDAY) and (e.end_date is None or e.end_date >= week)
-        if employed and e.status == "active" and await owes_reports(session, e):
+        if employed and e.status == "active" and await owes_reports(session, e, reporting):
             out.append(e)
     return out
 
@@ -133,8 +143,21 @@ async def own_employee(session: AsyncSession, user: CurrentUser) -> employees.Em
     if employee is None:
         raise NotFound("Your sign-in is not linked to an employee record")
     if not await owes_reports(session, employee):
-        raise Forbidden("Weekly reports are for staff")
+        if employee.user_id is not None and not await employees.is_restricted(session, employee):
+            scope = await reviewed_ids(session, user)
+            if scope is None or scope:
+                raise ReviewsOnly()
+        raise Forbidden("Your role doesn't include writing weekly reports")
     return employee
+
+
+class ReviewsOnly(Forbidden):
+    """They don't write reports but review others': the page shows the team's reports instead."""
+
+    code, title = "reviews_only", "You review weekly reports but don't write one"
+
+    def __init__(self) -> None:
+        super().__init__("Your role doesn't include writing weekly reports; you review your team's")
 
 
 async def find(session: AsyncSession, employee_id: uuid.UUID, week: date) -> WorkReport | None:
@@ -699,7 +722,12 @@ async def watch_signals(session: AsyncSession, today: date) -> list[Signal]:
     """Weekly-report patterns worth a look: missed reports, a project blocked for weeks, plans slipping, and
     low ratings from the manager."""
     out: list[Signal] = []
-    staff = [e for e in await employees.active_in(session) if await owes_reports(session, e) and e.status == "active"]
+    reporting = await rbac.user_ids_granted(session, SUBMIT)
+    staff = [
+        e
+        for e in await employees.active_in(session)
+        if e.status == "active" and await owes_reports(session, e, reporting)
+    ]
     blocked_names: set[uuid.UUID] = set()
     per: list[tuple[employees.Employee, list[WeekPoint]]] = []
     for e in staff:

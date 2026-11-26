@@ -59,6 +59,7 @@ DEFAULT_ROLES: list[dict] = [
         "description": "Projects, tasks, milestones and team scheduling.",
         "grants": {
             "reports.my_performance": OWN,
+            "work_reports.submit": OWN,
             "audit.read": OWN,
             "categories.manage.delivery": A,
             "parties.read": A,

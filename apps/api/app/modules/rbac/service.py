@@ -234,6 +234,17 @@ async def user_ids_with(session: AsyncSession, permission: str) -> set[uuid.UUID
     return set((await session.execute(via_grant.union(via_admin))).scalars())
 
 
+async def user_ids_granted(session: AsyncSession, permission: str) -> set[uuid.UUID]:
+    """Users given `permission` by one of their roles' own grants. Unlike user_ids_with, an administrator's
+    "everything" doesn't count: for duties (work_reports.submit), not access."""
+    stmt = (
+        select(UserRole.user_id)
+        .join(RolePermission, RolePermission.role_id == UserRole.role_id)
+        .where(RolePermission.permission == permission)
+    )
+    return set((await session.execute(stmt)).scalars())
+
+
 async def assign_roles_system(session: AsyncSession, *, user_id: uuid.UUID, role_ids: list[uuid.UUID]) -> None:
     """Bootstrap/CLI path with no acting user, so no self-assignment check applies."""
     session.add_all(UserRole(user_id=user_id, role_id=r) for r in dict.fromkeys(role_ids))

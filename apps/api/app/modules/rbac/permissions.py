@@ -81,6 +81,9 @@ _DEFINITIONS: list[Permission] = [
     Permission("hired_managers.read", "Monitor hired managers", "People", (Scope.OWN, Scope.ALL)),
     # A manager reviews the people who report to them without it; this is everyone's, e.g. for administrators.
     Permission("work_reports.review", "Read and review everyone's weekly reports", "People"),
+    # Who owes a weekly report each week (reminded on Friday, flagged when missing). Only through a role's own
+    # grant: an administrator's "everything" doesn't make them write one.
+    Permission("work_reports.submit", "Write a weekly report every week", "People", (Scope.OWN,)),
     # Delivery (Phase 4-5)
     Permission("projects.read", "View projects", "Projects", PROJECT_OR_ALL),
     Permission("projects.manage", "Manage projects", "Projects", PROJECT_OR_ALL),

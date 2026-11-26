@@ -1,4 +1,4 @@
-"""Proxies for GitHub requests (GitHub -> Proxies).
+"""Proxies for GitHub requests (GitHub -> Tokens & Proxies).
 
 Administrators add proxies and choose which one is in use: at most one at a time, or none (direct). Every GitHub
 request of every search then goes through it, so GitHub sees the proxy's address instead of the server's. The tokens

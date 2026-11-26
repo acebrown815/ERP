@@ -123,7 +123,8 @@ export const NAV: NavSection[] = [
     items: [
       { label: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
       { label: "My Salary", href: "/me", icon: Wallet, anyOf: ["salary.read"], hideForAdmin: true },
-      { label: "Weekly Report", href: "/weekly-report", icon: ClipboardList, hideForHire: true },
+      // Those whose role writes weekly reports (Project Manager by default), and reviewers.
+      { label: "Weekly Report", href: "/weekly-report", icon: ClipboardList, hideForHire: true, anyOf: ["work_reports.submit", "work_reports.review"] },
     ],
   },
   {
@@ -158,8 +159,7 @@ export const NAV: NavSection[] = [
     items: [
       { label: "Developers", href: "/github/developers", icon: BookUser, anyOf: ["dev_search.use"] },
       { label: "Searches", href: "/github/searches", icon: UserRoundSearch, anyOf: ["dev_search.use"] },
-      { label: "Tokens", href: "/github/tokens", icon: KeyRound, anyOf: ["dev_search.use"] },
-      { label: "Proxies", href: "/github/proxies", icon: Network, anyOf: ["dev_search.use"] },
+      { label: "Tokens & Proxies", href: "/github/tokens", icon: KeyRound, anyOf: ["dev_search.use"] },
       { label: "My Sheets", href: "/github/sheets", icon: FileSpreadsheet, anyOf: ["dev_search.use"] },
     ],
   },

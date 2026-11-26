@@ -908,7 +908,7 @@ async def work_once(session_factory: Any, now: datetime | None = None) -> int:
     """One step for each run that is running, or paused and due. Returns how many runs did a step."""
     now = now or datetime.now(UTC)
     async with session_factory() as session:
-        await proxies.apply(session)  # GitHub requests go through the proxy in use (GitHub -> Proxies), if any
+        await proxies.apply(session)  # GitHub requests go through the proxy in use (GitHub -> Tokens & Proxies), if any
         due = (
             (
                 await session.execute(

@@ -1,4 +1,4 @@
-"""The GitHub REST API, with one person's token; through the active proxy (GitHub -> Proxies), if any. Tests
+"""The GitHub REST API, with one person's token; through the active proxy (GitHub -> Tokens & Proxies), if any. Tests
 replace `transport` with an httpx.MockTransport."""
 
 import re
@@ -87,8 +87,8 @@ def _reset_at(response: httpx.Response, now: datetime) -> datetime:
 
 
 PROXY_SCHEMES = ("http", "https", "socks5", "socks5h")
-# The proxy every GitHub request goes through: the active one under GitHub -> Proxies (proxies.apply() sets it before
-# requests are made). None: direct. Never logged: it holds a password.
+# The proxy every GitHub request goes through: the active one under GitHub -> Tokens & Proxies (proxies.apply()
+# sets it before requests are made). None: direct. Never logged: it holds a password.
 _proxy_url: str | None = None
 # Set when a proxy is in use but can't be used (its address can't be read): requests fail with this rather than go
 # direct, which would show the server's address.
@@ -240,7 +240,7 @@ def _reply(response: httpx.Response, now: datetime) -> Reply:
             "failed",
             message="GitHub refuses requests from this server's address (HTTP 451, unavailable for legal reasons)"
             + (f": {said}" if said else "")
-            + ". Use a proxy (GitHub -> Proxies).",
+            + ". Use a proxy (GitHub -> Tokens & Proxies).",
             status_code=status,
         )
     if status == 403:
