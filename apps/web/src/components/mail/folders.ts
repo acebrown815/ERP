@@ -14,8 +14,6 @@ const ROLE_ICON: Record<string, LucideIcon> = { inbox: Inbox, sent: Send, drafts
 export const STARRED = "starred";
 export const SEARCH = "search";
 export const PAGE_SIZE = 50;
-/** Compose (in the side menu) asks Mail for a new email. */
-export const COMPOSE_EVENT = "mail:compose";
 
 export function folderSlug(f: MailFolder): string {
   return (f.role && ROLE_SLUG[f.role]) || f.id;

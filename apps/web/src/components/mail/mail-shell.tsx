@@ -8,7 +8,7 @@ import { toast } from "sonner";
 
 import { ErrorState, TableSkeleton } from "@/components/erp/states";
 import { Compose, type ComposeMode } from "@/components/mail/compose";
-import { COMPOSE_EVENT, SEARCH, errorText, mailHref, useMailbox, useMailFolders } from "@/components/mail/folders";
+import { SEARCH, errorText, mailHref, useMailbox, useMailFolders } from "@/components/mail/folders";
 import { ConnectForm, MailSettings } from "@/components/mail/settings";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/misc";
@@ -95,26 +95,14 @@ function Connected({ mailbox, children }: { mailbox: Mailbox; children: ReactNod
 
   const compose = useCallback((mode: ComposeMode) => setComposing((c) => ({ mode, key: (c?.key ?? 0) + 1 })), []);
   const closeCompose = useCallback(() => setComposing(null), []);
-  // Compose in the side menu (outside this page) asks for a new email with an event, or, from another page,
-  // by opening Mail with ?compose=new.
-  useEffect(() => {
-    const open = () => compose({ kind: "new" });
-    window.addEventListener(COMPOSE_EVENT, open);
-    const url = new URL(window.location.href);
-    if (url.searchParams.get("compose") === "new") {
-      url.searchParams.delete("compose");
-      window.history.replaceState(window.history.state, "", url.pathname + url.search);
-      open();
-    }
-    return () => window.removeEventListener(COMPOSE_EVENT, open);
-  }, [compose]);
 
   return (
     <MailContext.Provider value={{ mailbox, account, folders: folders.data ?? [], compose }}>
       <h1 className="sr-only">Mail</h1>
       <div className="mb-4 flex items-center gap-2">
         <Suspense fallback={<div className="h-11 min-w-0 flex-1 basis-64 rounded-full bg-muted" />}><SearchBox /></Suspense>
-        <div className="flex items-center gap-1">
+        <div className="flex shrink-0 items-center gap-1">
+          <Button className="h-11 rounded-full px-3 sm:px-5" aria-label="Compose" onClick={() => compose({ kind: "new" })}><PenSquare /> <span className="hidden sm:inline">Compose</span></Button>
           <Button variant="ghost" size="icon" className="rounded-full" aria-label="Refresh" title="Check for new email" loading={sync.isPending} onClick={() => sync.mutate()}>{!sync.isPending && <RefreshCw />}</Button>
           <Button variant="ghost" size="icon" className="rounded-full" aria-label="Mail settings" title="Mail settings" onClick={() => setSettings(true)}><Settings /></Button>
         </div>
@@ -127,9 +115,6 @@ function Connected({ mailbox, children }: { mailbox: Mailbox; children: ReactNod
       )}
       {account.status === "syncing" && <p className="mb-4 text-sm text-muted-foreground">Copying your mailbox… this takes a minute the first time.</p>}
       {folders.isError ? <ErrorState error={folders.error} onRetry={() => folders.refetch()} /> : !folders.data ? <TableSkeleton rows={8} /> : children}
-      {!composing && (
-        <Button className="fixed bottom-6 right-6 z-40 size-14 rounded-2xl shadow-lg lg:hidden" aria-label="Compose" onClick={() => compose({ kind: "new" })}><PenSquare className="size-5" /></Button>
-      )}
       {composing && <Compose key={composing.key} mode={composing.mode} account={account} onClose={closeCompose} />}
       {settings && <MailSettings mailbox={mailbox} onClose={() => setSettings(false)} />}
     </MailContext.Provider>

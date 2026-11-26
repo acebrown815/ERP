@@ -1,11 +1,11 @@
 "use client";
 
-import { ChevronDown, PenSquare, Star } from "lucide-react";
+import { ChevronDown, Star } from "lucide-react";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 
-import { COMPOSE_EVENT, STARRED, folderIcon, folderLabel, folderSlug, mailHref, useMailbox, useMailFolders } from "@/components/mail/folders";
+import { STARRED, folderIcon, folderLabel, folderSlug, mailHref, useMailbox, useMailFolders } from "@/components/mail/folders";
 import type { MailFolder } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -30,7 +30,6 @@ export function useMailNavShown(enabled: boolean): boolean {
 /** Mail's folders, under Mail in the side menu: Inbox, Starred, Sent, Drafts, and the rest under More. */
 export function MailNav({ onNavigate }: { onNavigate?: () => void }) {
   const pathname = usePathname();
-  const router = useRouter();
   const box = useMailbox();
   const folders = useMailFolders(!!box.data?.account);
   const [more, setMore] = useState(false);
@@ -84,22 +83,8 @@ export function MailNav({ onNavigate }: { onNavigate?: () => void }) {
     );
   };
 
-  const compose = () => {
-    onNavigate?.();
-    if (pathname.startsWith("/mail")) window.dispatchEvent(new Event(COMPOSE_EVENT));
-    else router.push("/mail/inbox?compose=new");
-  };
-
   return (
-    <div className="mb-1 ml-[1.15rem] mt-0.5 flex flex-col gap-1 border-l border-sidebar-border pl-2">
-      <button
-        type="button"
-        onClick={compose}
-        className="my-1 flex w-fit items-center gap-2 rounded-xl bg-primary px-4 py-2 text-sm font-medium text-primary-foreground shadow-sm transition-colors hover:bg-primary/90"
-      >
-        <PenSquare className="size-4" aria-hidden /> Compose
-      </button>
-      <ul aria-label="Mail folders" className="flex flex-col gap-0.5">
+    <ul aria-label="Mail folders" className="mb-1 ml-[1.15rem] mt-0.5 flex flex-col gap-0.5 border-l border-sidebar-border pl-2">
       {primary.map(row)}
       {rest.length > 0 && (
         <li>
@@ -115,7 +100,6 @@ export function MailNav({ onNavigate }: { onNavigate?: () => void }) {
         </li>
       )}
       {showRest && rest.map(row)}
-      </ul>
-    </div>
+    </ul>
   );
 }
