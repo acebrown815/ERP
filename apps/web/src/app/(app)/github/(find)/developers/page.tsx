@@ -67,11 +67,12 @@ const SORTS = [
   { value: "repos", label: "Most repositories" },
   { value: "name", label: "Name (A–Z)" },
 ];
-type EmailSource = "" | "profile" | "commit";
+type EmailSource = "" | "profile" | "commit" | "contactout";
 const SOURCES: { value: EmailSource; label: string; hint: string }[] = [
   { value: "", label: "All emails", hint: "Every developer" },
   { value: "profile", label: "Public on profile", hint: "The email is shown publicly on their GitHub profile" },
   { value: "commit", label: "From a commit", hint: "Not public on their profile: taken from one of their public commits" },
+  { value: "contactout", label: "From ContactOut", hint: "Found through ContactOut, the email revealed there (Sourcing → Developers → ContactOut search)" },
 ];
 // Filters kept in the address (shareable, survive a reload). Values are strings; "" = not set.
 const FILTER_KEYS = ["q", "email_source", "lives_in", "min_followers", "min_repos", "hireable", "has_website", "added_from", "added_to"] as const;
@@ -192,7 +193,7 @@ function Developers() {
       ),
     onSuccess: (e) => {
       toast.success(`Sending ${e.total.toLocaleString()} developer${e.total === 1 ? "" : "s"} to "${e.webhook_label}"`, {
-        description: "The server sends them in batches. Follow it under GitHub → My Sheets.",
+        description: "The server sends them in batches. Follow it under Sourcing → My Sheets.",
         action: { label: "View", onClick: () => router.push("/github/sheets") },
       });
       unselect();
@@ -242,7 +243,7 @@ function Developers() {
       ...STATUSES.map((st) => ({ value: `${prefix}${st.value}`, label: `${st.label} ${who}`, hint: counts?.[st.value].toLocaleString() })),
     ];
   });
-  const count = (s: EmailSource) => (sources.data ? (s === "" ? sources.data.profile + sources.data.commit : sources.data[s]) : undefined);
+  const count = (s: EmailSource) => (sources.data ? (s === "" ? sources.data.profile + sources.data.commit + sources.data.contactout : sources.data[s]) : undefined);
   const anyFilter = Object.keys(query).length > 0;
   const pageIds = useMemo(() => (list.data?.items ?? []).map((c) => c.id), [list.data]);
   const pageAllTicked = pageIds.length > 0 && pageIds.every((id) => selected.has(id));
@@ -278,7 +279,7 @@ function Developers() {
         cell: ({ row: { original: c } }) => (
           <Checkbox
             className="block size-[18px] cursor-pointer"
-            aria-label={`Tick ${c.login}`}
+            aria-label={`Tick ${c.name ?? c.login ?? c.email}`}
             checked={allMatching || selected.has(c.id)}
             onChange={(e) => toggle([c.id], e.target.checked)}
           />
@@ -290,10 +291,10 @@ function Developers() {
         cell: ({ row: { original: c } }) => (
           <div className="min-w-0">
             <div className="flex min-w-0 items-center gap-1.5">
-              <Clip className="font-medium" text={c.name ?? c.login} href={c.profile_url} />
+              <Clip className="font-medium" text={c.name ?? c.login ?? c.email} href={c.profile_url} />
               {c.hireable && <Badge variant="success" className="shrink-0" title="Marked as available for hire on GitHub">Hireable</Badge>}
             </div>
-            <Clip className="text-xs text-muted-foreground" text={`@${c.login}${c.company ? ` · ${c.company}` : ""}`} />
+            <Clip className="text-xs text-muted-foreground" text={`${c.login ? `@${c.login}` : c.title ?? "LinkedIn"}${c.company ? ` · ${c.company}` : ""}`} />
             {c.blog && (
               <Clip className="text-xs text-muted-foreground" text={c.blog.replace(/^https?:\/\//, "")} href={/^https?:\/\//.test(c.blog) ? c.blog : `https://${c.blog}`} />
             )}
@@ -307,7 +308,9 @@ function Developers() {
           <div className="min-w-0">
             <Clip text={c.email} href={`mailto:${c.email}`} newTab={false} />
             <p className="mt-0.5 text-xs">
-              {c.email_commit_url ? (
+              {c.email_source === "contactout" ? (
+                <Badge variant="default" title="Found through ContactOut; the email was revealed there">ContactOut</Badge>
+              ) : c.email_commit_url ? (
                 <a href={c.email_commit_url} target="_blank" rel="noreferrer" title="Not public on their profile: taken from one of their public commits. Opens the commit.">
                   <Badge variant="warning">From a commit ↗</Badge>
                 </a>
@@ -329,7 +332,7 @@ function Developers() {
               value={c.my_status ?? ""}
               disabled={mark.isPending}
               onChange={(e) => mark.mutate({ status: (e.target.value || null) as DevMarkStatus | null, ids: [c.id] })}
-              aria-label={`My status for ${c.login}`}
+              aria-label={`My status for ${c.name ?? c.login ?? c.email}`}
               title="Your status for this developer (everyone sees it)"
             >
               <option value="">My status: none</option>
@@ -345,12 +348,15 @@ function Developers() {
         header: "GitHub",
         id: "stats",
         size: 120,
-        cell: ({ row: { original: c } }) => (
-          <div className="min-w-0 text-xs text-muted-foreground tabular">
-            <Clip text={`${c.public_repos.toLocaleString()} repos`} />
-            <Clip text={`${c.followers.toLocaleString()} followers`} />
-          </div>
-        ),
+        cell: ({ row: { original: c } }) =>
+          c.source === "contactout" ? (
+            <a className="text-xs text-muted-foreground hover:underline" href={c.profile_url} target="_blank" rel="noreferrer">LinkedIn ↗</a>
+          ) : (
+            <div className="min-w-0 text-xs text-muted-foreground tabular">
+              <Clip text={`${c.public_repos.toLocaleString()} repos`} />
+              <Clip text={`${c.followers.toLocaleString()} followers`} />
+            </div>
+          ),
       },
       {
         header: "Found by",
@@ -538,7 +544,7 @@ function Developers() {
             <p className="text-sm text-muted-foreground">Loading your sheets…</p>
           ) : !webhooks.data?.length ? (
             <p className="text-sm">
-              You have no sheets yet. <Link className="underline" href="/github/sheets">Add one under GitHub → My Sheets</Link>, then come back.
+              You have no sheets yet. <Link className="underline" href="/github/sheets">Add one under Sourcing → My Sheets</Link>, then come back.
             </p>
           ) : (
             <div className="flex flex-col gap-4">
@@ -575,7 +581,7 @@ function Developers() {
   );
 }
 
-/** GitHub → Developers: every developer found by anyone's search, shared so the whole team can use them. Filters,
+/** Sourcing → Developers: every developer found by anyone's search, shared so the whole team can use them. Filters,
  * sort and page live in the address, so a filtered list can be bookmarked or shared. */
 export default function DevelopersPage() {
   return (

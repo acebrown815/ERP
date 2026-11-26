@@ -23,7 +23,6 @@ import {
   Columns3,
   FileChartColumn,
   FileSpreadsheet,
-  FolderGit2,
   FolderKanban,
   Gauge,
   Gavel,
@@ -93,6 +92,20 @@ export const BID_TABS: NavItem[] = [
   { label: "Platforms", href: "/bidding/platforms", icon: MonitorSmartphone, anyOf: ["platform_bids.manage"] },
 ];
 
+/** Sourcing → Developers: the shared list of developers found, and searching GitHub or ContactOut for more. */
+export const FIND_TABS: NavItem[] = [
+  { label: "Developers", href: "/github/developers", icon: BookUser, anyOf: ["dev_search.use"] },
+  { label: "GitHub search", href: "/github/searches", icon: UserRoundSearch, anyOf: ["dev_search.use"] },
+  { label: "ContactOut search", href: "/github/contactout", icon: Contact, anyOf: ["dev_search.use"] },
+];
+
+/** Sourcing → Keys & Proxies: what searches use to reach GitHub and ContactOut. */
+export const KEY_TABS: NavItem[] = [
+  { label: "GitHub tokens", href: "/github/tokens", icon: KeyRound, anyOf: ["dev_search.use"] },
+  { label: "ContactOut key", href: "/github/contactout-key", icon: Contact, anyOf: ["dev_search.use"] },
+  { label: "Proxies", href: "/github/proxies", icon: Network, anyOf: ["dev_search.use"] },
+];
+
 /** Settings → Data & Backups: bringing existing data in, and keeping copies of it. */
 export const DATA_TABS: NavItem[] = [
   { label: "Data Import", href: "/settings/imports", icon: Upload, anyOf: ["imports.manage"] },
@@ -153,13 +166,14 @@ export const NAV: NavSection[] = [
     ],
   },
   {
-    // Developer search (dev_search module): searches run in the background worker.
-    label: "GitHub",
-    icon: FolderGit2,
+    // Finding developers (dev_search module): GitHub searches run in the background worker; ContactOut on request.
+    label: "Sourcing",
+    icon: UserRoundSearch,
     items: [
-      { label: "Developers", href: "/github/developers", icon: BookUser, anyOf: ["dev_search.use"] },
-      { label: "Searches", href: "/github/searches", icon: UserRoundSearch, anyOf: ["dev_search.use"] },
-      { label: "Tokens & Proxies", href: "/github/tokens", icon: KeyRound, anyOf: ["dev_search.use"] },
+      // One entry for the list and both searches; the screen shows them as tabs (github/(find)/layout.tsx).
+      { label: "Developers", href: "/github/developers", icon: BookUser, anyOf: ["dev_search.use"], tabs: FIND_TABS },
+      // One entry for the three; the screen shows them as tabs (github/(keys)/layout.tsx).
+      { label: "Keys & Proxies", href: "/github/tokens", icon: KeyRound, anyOf: ["dev_search.use"], tabs: KEY_TABS },
       { label: "My Sheets", href: "/github/sheets", icon: FileSpreadsheet, anyOf: ["dev_search.use"] },
     ],
   },

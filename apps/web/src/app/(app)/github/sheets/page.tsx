@@ -46,7 +46,7 @@ async function copyScript() {
   }
 }
 
-/** GitHub → My Sheets (private to each person): your Google Sheets (their Apps Script web app URL) to export developers to, and your exports. */
+/** Sourcing → My Sheets (private to each person): your Google Sheets (their Apps Script web app URL) to export developers to, and your exports. */
 export default function SheetsPage() {
   const qc = useQueryClient();
   const hooks = useQuery({ queryKey: ["dev-search", "webhooks"], queryFn: () => api.get<SheetWebhook[]>("/dev-search/webhooks") });

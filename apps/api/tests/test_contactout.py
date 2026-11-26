@@ -1,0 +1,209 @@
+"""ContactOut: an administrator sets the company key; anyone with GitHub access counts (free), searches (profiles
+without contact details) and reveals the emails of the ones they choose, saved to the shared developer list."""
+
+import json
+from collections.abc import Iterator
+from typing import Any
+
+import httpx
+import pytest
+
+from app.modules.dev_search import contactout
+from tests.conftest import ClientFactory
+
+DS = "/api/v1/dev-search"
+CO = f"{DS}/contactout"
+KEY = "co-key-1234567890"
+
+
+def li(name: str) -> str:
+    return f"https://www.linkedin.com/in/{name}"
+
+
+class FakeContactOut:
+    """Answers like ContactOut: three people match; ann and bob have emails, cid has none."""
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, dict[str, Any]]] = []
+        self.answer_with: int | None = None  # an HTTP status for every call
+        self.emails = {li("ann"): ["ann@example.com"], li("bob"): ["bob@example.com"], li("cid"): []}
+
+    def handler(self, request: httpx.Request) -> httpx.Response:
+        assert request.headers["token"] == KEY or request.url.path == "/v1/stats"
+        body = json.loads(request.content) if request.content else {}
+        self.calls.append((request.url.path, body))
+        if request.headers["token"] != KEY:
+            return httpx.Response(401, json={"message": "Bad credentials"})
+        if self.answer_with == 403:
+            return httpx.Response(403, json={"message": "You're out of credits, please email your sales manager"})
+        if self.answer_with == 429:
+            return httpx.Response(429, headers={"retry-after": "30"}, json={"message": "Rate limit reached"})
+        path = request.url.path
+        if path == "/v1/stats":
+            return httpx.Response(
+                200,
+                json={
+                    "usage": {"count": 5, "quota": 95, "remaining": 90, "phone_remaining": 10, "search_remaining": 480}
+                },
+            )
+        if path == "/v1/people/count":
+            return httpx.Response(
+                200,
+                json={
+                    "status_code": 200,
+                    "total_results": 3,
+                    "estimated_personal_emails": 1,
+                    "estimated_work_emails": 2,
+                    "estimated_phones": 0,
+                },
+            )
+        if path == "/v1/people/search":
+            profiles = {
+                li(n): {
+                    "full_name": n.title() + " Lee",
+                    "title": "Senior Python Developer",
+                    "headline": f"{n} builds APIs",
+                    "company": {"name": "Acme"},
+                    "location": "Austin, Texas",
+                    "skills": ["python", "django"],
+                    "seniority": "senior",
+                    "contact_availability": {"personal_email": n != "cid", "work_email": False, "phone": False},
+                    "contact_info": {"emails": [], "phones": []},
+                }
+                for n in ("ann", "bob", "cid")
+            }
+            return httpx.Response(
+                200,
+                json={
+                    "status_code": 200,
+                    "metadata": {"page": 1, "page_size": 25, "total_results": 3},
+                    "profiles": profiles,
+                },
+            )
+        if path == "/v1/people/linkedin/batch":
+            return httpx.Response(
+                200, json={"status_code": 200, "profiles": {u: self.emails.get(u, []) for u in body["profiles"]}}
+            )
+        return httpx.Response(404, json={"status_code": 404, "message": "Not Found"})
+
+
+@pytest.fixture
+def co() -> Iterator[FakeContactOut]:
+    fake = FakeContactOut()
+    contactout.transport = httpx.MockTransport(fake.handler)
+    yield fake
+    contactout.transport = None
+
+
+FILTERS = {"job_title": ["Python Developer"], "location": ["Texas"], "seniority": ["senior"]}
+
+
+def chosen(person: dict[str, Any]) -> dict[str, Any]:
+    keep = ("linkedin_url", "name", "title", "headline", "company", "location")
+    return {**{k: person[k] for k in keep}, "found_keyword": "Python Developer", "found_location": "Texas"}
+
+
+async def test_the_key_is_set_by_an_administrator_checked_and_never_shown(
+    admin: httpx.AsyncClient, client_as: ClientFactory, co: FakeContactOut
+) -> None:
+    employee = await client_as("employee")
+    state = (await employee.get(CO)).json()
+    assert state["configured"] is False and state["can_manage"] is False
+    refused = await employee.post(f"{CO}/count", json=FILTERS)
+    assert refused.status_code == 409 and refused.json()["type"] == "contactout_no_key"
+    assert (await employee.put(f"{CO}/key", json={"key": KEY})).status_code == 403
+
+    wrong = await admin.put(f"{CO}/key", json={"key": "not-the-right-key"})
+    assert wrong.status_code == 422 and "refused" in wrong.text
+    saved = await admin.put(f"{CO}/key", json={"key": KEY})
+    assert saved.status_code == 200, saved.text
+    state = saved.json()
+    assert (state["configured"], state["hint"], state["can_manage"]) == (True, KEY[-4:], True)
+    assert state["credits"] == {"email": 90, "phone": 10, "search": 480, "error": None}
+    assert KEY not in saved.text and KEY not in (await employee.get(CO)).text
+
+    assert (await admin.delete(f"{CO}/key")).status_code == 204
+    assert (await employee.get(CO)).json()["configured"] is False
+
+
+async def test_count_search_then_reveal_only_the_ones_chosen(
+    admin: httpx.AsyncClient, client_as: ClientFactory, co: FakeContactOut
+) -> None:
+    await admin.put(f"{CO}/key", json={"key": KEY})
+    me = await client_as("employee")
+
+    # Free: how many, before spending anything.
+    assert (await me.post(f"{CO}/count", json=FILTERS)).json() == {"total": 3, "with_email": 2, "with_phone": 0}
+    assert (await me.post(f"{CO}/count", json={})).status_code == 422  # some filter is needed
+
+    # A page of people: no emails asked for, each says whether one exists.
+    page = (await me.post(f"{CO}/search", json={**FILTERS, "page": 1})).json()
+    sent = next(b for p, b in co.calls if p == "/v1/people/search")
+    assert sent["reveal_info"] is False and sent["page_size"] == 25 and sent["job_title"] == ["Python Developer"]
+    assert page["total"] == 3 and [p["name"] for p in page["people"]] == ["Ann Lee", "Bob Lee", "Cid Lee"]
+    assert [p["has_email"] for p in page["people"]] == [True, True, False]
+    assert all(p["candidate_id"] is None for p in page["people"]) and "@" not in json.dumps(page)
+
+    # Reveal ann and cid: ann is saved with her email; cid has none.
+    ann, bob, cid = page["people"]
+    r = (await me.post(f"{CO}/reveal", json={"profiles": [chosen(ann), chosen(cid)]})).json()
+    assert r == {"saved": 1, "saved_urls": [li("ann")], "no_email": 1, "already": 0, "same_email": 0}
+    devs = (await me.get(f"{DS}/candidates", params={"email_source": "contactout"})).json()["items"]
+    assert [(d["name"], d["email"], d["source"], d["email_source"], d["title"], d["login"]) for d in devs] == [
+        ("Ann Lee", "ann@example.com", "contactout", "contactout", "Senior Python Developer", None)
+    ]
+    assert devs[0]["linkedin_url"] == li("ann") and devs[0]["found_keyword"] == "Python Developer"
+    sources = (await me.get(f"{DS}/candidates/email-sources")).json()
+    assert sources == {"profile": 0, "commit": 0, "contactout": 1}
+
+    # Searched again: ann shows as already saved; revealing her again asks ContactOut for nothing.
+    again = (await me.post(f"{CO}/search", json={**FILTERS, "page": 1})).json()
+    assert again["people"][0]["candidate_id"] == devs[0]["id"]
+    batches = [b for p, b in co.calls if p == "/v1/people/linkedin/batch"]
+    r = (await me.post(f"{CO}/reveal", json={"profiles": [chosen(ann), chosen(bob)]})).json()
+    assert r == {"saved": 1, "saved_urls": [li("bob")], "no_email": 0, "already": 1, "same_email": 0}
+    assert [b["profiles"] for b in [b for p, b in co.calls if p == "/v1/people/linkedin/batch"][len(batches) :]] == [
+        [li("bob")]
+    ]
+
+    # In the audit log: each search (how many profiles) and each reveal, with who did it.
+    logs = (await admin.get("/api/v1/audit-logs", params={"action": "github.contactout.", "page_size": 20})).json()
+    actions = [(e["action"], e["actor_user_id"]) for e in reversed(logs["items"])]
+    assert [a for a, _ in actions] == [
+        "github.contactout.search",
+        "github.contactout.reveal",
+        "github.contactout.search",
+        "github.contactout.reveal",
+    ]
+    assert {u for _, u in actions} == {me.user_id}  # type: ignore[attr-defined]
+    assert logs["items"][-1]["after"]["profiles"] == 3
+
+    # The CSV says where they came from.
+    csv = (await me.get(f"{DS}/candidates/export")).text.splitlines()
+    header = csv[0].split(",")
+    assert header[header.index("email_commit_url") + 1 : header.index("email_commit_url") + 4] == [
+        "source",
+        "linkedin_url",
+        "title",
+    ]
+    assert any(",contactout,https://www.linkedin.com/in/ann,Senior Python Developer," in line for line in csv)
+
+
+async def test_an_email_already_in_the_list_is_not_saved_twice(admin: httpx.AsyncClient, co: FakeContactOut) -> None:
+    await admin.put(f"{CO}/key", json={"key": KEY})
+    co.emails[li("bob")] = ["ann@example.com"]  # the same person, two LinkedIn profiles
+    page = (await admin.post(f"{CO}/search", json=FILTERS)).json()
+    ann, bob, _ = page["people"]
+    r = (await admin.post(f"{CO}/reveal", json={"profiles": [chosen(ann), chosen(bob)]})).json()
+    assert r == {"saved": 1, "saved_urls": [li("ann")], "no_email": 0, "already": 0, "same_email": 1}
+
+
+async def test_out_of_credits_and_the_rate_limit_are_said_plainly(admin: httpx.AsyncClient, co: FakeContactOut) -> None:
+    await admin.put(f"{CO}/key", json={"key": KEY})
+    co.answer_with = 403
+    out = await admin.post(f"{CO}/search", json=FILTERS)
+    assert out.status_code == 409 and out.json()["type"] == "contactout_out_of_credits"
+    assert (await admin.get(CO)).json()["credits"]["error"]  # the state still loads, saying why
+    co.answer_with = 429
+    limited = await admin.post(f"{CO}/count", json=FILTERS)
+    assert limited.status_code == 429 and "30 seconds" in limited.text

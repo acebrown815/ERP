@@ -1,5 +1,6 @@
-"""Proxies for GitHub requests (GitHub -> Proxies): administrators add, check and switch them, at most one in use;
-every GitHub request goes through it; the password is never shown; an unusable proxy never means going direct."""
+"""Proxies for GitHub requests (Sourcing -> Keys & Proxies): administrators add, check and switch them, at most
+one in use; every GitHub request goes through it; the password is never shown; an unusable proxy never means going
+direct."""
 
 import json
 from collections.abc import Iterator

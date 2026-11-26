@@ -242,7 +242,8 @@ async def searches_today(session: AsyncSession) -> DailySearches:
     )
 
 
-SEARCHES_PER_DAY = "dev_searches_per_day"  # kept in the company policies; set from GitHub -> Searches
+# Kept in the company policies; set from Sourcing -> Developers -> GitHub search.
+SEARCHES_PER_DAY = "dev_searches_per_day"
 
 
 async def set_searches_per_day(session: AsyncSession, user: CurrentUser, value: str) -> None:
@@ -407,7 +408,8 @@ class CandidateFilter:
     location: list[str] = field(default_factory=list)  # any of these searched locations
     keyword: list[str] = field(default_factory=list)  # any of these skills
     found_by: uuid.UUID | None = None
-    email_source: str | None = None  # "profile" (public on their profile) or "commit" (taken from a public commit)
+    # "profile" (public on their GitHub profile), "commit" (from a public commit) or "contactout" (revealed there).
+    email_source: str | None = None
     lives_in: str | None = None  # text in the location on their GitHub profile
     min_followers: int | None = None
     min_repos: int | None = None
@@ -449,6 +451,7 @@ def _word_matches(word: str) -> Any:
             for column in (
                 DevCandidate.login,
                 DevCandidate.name,
+                DevCandidate.title,
                 DevCandidate.email,
                 DevCandidate.location,
                 DevCandidate.company,
@@ -510,9 +513,11 @@ def candidates_stmt(f: CandidateFilter) -> Select[Any]:
     if f.found_by:
         stmt = stmt.where(DevCandidate.found_by == f.found_by)
     if f.email_source == "profile":
-        stmt = stmt.where(DevCandidate.email_commit_url.is_(None))
+        stmt = stmt.where(DevCandidate.source == "github", DevCandidate.email_commit_url.is_(None))
     elif f.email_source == "commit":
         stmt = stmt.where(DevCandidate.email_commit_url.is_not(None))
+    elif f.email_source == "contactout":
+        stmt = stmt.where(DevCandidate.source == "contactout")
     if f.run_id:
         stmt = stmt.where(DevCandidate.run_id == f.run_id)
     if f.location:
@@ -570,15 +575,29 @@ CSV_COLUMNS = [
     "created_at",
     "email_source",
     "email_commit_url",
+    # Added with ContactOut, at the end so existing columns keep their place.
+    "source",
+    "linkedin_url",
+    "title",
 ]
 
 
 async def email_sources(session: AsyncSession, f: CandidateFilter) -> dict[str, int]:
-    """How many of the developers matching `f` (whatever its email_source) have a profile email, and a commit one."""
+    """How many of the developers matching `f` (whatever its email_source) have a GitHub profile email, a commit
+    one, and one from ContactOut."""
     matching = candidates_stmt(CandidateFilter(**{**f.__dict__, "email_source": None})).order_by(None).subquery()
     from_commit = matching.c.email_commit_url.is_not(None)
-    row = (await session.execute(select(func.count().filter(~from_commit), func.count().filter(from_commit)))).one()
-    return {"profile": int(row[0]), "commit": int(row[1])}
+    contactout = matching.c.source == "contactout"
+    row = (
+        await session.execute(
+            select(
+                func.count().filter(~from_commit, ~contactout),
+                func.count().filter(from_commit),
+                func.count().filter(contactout),
+            )
+        )
+    ).one()
+    return {"profile": int(row[0]), "commit": int(row[1]), "contactout": int(row[2])}
 
 
 async def status_counts(session: AsyncSession, f: CandidateFilter) -> dict[str, int]:
@@ -892,7 +911,7 @@ async def step(session: AsyncSession, run: DevSearchRun, now: datetime | None = 
             until = min(t.limited_until for t in tokens if t.limited_until)
             _pause(run, until, f"All GitHub tokens are at GitHub's rate limit; continues at {until:%H:%M} UTC")
         else:
-            _pause(run, now + NO_TOKEN_RETRY, "No working GitHub token: add one under GitHub → Tokens")
+            _pause(run, now + NO_TOKEN_RETRY, "No working GitHub token: add one under Sourcing → Keys & Proxies")
         return
     token, secret = picked
     if run.queue:
@@ -908,7 +927,8 @@ async def work_once(session_factory: Any, now: datetime | None = None) -> int:
     """One step for each run that is running, or paused and due. Returns how many runs did a step."""
     now = now or datetime.now(UTC)
     async with session_factory() as session:
-        await proxies.apply(session)  # GitHub requests go through the proxy in use (GitHub -> Tokens & Proxies), if any
+        # GitHub requests go through the proxy in use (Sourcing -> Keys & Proxies), if any.
+        await proxies.apply(session)
         due = (
             (
                 await session.execute(

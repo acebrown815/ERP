@@ -350,8 +350,8 @@ function AllRuns({ runs, total }: { runs: DevSearchRun[]; total: number }) {
   );
 }
 
-/** GitHub → Searches: search GitHub for developers by location and skill, in the background. What they find is
- * shared on GitHub → Developers. */
+/** Sourcing → Developers → GitHub search: search GitHub for developers by location and skill, in the background. What they find is
+ * shared on Sourcing → Developers. */
 export default function SearchesPage() {
   // Yours (the current search and the form start from it) and everyone's (the shared list).
   const mine = useQuery({
@@ -378,7 +378,7 @@ export default function SearchesPage() {
         actions={
           <>
             <Button variant="outline" asChild><Link href="/github/developers"><Users /> Developers found</Link></Button>
-            <Button variant="outline" asChild><Link href="/github/tokens">Tokens &amp; Proxies</Link></Button>
+            <Button variant="outline" asChild><Link href="/github/tokens">Keys &amp; Proxies</Link></Button>
           </>
         }
       />

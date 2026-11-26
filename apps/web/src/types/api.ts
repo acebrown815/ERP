@@ -3697,7 +3697,7 @@ export interface paths {
         };
         /**
          * Sheet Script
-         * @description The Apps Script to paste into a sheet (GitHub -> My Sheets): it takes the exported developers and sends the
+         * @description The Apps Script to paste into a sheet (Sourcing -> My Sheets): it takes the exported developers and sends the
          *     invitations. The latest version, kept with the code.
          */
         get: operations["sheet_script_api_v1_dev_search_sheet_script_get"];
@@ -3804,6 +3804,107 @@ export interface paths {
         get: operations["get_export_api_v1_dev_search_exports__export_id__get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dev-search/contactout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Contactout State
+         * @description Whether ContactOut is set up, and the credits left (email, phone, search). Never the key.
+         */
+        get: operations["contactout_state_api_v1_dev_search_contactout_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dev-search/contactout/key": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set Contactout Key
+         * @description Administrators: the company's ContactOut API key, checked with ContactOut first.
+         */
+        put: operations["set_contactout_key_api_v1_dev_search_contactout_key_put"];
+        post?: never;
+        /** Delete Contactout Key */
+        delete: operations["delete_contactout_key_api_v1_dev_search_contactout_key_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dev-search/contactout/count": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Contactout Count
+         * @description Free: how many people match, and about how many have an email.
+         */
+        post: operations["contactout_count_api_v1_dev_search_contactout_count_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dev-search/contactout/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Contactout Search
+         * @description One page of people (up to 25), without emails or phones: 1 search credit per person returned.
+         */
+        post: operations["contactout_search_api_v1_dev_search_contactout_search_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dev-search/contactout/reveal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Contactout Reveal
+         * @description The emails of the people chosen (1 email credit per email found), saved to the developer list.
+         */
+        post: operations["contactout_reveal_api_v1_dev_search_contactout_reveal_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4741,8 +4842,14 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /** Source */
+            source: string;
             /** Login */
-            login: string;
+            login: string | null;
+            /** Linkedin Url */
+            linkedin_url: string | null;
+            /** Title */
+            title: string | null;
             /** Name */
             name: string | null;
             /** Email */
@@ -5020,6 +5127,34 @@ export interface components {
             /** Manager Name */
             manager_name: string | null;
         };
+        /** ChosenIn */
+        ChosenIn: {
+            /** Linkedin Url */
+            linkedin_url: string;
+            /**
+             * Name
+             * @default
+             */
+            name: string;
+            /** Title */
+            title?: string | null;
+            /** Headline */
+            headline?: string | null;
+            /** Company */
+            company?: string | null;
+            /** Location */
+            location?: string | null;
+            /**
+             * Found Keyword
+             * @default
+             */
+            found_keyword: string;
+            /**
+             * Found Location
+             * @default
+             */
+            found_location: string;
+        };
         /** CommentIn */
         CommentIn: {
             /** Body */
@@ -5156,12 +5291,190 @@ export interface components {
             /** Tabs */
             tabs: components["schemas"]["TabCount"][];
         };
+        /** ContactOutCountOut */
+        ContactOutCountOut: {
+            /** Total */
+            total: number;
+            /** With Email */
+            with_email: number;
+            /** With Phone */
+            with_phone: number;
+        };
+        /** ContactOutFiltersIn */
+        ContactOutFiltersIn: {
+            /**
+             * Job Title
+             * @default []
+             */
+            job_title: string[];
+            /**
+             * Skills
+             * @default []
+             */
+            skills: string[];
+            /**
+             * Location
+             * @default []
+             */
+            location: string[];
+            /**
+             * Company
+             * @default []
+             */
+            company: string[];
+            /**
+             * Seniority
+             * @default []
+             */
+            seniority: string[];
+            /**
+             * Years Of Experience
+             * @default []
+             */
+            years_of_experience: string[];
+            /**
+             * Industry
+             * @default []
+             */
+            industry: string[];
+            /**
+             * Keyword
+             * @default
+             */
+            keyword: string;
+            /**
+             * Current Titles Only
+             * @default true
+             */
+            current_titles_only: boolean;
+        };
+        /** ContactOutKeyIn */
+        ContactOutKeyIn: {
+            /** Key */
+            key: string;
+        };
+        /** ContactOutPageOut */
+        ContactOutPageOut: {
+            /** Page */
+            page: number;
+            /** Page Size */
+            page_size: number;
+            /** Total */
+            total: number;
+            /** People */
+            people: components["schemas"]["ContactOutPersonOut"][];
+        };
+        /** ContactOutPersonOut */
+        ContactOutPersonOut: {
+            /** Linkedin Url */
+            linkedin_url: string;
+            /** Name */
+            name: string;
+            /** Title */
+            title: string | null;
+            /** Headline */
+            headline: string | null;
+            /** Company */
+            company: string | null;
+            /** Location */
+            location: string | null;
+            /** Skills */
+            skills: string[];
+            /** Seniority */
+            seniority: string | null;
+            /** Has Email */
+            has_email: boolean;
+            /** Has Phone */
+            has_phone: boolean;
+            /** Candidate Id */
+            candidate_id: string | null;
+        };
+        /** ContactOutSearchIn */
+        ContactOutSearchIn: {
+            /**
+             * Job Title
+             * @default []
+             */
+            job_title: string[];
+            /**
+             * Skills
+             * @default []
+             */
+            skills: string[];
+            /**
+             * Location
+             * @default []
+             */
+            location: string[];
+            /**
+             * Company
+             * @default []
+             */
+            company: string[];
+            /**
+             * Seniority
+             * @default []
+             */
+            seniority: string[];
+            /**
+             * Years Of Experience
+             * @default []
+             */
+            years_of_experience: string[];
+            /**
+             * Industry
+             * @default []
+             */
+            industry: string[];
+            /**
+             * Keyword
+             * @default
+             */
+            keyword: string;
+            /**
+             * Current Titles Only
+             * @default true
+             */
+            current_titles_only: boolean;
+            /**
+             * Page
+             * @default 1
+             */
+            page: number;
+        };
+        /** ContactOutStateOut */
+        ContactOutStateOut: {
+            /** Configured */
+            configured: boolean;
+            /** Hint */
+            hint: string | null;
+            /** Updated At */
+            updated_at: string | null;
+            credits: components["schemas"]["CreditsOut"] | null;
+            /** Can Manage */
+            can_manage: boolean;
+            /** Seniorities */
+            seniorities: string[];
+            /** Experience */
+            experience: string[];
+        };
         /** Count */
         Count: {
             /** Name */
             name: string;
             /** Count */
             count: number;
+        };
+        /** CreditsOut */
+        CreditsOut: {
+            /** Email */
+            email: number | null;
+            /** Phone */
+            phone: number | null;
+            /** Search */
+            search: number | null;
+            /** Error */
+            error: string | null;
         };
         /** CurrencyCreateIn */
         CurrencyCreateIn: {
@@ -5578,6 +5891,8 @@ export interface components {
             profile: number;
             /** Commit */
             commit: number;
+            /** Contactout */
+            contactout: number;
         };
         /** EmployeeAnalysisOut */
         EmployeeAnalysisOut: {
@@ -9599,6 +9914,24 @@ export interface components {
         RestoreIn: {
             /** Password */
             password: string;
+        };
+        /** RevealIn */
+        RevealIn: {
+            /** Profiles */
+            profiles: components["schemas"]["ChosenIn"][];
+        };
+        /** RevealOut */
+        RevealOut: {
+            /** Saved */
+            saved: number;
+            /** Saved Urls */
+            saved_urls: string[];
+            /** No Email */
+            no_email: number;
+            /** Already */
+            already: number;
+            /** Same Email */
+            same_email: number;
         };
         /** RevenueAllocationOut */
         RevenueAllocationOut: {
@@ -18866,7 +19199,7 @@ export interface operations {
                 location?: string[] | null;
                 keyword?: string[] | null;
                 found_by?: string | null;
-                email_source?: ("profile" | "commit") | null;
+                email_source?: ("profile" | "commit" | "contactout") | null;
                 lives_in?: string | null;
                 min_followers?: number | null;
                 min_repos?: number | null;
@@ -18915,7 +19248,7 @@ export interface operations {
                 location?: string[] | null;
                 keyword?: string[] | null;
                 found_by?: string | null;
-                email_source?: ("profile" | "commit") | null;
+                email_source?: ("profile" | "commit" | "contactout") | null;
                 lives_in?: string | null;
                 min_followers?: number | null;
                 min_repos?: number | null;
@@ -18962,7 +19295,7 @@ export interface operations {
                 location?: string[] | null;
                 keyword?: string[] | null;
                 found_by?: string | null;
-                email_source?: ("profile" | "commit") | null;
+                email_source?: ("profile" | "commit" | "contactout") | null;
                 lives_in?: string | null;
                 min_followers?: number | null;
                 min_repos?: number | null;
@@ -19013,7 +19346,7 @@ export interface operations {
                 location?: string[] | null;
                 keyword?: string[] | null;
                 found_by?: string | null;
-                email_source?: ("profile" | "commit") | null;
+                email_source?: ("profile" | "commit" | "contactout") | null;
                 lives_in?: string | null;
                 min_followers?: number | null;
                 min_repos?: number | null;
@@ -19080,7 +19413,7 @@ export interface operations {
                 location?: string[] | null;
                 keyword?: string[] | null;
                 found_by?: string | null;
-                email_source?: ("profile" | "commit") | null;
+                email_source?: ("profile" | "commit" | "contactout") | null;
                 lives_in?: string | null;
                 min_followers?: number | null;
                 min_repos?: number | null;
@@ -19325,7 +19658,7 @@ export interface operations {
                 location?: string[] | null;
                 keyword?: string[] | null;
                 found_by?: string | null;
-                email_source?: ("profile" | "commit") | null;
+                email_source?: ("profile" | "commit" | "contactout") | null;
                 lives_in?: string | null;
                 min_followers?: number | null;
                 min_repos?: number | null;
@@ -19386,6 +19719,176 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ExportOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    contactout_state_api_v1_dev_search_contactout_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContactOutStateOut"];
+                };
+            };
+        };
+    };
+    set_contactout_key_api_v1_dev_search_contactout_key_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ContactOutKeyIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContactOutStateOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_contactout_key_api_v1_dev_search_contactout_key_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    contactout_count_api_v1_dev_search_contactout_count_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ContactOutFiltersIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContactOutCountOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    contactout_search_api_v1_dev_search_contactout_search_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ContactOutSearchIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContactOutPageOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    contactout_reveal_api_v1_dev_search_contactout_reveal_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RevealIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RevealOut"];
                 };
             };
             /** @description Validation Error */

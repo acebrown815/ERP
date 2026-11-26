@@ -5,7 +5,9 @@ Collector Apps Script; see collector.py).
   request); only the owner checks or removes one.
 - GithubProxy: proxies GitHub requests can go through; at most one active, switched by administrators.
 - DevSearchRun: one search, its conditions and its place in them, worked through by the background worker.
-- DevCandidate: a developer found with a public profile or public commit email, once per GitHub account.
+- ContactOutKey: the company's ContactOut API key (encrypted), set by an administrator (contactout.py).
+- DevCandidate: a developer found with an email: on GitHub (a public profile or commit email, once per account) or
+  through ContactOut (source "contactout": once per LinkedIn profile, the email revealed on request).
 - DevCheckedLogin: users looked up who showed no email, so searches never look them up again.
 - DevCandidateMark: each person's status for a developer (seen, contacted, replied, not a fit), shared.
 - SheetWebhook: a person's Google Sheets (their Apps Script web app URL) to export developers to; private.
@@ -67,7 +69,7 @@ class GithubProxy(UUIDPk, Timestamps, Base):
 
 class GithubProxyStat(Base):
     """How GitHub answered the requests sent through a proxy, per hour: to tell when its address is limited or
-    refused often (GitHub -> Tokens & Proxies)."""
+    refused often (Sourcing -> Keys & Proxies)."""
 
     __tablename__ = "github_proxy_stats"
 
@@ -107,10 +109,26 @@ class DevSearchRun(UUIDPk, Timestamps, Base):
     finished_at: Mapped[datetime | None]
 
 
+class ContactOutKey(UUIDPk, Timestamps, Base):
+    """The company's ContactOut API key: one, used by everyone's ContactOut searches. Administrators set it."""
+
+    __tablename__ = "contactout_keys"
+
+    singleton: Mapped[bool] = mapped_column(default=True, unique=True)
+    key_encrypted: Mapped[str] = mapped_column(Text)  # app/core/secrets.py; never returned by the API
+    hint: Mapped[str] = mapped_column(String(8))  # last 4 characters, to recognise it
+    updated_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+
+
+CANDIDATE_SOURCES = ("github", "contactout")
+
+
 class DevCandidate(UUIDPk, Base):
     __tablename__ = "dev_candidates"
     __table_args__ = (
         Index("uq_dev_candidates_login", func.lower("login"), unique=True),
+        Index("uq_dev_candidates_linkedin", func.lower("linkedin_url"), unique=True),
+        Index("ix_dev_candidates_source", "source"),
         Index("ix_dev_candidates_run", "run_id"),
         Index("ix_dev_candidates_found_by", "found_by"),
         # The developer list's sorts and filters (migration 0034).
@@ -121,7 +139,10 @@ class DevCandidate(UUIDPk, Base):
         Index("ix_dev_candidates_found_location", "found_location"),
     )
 
-    login: Mapped[str] = mapped_column(String(100))
+    source: Mapped[str] = mapped_column(String(20), default="github", server_default="github")
+    login: Mapped[str | None] = mapped_column(String(100))  # GitHub only
+    linkedin_url: Mapped[str | None] = mapped_column(String(500))  # ContactOut only: who they are there
+    title: Mapped[str | None] = mapped_column(String(300))  # their job title (ContactOut)
     github_id: Mapped[int | None]
     name: Mapped[str | None] = mapped_column(String(300))
     email: Mapped[str] = mapped_column(String(320))
@@ -143,6 +164,9 @@ class DevCandidate(UUIDPk, Base):
 
     @property
     def email_source(self) -> str:
+        """profile: public on their GitHub profile; commit: from a public commit; contactout: revealed there."""
+        if self.source == "contactout":
+            return "contactout"
         return "commit" if self.email_commit_url else "profile"
 
 

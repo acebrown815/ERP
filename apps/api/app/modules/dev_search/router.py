@@ -23,7 +23,7 @@ from app.core.db import get_session
 from app.core.errors import ValidationFailed, field_error
 from app.core.pagination import Page, PageParams, page_params, paginate
 from app.modules.auth.api import CurrentUser, active_user_ids, get_user, require
-from app.modules.dev_search import proxies, service, sheets
+from app.modules.dev_search import contactout, proxies, service, sheets
 from app.modules.dev_search.audit_log import record
 from app.modules.dev_search.models import DevSearchRun, DevSheetExport
 from app.modules.settings import api as settings
@@ -120,7 +120,10 @@ class CandidateOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: uuid.UUID
-    login: str
+    source: str  # github or contactout
+    login: str | None  # GitHub only
+    linkedin_url: str | None  # ContactOut only
+    title: str | None
     name: str | None
     email: str
     location: str | None
@@ -372,7 +375,7 @@ def _filter(
     location: Annotated[list[str] | None, Query(max_length=200)] = None,  # any of them
     keyword: Annotated[list[str] | None, Query(max_length=200)] = None,  # any of them
     found_by: uuid.UUID | None = None,
-    email_source: Literal["profile", "commit"] | None = None,
+    email_source: Literal["profile", "commit", "contactout"] | None = None,
     lives_in: Annotated[str | None, Query(max_length=200)] = None,
     min_followers: Annotated[int | None, Query(ge=0)] = None,
     min_repos: Annotated[int | None, Query(ge=0)] = None,
@@ -528,6 +531,7 @@ async def set_status(
 class EmailSourcesOut(BaseModel):
     profile: int
     commit: int
+    contactout: int
 
 
 @router.get("/candidates/email-sources", response_model=EmailSourcesOut)
@@ -613,7 +617,7 @@ SHEET_SCRIPT = Path(__file__).parent / "assets" / "AI-Collaboration-Email_Invita
 
 @router.get("/sheet-script", response_class=Response)
 async def sheet_script(_: CurrentUser = User) -> Response:
-    """The Apps Script to paste into a sheet (GitHub -> My Sheets): it takes the exported developers and sends the
+    """The Apps Script to paste into a sheet (Sourcing -> My Sheets): it takes the exported developers and sends the
     invitations. The latest version, kept with the code."""
     return Response(
         SHEET_SCRIPT.read_bytes(),
@@ -725,6 +729,174 @@ async def get_export(
     export_id: uuid.UUID, user: CurrentUser = User, session: AsyncSession = Depends(get_session)
 ) -> ExportOut:
     return _export_out(await sheets.get_export(session, user, export_id))
+
+
+# ---- ContactOut: find people, reveal and save the ones chosen ------------------------------------------------------
+
+
+class CreditsOut(BaseModel):
+    email: int | None
+    phone: int | None
+    search: int | None
+    error: str | None  # why they couldn't be read
+
+
+class ContactOutStateOut(BaseModel):
+    configured: bool
+    hint: str | None  # the key's last 4 characters
+    updated_at: datetime | None
+    credits: CreditsOut | None
+    can_manage: bool  # administrators set and remove the key
+    seniorities: list[str]
+    experience: list[str]
+
+
+class ContactOutKeyIn(BaseModel):
+    key: str = Field(min_length=1, max_length=500)
+
+
+class ContactOutFiltersIn(BaseModel):
+    job_title: list[str] = Field(default=[], max_length=50)
+    skills: list[str] = Field(default=[], max_length=50)
+    location: list[str] = Field(default=[], max_length=50)
+    company: list[str] = Field(default=[], max_length=50)
+    seniority: list[str] = Field(default=[], max_length=50)
+    years_of_experience: list[str] = Field(default=[], max_length=50)
+    industry: list[str] = Field(default=[], max_length=50)
+    keyword: str = Field(default="", max_length=500)
+    current_titles_only: bool = True
+
+    def filters(self) -> contactout.Filters:
+        return contactout.Filters(**self.model_dump(exclude={"page"}))
+
+
+class ContactOutSearchIn(ContactOutFiltersIn):
+    page: int = Field(default=1, ge=1, le=400)
+
+
+class ContactOutCountOut(BaseModel):
+    total: int
+    with_email: int
+    with_phone: int
+
+
+class ContactOutPersonOut(BaseModel):
+    linkedin_url: str
+    name: str
+    title: str | None
+    headline: str | None
+    company: str | None
+    location: str | None
+    skills: list[str]
+    seniority: str | None
+    has_email: bool
+    has_phone: bool
+    candidate_id: uuid.UUID | None  # already in the developer list
+
+
+class ContactOutPageOut(BaseModel):
+    page: int
+    page_size: int
+    total: int
+    people: list[ContactOutPersonOut]
+
+
+class ChosenIn(BaseModel):
+    linkedin_url: str = Field(max_length=500)
+    name: str = Field(default="", max_length=300)
+    title: str | None = Field(default=None, max_length=300)
+    headline: str | None = Field(default=None, max_length=2000)
+    company: str | None = Field(default=None, max_length=300)
+    location: str | None = Field(default=None, max_length=300)
+    found_keyword: str = Field(default="", max_length=200)
+    found_location: str = Field(default="", max_length=200)
+
+
+class RevealIn(BaseModel):
+    profiles: list[ChosenIn] = Field(min_length=1, max_length=contactout.MAX_REVEAL)
+
+
+class RevealOut(BaseModel):
+    saved: int  # new developers, with their email
+    saved_urls: list[str]  # their LinkedIn URLs, as sent
+    no_email: int  # ContactOut had no email for them
+    already: int  # already in the list: not revealed again
+    same_email: int  # their email was already in the list
+
+
+async def _contactout_out(session: AsyncSession, user: CurrentUser) -> ContactOutStateOut:
+    st = await contactout.state(session)
+    return ContactOutStateOut(
+        configured=st.configured,
+        hint=st.hint,
+        updated_at=st.updated_at,
+        credits=CreditsOut(**st.credits.__dict__) if st.credits else None,
+        can_manage=service.sees_all(user),
+        seniorities=list(contactout.SENIORITIES),
+        experience=list(contactout.EXPERIENCE),
+    )
+
+
+@router.get("/contactout", response_model=ContactOutStateOut)
+async def contactout_state(
+    user: CurrentUser = User, session: AsyncSession = Depends(get_session)
+) -> ContactOutStateOut:
+    """Whether ContactOut is set up, and the credits left (email, phone, search). Never the key."""
+    return await _contactout_out(session, user)
+
+
+@router.put("/contactout/key", response_model=ContactOutStateOut)
+async def set_contactout_key(
+    body: ContactOutKeyIn, user: CurrentUser = User, session: AsyncSession = Depends(get_session)
+) -> ContactOutStateOut:
+    """Administrators: the company's ContactOut API key, checked with ContactOut first."""
+    await contactout.set_key(session, user=user, key=body.key)
+    await session.commit()
+    return await _contactout_out(session, user)
+
+
+@router.delete("/contactout/key", status_code=204)
+async def delete_contactout_key(user: CurrentUser = User, session: AsyncSession = Depends(get_session)) -> Response:
+    await contactout.delete_key(session, user=user)
+    await session.commit()
+    return Response(status_code=204)
+
+
+@router.post("/contactout/count", response_model=ContactOutCountOut)
+async def contactout_count(
+    body: ContactOutFiltersIn, _: CurrentUser = User, session: AsyncSession = Depends(get_session)
+) -> ContactOutCountOut:
+    """Free: how many people match, and about how many have an email."""
+    c = await contactout.count(session, body.filters())
+    return ContactOutCountOut(total=c.total, with_email=c.with_email, with_phone=c.with_phone)
+
+
+@router.post("/contactout/search", response_model=ContactOutPageOut)
+async def contactout_search(
+    body: ContactOutSearchIn, user: CurrentUser = User, session: AsyncSession = Depends(get_session)
+) -> ContactOutPageOut:
+    """One page of people (up to 25), without emails or phones: 1 search credit per person returned."""
+    result = await contactout.search(session, user=user, filters=body.filters(), page=body.page)
+    await session.commit()
+    return ContactOutPageOut(
+        page=result.page,
+        page_size=contactout.PAGE_SIZE,
+        total=result.total,
+        people=[ContactOutPersonOut(**p.__dict__) for p in result.people],
+    )
+
+
+@router.post("/contactout/reveal", response_model=RevealOut)
+async def contactout_reveal(
+    body: RevealIn, user: CurrentUser = User, session: AsyncSession = Depends(get_session)
+) -> RevealOut:
+    """The emails of the people chosen (1 email credit per email found), saved to the developer list."""
+    chosen = [contactout.Chosen(**c.model_dump()) for c in body.profiles]
+    r = await contactout.reveal(session, user=user, chosen=chosen)
+    await session.commit()
+    return RevealOut(
+        saved=len(r.saved), saved_urls=r.saved_urls, no_email=r.no_email, already=r.already, same_email=r.same_email
+    )
 
 
 # ---- proxies for GitHub requests ------------------------------------------------------------------------------------

@@ -213,10 +213,11 @@ async def test_an_email_from_a_commit_is_marked_and_can_be_filtered(admin: httpx
     assert (await admin.get(f"{DS}/candidates", params={"email_source": "other"})).status_code == 422
 
     # Counts for the filter buttons, following the other filters; and the words typed in the search box.
-    assert (await admin.get(f"{DS}/candidates/email-sources")).json() == {"profile": 1, "commit": 1}
+    assert (await admin.get(f"{DS}/candidates/email-sources")).json() == {"profile": 1, "commit": 1, "contactout": 0}
     assert (await admin.get(f"{DS}/candidates/email-sources", params={"q": "kai"})).json() == {
         "profile": 0,
         "commit": 1,
+        "contactout": 0,
     }
     for word, logins in (("commit", ["kai"]), ("Public", ["ann"])):
         found = (await admin.get(f"{DS}/candidates", params={"q": word})).json()["items"]
@@ -583,7 +584,7 @@ async def test_without_a_working_token_it_waits(admin: httpx.AsyncClient, gh: Fa
     run = (await admin.post(f"{DS}/runs", json={"locations": ["Texas"], "keywords": ["python"]})).json()
     await steps()
     paused = (await admin.get(f"{DS}/runs/{run['id']}")).json()
-    assert paused["status"] == "paused" and "GitHub → Tokens" in paused["note"]
+    assert paused["status"] == "paused" and "Sourcing → Keys & Proxies" in paused["note"]
 
 
 async def test_developers_searches_and_tokens_are_shared_and_only_owners_act_on_them(
@@ -698,7 +699,7 @@ async def test_token_expiry_is_shown_and_an_expired_token_is_skipped(admin: http
     token = (await admin.get(f"{DS}/tokens")).json()[0]
     assert token["status"] == "invalid" and token["last_error"].startswith("Expired on")
     paused = (await admin.get(f"{DS}/runs/{run['id']}")).json()
-    assert paused["status"] == "paused" and "GitHub → Tokens" in paused["note"]
+    assert paused["status"] == "paused" and "Sourcing → Keys & Proxies" in paused["note"]
 
 
 async def test_a_token_can_be_checked_again(admin: httpx.AsyncClient, gh: FakeGitHub) -> None:

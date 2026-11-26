@@ -69,9 +69,9 @@ function usageCell(u: GithubProxy["usage"]) {
   );
 }
 
-/** GitHub → Tokens & Proxies: the proxies GitHub requests can go through. One at a time is in use (or none: direct);
+/** Sourcing → Keys & Proxies: the proxies GitHub requests can go through. One at a time is in use (or none: direct);
  * administrators add, check and switch them. Never the password: only scheme://host:port is shown. */
-/** The proxies every GitHub request can go through (GitHub → Tokens & Proxies, below the tokens). */
+/** The proxies every GitHub request can go through (Sourcing → Keys & Proxies, below the tokens). */
 export function ProxiesSection() {
   const qc = useQueryClient();
   const q = useQuery({
@@ -147,8 +147,7 @@ export function ProxiesSection() {
               {q.data && (inUse ? <Badge variant="success">In use: {inUse.label}</Badge> : <Badge variant="muted">Direct: no proxy in use</Badge>)}
             </CardTitle>
             <CardDescription>
-              Every GitHub request of every search can go through a proxy, so GitHub sees its address instead of the server&apos;s. One is in use at a time; switch whenever you need to.
-              {" "}Only scheme, host and port are shown; the password is stored encrypted. Tokens stay private either way: the connection to GitHub is encrypted through the proxy.
+              One is in use at a time; switch whenever you need to. Only scheme, host and port are shown; the password is stored encrypted. Tokens stay private either way: the connection to GitHub is encrypted through the proxy.
               {" "}If the proxy in use stops carrying requests (unreachable, or its plan expired), the next one whose last check worked takes over. GitHub&apos;s limits and refusals are shown here but never switch it by itself: hopping addresses to get around them is what GitHub&apos;s abuse detection looks for.
               {!manage && " Anyone with GitHub access can check and switch them; only an administrator can add or remove one."}
             </CardDescription>

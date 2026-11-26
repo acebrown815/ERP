@@ -122,12 +122,12 @@ def _repository(c: DevCandidate) -> str:
     """Where to look at their code: the repository of the commit their email came from, else their repositories."""
     if c.email_commit_url and (m := _COMMIT_REPO.match(c.email_commit_url)):
         return m.group(1)
-    return f"https://github.com/{c.login}?tab=repositories"
+    return f"https://github.com/{c.login}?tab=repositories" if c.login else ""
 
 
 def _fields(c: DevCandidate, exported_by: str) -> dict[str, Any]:
     return {
-        "username": c.login,
+        "username": c.login or "",
         "name": c.name or "",
         "email": c.email,
         "email_source": c.email_source,
@@ -136,6 +136,9 @@ def _fields(c: DevCandidate, exported_by: str) -> dict[str, Any]:
         "keyword": c.found_keyword,
         "location": c.location or "",
         "company": c.company or "",
+        "title": c.title or "",
+        "linkedin": c.linkedin_url or "",
+        "source": c.source,
         "profile": c.profile_url,
         "repository": _repository(c),
         "repos": c.public_repos,

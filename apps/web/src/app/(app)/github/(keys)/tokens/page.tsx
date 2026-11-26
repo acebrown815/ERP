@@ -7,7 +7,6 @@ import { toast } from "sonner";
 
 import { ConfirmDialog } from "@/components/erp/confirm-dialog";
 import { FormField } from "@/components/erp/form-field";
-import { ProxiesSection } from "@/components/github/proxies-section";
 import { PageHeader } from "@/components/erp/page-header";
 import { EmptyState, ErrorState, TableSkeleton } from "@/components/erp/states";
 import { Button } from "@/components/ui/button";
@@ -46,7 +45,7 @@ function status(t: GithubToken, mine: boolean) {
   return <Badge variant="success">Working</Badge>;
 }
 
-/** GitHub → Tokens: everyone's tokens in one list (never the token itself). Every search uses any working one;
+/** Sourcing → Keys & Proxies: everyone's tokens in one list (never the token itself). Every search uses any working one;
  * only the owner can check or remove theirs. */
 export default function GithubTokensPage() {
   const qc = useQueryClient();
@@ -99,8 +98,8 @@ export default function GithubTokensPage() {
   return (
     <>
       <PageHeader
-        title="GitHub Tokens & Proxies"
-        description="The team's GitHub tokens, shared: every search uses a random working one for each request, skipping any that stopped working or reached GitHub's rate limit (used again once the limit lifts). Below them, the proxy those requests go through."
+        title="GitHub Tokens"
+        description="The team's GitHub tokens, shared: every search uses a random working one for each request, skipping any that stopped working or reached GitHub's rate limit (used again once the limit lifts)."
       />
       {notice && (
         <p className={`mb-6 flex items-start gap-2 rounded-md border p-3 text-sm ${notice.tone === "bad" ? "border-destructive bg-destructive/10" : "border-warning bg-warning/10"}`}>
@@ -204,7 +203,6 @@ export default function GithubTokensPage() {
             </form>
           </CardContent>
         </Card>
-        <ProxiesSection />
       </div>
 
       <ConfirmDialog
