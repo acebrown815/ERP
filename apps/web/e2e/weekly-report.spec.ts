@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 
 import { signIn } from "./helpers";
 
@@ -11,6 +11,8 @@ test("an employee submits a weekly report; their manager is told, rates it and c
   await admin.getByLabel("Reports to").selectOption({ label: "Employee B" });
   await admin.getByRole("dialog").getByRole("button", { name: "Save" }).click();
   await expect(admin.getByRole("dialog")).toHaveCount(0);
+  // Weekly reports are written by roles that have it (Project Manager by default): the Employee role gets it here.
+  const duty = await setEmployeesWriteReports(admin, "own");
   await admin.close();
 
   // Employee A writes this week's report and submits it.
@@ -144,5 +146,22 @@ test("an employee submits a weekly report; their manager is told, rates it and c
   await expect(everyone).toBeVisible();
   await boss.waitForTimeout(800);
   await boss.screenshot({ path: "test-results/weekly-admin.png", fullPage: true });
+  // ...and takes it away from the Employee role again, as it was.
+  await setEmployeesWriteReports(boss, duty);
   await boss.close();
 });
+
+/** Settings → Roles → Employee: "Write a weekly report every week" set to `scope` ("" = No access). Returns what it
+ * was before. */
+async function setEmployeesWriteReports(admin: Page, scope: string): Promise<string> {
+  await admin.goto("/settings/roles");
+  await admin.getByRole("button", { name: /^Employee \d+ users?$/ }).click();
+  const select = admin.getByLabel("Scope for Write a weekly report every week");
+  const before = await select.inputValue();
+  if (before !== scope) {
+    await select.selectOption(scope);
+    await admin.getByRole("button", { name: "Save permissions" }).click();
+    await expect(admin.getByText("Permissions for Employee saved")).toBeVisible();
+  }
+  return before;
+}
