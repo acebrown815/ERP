@@ -145,6 +145,20 @@ Each of an employee's *bidding profile names* must match a *Sheet Tab Name* in t
 
 If a sheet can't be read (wrong URL or secret, old deployment, Google outage), the pages keep showing the last data that loaded with a warning, and Bidding → Bidding Sheets shows the error. The job list only goes back as far as the scraper keeps rows (`prune_after_days`, default 30).
 
+## Mail
+
+Mail shows each person their own company mailbox (Namecheap Private Email at `mail.privateemail.com`, read over IMAP and sent over SMTP). The mail server stays the source of truth: the ERP keeps a copy to list and search quickly, and the worker brings it up to date every 2 minutes. Nobody can open anyone else's mailbox, administrators included.
+
+DNS for `chonryong.com` (Namecheap BasicDNS) has the MX, SPF (`include:spf.privateemail.com`), DKIM (`privateemail._domainkey`) and DMARC (`_dmarc`) records already.
+
+**Turning it on, in the server's `.env`, then `docker compose up -d`:**
+
+1. `ERP_MAIL_SECRET_KEY=` a long random value (`openssl rand -hex 32`). It encrypts the mailbox passwords the ERP saves. **Never change it and keep a copy with the backups, away from the server**: without it, a restored database can't use the saved passwords, and everyone has to sign in again before Mail works. Until it is set, connecting a mailbox says Mail isn't set up yet.
+2. Each person's ERP email must be their `@chonryong.com` mailbox address.
+3. Once **every** staff member has a mailbox: `ERP_MAIL_LOGIN_DOMAIN=chonryong.com`. From then on, people at that domain sign in to the ERP with their mailbox password (checked by the mail server) and their mailbox connects at that moment. Someone without a mailbox yet still signs in with their ERP password. A password is changed in Namecheap webmail; the new one works at the next sign-in and the old one stops. While the mail server can't be reached, the last password that worked still signs in.
+
+Someone already signed in when this is switched on sees "Connect your mailbox" until they sign out and in again.
+
 ## Health and monitoring
 
 | Check | Use |
