@@ -74,6 +74,7 @@ async def test_backup_lists_and_downloads(admin) -> None:  # type: ignore[no-unt
         names = zf.namelist()
     assert "manifest.json" in names and "tables/parties.bin" in names
     assert "tables/user_sessions.bin" not in names  # sessions are not business data
+    assert "tables/mail_messages.bin" not in names and "tables/mail_folders.bin" not in names  # private to each person
 
     logs = (await admin.get("/api/v1/audit-logs", params={"action": "backup."})).json()["items"]
     assert {"backup.started", "backup.downloaded"} <= {e["action"] for e in logs}

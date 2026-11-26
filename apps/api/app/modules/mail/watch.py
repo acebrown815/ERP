@@ -13,12 +13,11 @@ from collections.abc import Coroutine
 from typing import Any
 
 import structlog
-from sqlalchemy import select
 
 from app.core.db import SessionLocal
 from app.modules.mail import crypto, transport
 from app.modules.mail.models import MailAccount
-from app.modules.mail.service import folder_by_role, sync_account
+from app.modules.mail.service import active_account_ids, folder_by_role, sync_account
 
 log = structlog.get_logger()
 
@@ -102,7 +101,7 @@ class Watchers:
 
     async def reconcile(self) -> None:
         async with SessionLocal() as session:
-            ids = set((await session.execute(select(MailAccount.id))).scalars())
+            ids = await active_account_ids(session)
         for account_id, thread in list(self.threads.items()):
             if account_id not in ids or not thread.is_alive():
                 thread.stop()

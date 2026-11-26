@@ -23,7 +23,9 @@ FORMAT = "erp-backup"
 FORMAT_VERSION = 1
 MANIFEST = "manifest.json"
 # Signed-in sessions and idempotency replays belong to one installation, not to the business data.
-SKIPPED_TABLES = frozenset({"alembic_version", "user_sessions", "idempotency_keys"})
+# The copy of each person's mail stays out too: administrators can download backups, and nobody but its owner may
+# read a mailbox. The mail server keeps the mail; after a restore, the next sync copies it again.
+SKIPPED_TABLES = frozenset({"alembic_version", "user_sessions", "idempotency_keys", "mail_folders", "mail_messages"})
 CHUNK = 1024 * 1024
 
 _TABLES_SQL = """

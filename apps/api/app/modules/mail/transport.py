@@ -5,6 +5,7 @@
 """
 
 import contextlib
+import re
 import smtplib
 import ssl
 import threading
@@ -91,6 +92,7 @@ class Mailbox(Protocol):
     def folders(self) -> list[Folder]: ...
     def uidvalidity(self, path: str) -> int: ...
     def uids(self, path: str, criteria: str = "ALL") -> list[int]: ...
+    def sizes(self, path: str, uids: list[int]) -> dict[int, int]: ...
     def fetch(self, path: str, uids: list[int]) -> list[Fetched]: ...
     def set_flag(self, path: str, uids: list[int], flag: str, value: bool) -> None: ...
     def move(self, path: str, uids: list[int], destination: str) -> None: ...
@@ -145,6 +147,22 @@ class ImapMailbox:
     def uids(self, path: str, criteria: str = "ALL") -> list[int]:
         self._select(path)
         return sorted(int(u) for u in self.box.uids(criteria))
+
+    def sizes(self, path: str, uids: list[int]) -> dict[int, int]:
+        """Each message's size in bytes, without downloading it."""
+        self._select(path)
+        out: dict[int, int] = {}
+        for i in range(0, len(uids), 200):
+            chunk = ",".join(str(u) for u in uids[i : i + 200])
+            status, data = self.box.client.uid("FETCH", chunk, "(RFC822.SIZE)")
+            if status != "OK":
+                raise MailServerError(f"The mail server didn't give message sizes: {status}")
+            for line in data:
+                text = line if isinstance(line, bytes) else line[0] if isinstance(line, tuple) else b""
+                uid, size = re.search(rb"UID (\d+)", text), re.search(rb"RFC822\.SIZE (\d+)", text)
+                if uid and size:
+                    out[int(uid.group(1))] = int(size.group(1))
+        return out
 
     def fetch(self, path: str, uids: list[int]) -> list[Fetched]:
         if not uids:
@@ -338,6 +356,10 @@ class FakeMailbox:
         if criteria == "FLAGGED":
             return sorted(u for u, (f, _) in msgs.items() if FLAGGED in f)
         return sorted(msgs)
+
+    def sizes(self, path: str, uids: list[int]) -> dict[int, int]:
+        msgs = self._folder(path).messages
+        return {u: len(msgs[u][1]) for u in uids if u in msgs}
 
     def fetch(self, path: str, uids: list[int]) -> list[Fetched]:
         msgs = self._folder(path).messages

@@ -7,7 +7,7 @@ from pathlib import Path
 
 import httpx
 import pytest
-from sqlalchemy import text
+from sqlalchemy import text, update
 
 from app.core.db import SessionLocal
 from app.modules.mail import parse, service, transport
@@ -409,6 +409,33 @@ async def test_the_worker_syncs_everyone(alice: httpx.AsyncClient) -> None:
     FAKE.deliver("alice@chonryong.com", sample_message("alice@chonryong.com", "From the worker", "hi"))
     assert await service.sync_all() == 1
     assert "From the worker" in {m["subject"] for m in await inbox(alice)}
+
+
+async def test_a_deactivated_persons_mailbox_is_left_alone(alice: httpx.AsyncClient) -> None:
+    """Nobody copies or watches the mailbox of someone who left, and their copied mail goes (it stays on the
+    server). Back again, the mailbox is copied anew."""
+    from app.modules.auth.models import User
+    from app.modules.mail.models import MailAccount
+
+    async with SessionLocal() as s:
+        await s.execute(update(User).where(User.id == MailAccount.user_id).values(is_active=False))
+        await s.commit()
+    assert await service.sync_all() == 0
+    async with SessionLocal() as s:
+        assert await service.active_account_ids(s) == set()
+        left = (await s.execute(text("SELECT count(*) FROM mail_messages"))).scalar_one()
+        assert left == 0 and (await s.execute(text("SELECT count(*) FROM mail_folders"))).scalar_one() == 0
+        await s.execute(update(User).where(User.id == MailAccount.user_id).values(is_active=True))
+        await s.commit()
+    assert await service.sync_all() == 1
+    assert await inbox(alice)
+
+
+def test_new_mail_is_downloaded_in_bounded_batches() -> None:
+    mb = 1024 * 1024
+    batches = service._batches(list(range(1, 31)), {3: 30 * mb, 4: 6 * mb, 5: 6 * mb})
+    assert batches[:4] == [[1, 2], [3], [4], [5, *range(6, 30)]]  # a big one alone; never two that overflow
+    assert [u for b in batches for u in b] == list(range(1, 31)) and all(len(b) <= service.FETCH_BATCH for b in batches)
 
 
 async def test_new_mail_arrives_by_itself_within_seconds(alice: httpx.AsyncClient) -> None:

@@ -29,7 +29,8 @@ from app.modules.mail.models import MailAccount, MailFolder, MailMessage
 log = structlog.get_logger()
 T = TypeVar("T")
 
-FETCH_BATCH = 25
+FETCH_BATCH = 25  # messages per download at most
+FETCH_BATCH_BYTES = 10 * 1024 * 1024  # and about this much mail per download
 MAX_NEW_PER_RUN = 500  # per folder; the rest follow on the next runs
 ROLE_ORDER = {"inbox": 0, "drafts": 1, "sent": 2, "archive": 3, "junk": 4, "trash": 5}
 
@@ -156,7 +157,25 @@ class Scan:
     remote: list[int]
     unseen: set[int]
     flagged: set[int]
-    fetched: list[transport.Fetched]
+    batches: list[list[int]]  # the new messages to copy, in downloads of bounded size
+
+
+def _batches(uids: list[int], sizes: dict[int, int]) -> list[list[int]]:
+    """Group messages so one download holds at most FETCH_BATCH of them and about FETCH_BATCH_BYTES (a single larger
+    message goes alone): a few big attachments mustn't fill the server's memory."""
+    out: list[list[int]] = []
+    current: list[int] = []
+    total = 0
+    for uid in uids:
+        size = sizes.get(uid, 0)
+        if current and (len(current) >= FETCH_BATCH or total + size > FETCH_BATCH_BYTES):
+            out.append(current)
+            current, total = [], 0
+        current.append(uid)
+        total += size
+    if current:
+        out.append(current)
+    return out
 
 
 def _scan(mailbox: transport.Mailbox, path: str, local: set[int], floor: int | None, first: bool) -> Scan:
@@ -168,19 +187,29 @@ def _scan(mailbox: transport.Mailbox, path: str, local: set[int], floor: int | N
     elif floor is not None:
         new = [u for u in new if u >= floor]
     new = new[-MAX_NEW_PER_RUN:]
-    fetched: list[transport.Fetched] = []
-    for i in range(0, len(new), FETCH_BATCH):
-        fetched.extend(mailbox.fetch(path, new[i : i + FETCH_BATCH]))
-    return Scan(validity, remote, set(mailbox.uids(path, "UNSEEN")), set(mailbox.uids(path, "FLAGGED")), fetched)
+    return Scan(
+        validity,
+        remote,
+        set(mailbox.uids(path, "UNSEEN")),
+        set(mailbox.uids(path, "FLAGGED")),
+        _batches(new, mailbox.sizes(path, new)),
+    )
 
 
-def _row(account: MailAccount, folder: MailFolder, item: transport.Fetched) -> dict[str, Any]:
+def _download(
+    mailbox: transport.Mailbox, path: str, uids: list[int], account_id: uuid.UUID, folder_id: uuid.UUID
+) -> list[dict[str, Any]]:
+    """Fetch and read one batch (in a worker thread: parsing big messages takes a while)."""
+    return [_row(account_id, folder_id, item) for item in mailbox.fetch(path, uids)]
+
+
+def _row(account_id: uuid.UUID, folder_id: uuid.UUID, item: transport.Fetched) -> dict[str, Any]:
     p = parse.parse(item.raw)
     sender = p.sender
     return {
         "id": uuid.uuid4(),
-        "account_id": account.id,
-        "folder_id": folder.id,
+        "account_id": account_id,
+        "folder_id": folder_id,
         "uid": item.uid,
         "message_id": p.message_id,
         "in_reply_to": p.in_reply_to,
@@ -252,15 +281,25 @@ async def _sync_folders(
         gone_ids = [mid for uid, mid in local.items() if uid not in remote]
         if gone_ids:
             await session.execute(delete(MailMessage).where(MailMessage.id.in_(gone_ids)))
-        rows = [_row(account, folder, item) for item in scan.fetched]
-        if rows:
+        lowest: int | None = None
+        for batch in scan.batches:
+            # One batch in memory at a time: stored, then let go before the next is downloaded.
+            rows = await _blocking(_download, mailbox, rf.path, batch, account.id, folder.id)
+            if not rows:
+                continue
             await session.execute(
                 insert(MailMessage).values(rows).on_conflict_do_nothing(index_elements=["folder_id", "uid"])
             )
+            lowest = min([r["uid"] for r in rows] + ([lowest] if lowest is not None else []))
+            if not first and rf.role == "inbox":
+                arrived.extend(
+                    {k: r[k] for k in ("uid", "folder_id", "from_name", "from_addr", "subject")}
+                    for r in rows
+                    if not r["seen"]
+                )
+            del rows
         if first:
-            folder.floor_uid = min((r["uid"] for r in rows), default=(max(remote) + 1 if remote else 1))
-        elif rf.role == "inbox":
-            arrived.extend(r for r in rows if not r["seen"])
+            folder.floor_uid = lowest if lowest is not None else (max(remote) + 1 if remote else 1)
         await session.execute(
             update(MailMessage)
             .where(MailMessage.folder_id == folder.id)
@@ -332,10 +371,29 @@ async def sync_account(
     return True
 
 
+async def active_account_ids(session: AsyncSession) -> set[uuid.UUID]:
+    """Mailboxes of people who can still sign in. A deactivated person's mailbox isn't copied or watched."""
+    rows = (await session.execute(select(MailAccount.id, MailAccount.user_id))).all()
+    active = await auth.active_user_ids(session, {user_id for _, user_id in rows})
+    return {account_id for account_id, user_id in rows if user_id in active}
+
+
+async def forget_inactive_copies(session: AsyncSession) -> int:
+    """Drop the copied mail of deactivated people (it stays on the mail server). The saved sign-in is kept, so if
+    they come back, the next sync copies their mailbox again."""
+    ids = set((await session.execute(select(MailAccount.id))).scalars()) - await active_account_ids(session)
+    if not ids:
+        return 0
+    result = await session.execute(delete(MailFolder).where(MailFolder.account_id.in_(ids)))
+    return int(getattr(result, "rowcount", 0) or 0)
+
+
 async def sync_all() -> int:
-    """Worker job: every connected mailbox, one at a time, each in its own transaction."""
+    """Worker job: every connected mailbox of an active person, one at a time, each in its own transaction."""
     async with SessionLocal() as session:
-        ids = list((await session.execute(select(MailAccount.id))).scalars())
+        await forget_inactive_copies(session)
+        await session.commit()
+        ids = sorted(await active_account_ids(session))
     done = 0
     for account_id in ids:
         async with SessionLocal() as session:
