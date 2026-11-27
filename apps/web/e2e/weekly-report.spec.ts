@@ -22,7 +22,8 @@ test("an employee submits a weekly report; their manager is told, rates it and c
   await expect(alice).toHaveURL(/\/weekly-report$/);
   // The overview first: this week's state and the one thing to do.
   await expect(alice.getByRole("heading", { name: "Weekly report", exact: true })).toBeVisible();
-  await expect(alice.getByText("Not started")).toBeVisible();
+  // After Friday 18:00 (a run on Friday evening or the weekend) this week is already overdue.
+  await expect(alice.getByText(/^(Not started|Overdue)$/).first()).toBeVisible();
   await alice.getByRole("link", { name: "Write this week's report" }).click();
   await expect(alice).toHaveURL(/\/weekly-report\?week=\d{4}-\d{2}-\d{2}$/);
   await alice.getByLabel("Add a project").selectOption({ label: "ABC Web Platform" });
@@ -70,7 +71,7 @@ test("an employee submits a weekly report; their manager is told, rates it and c
   // Back on the overview, this week shows as submitted, with its numbers; last week is listed below.
   await alice.getByRole("link", { name: "All weeks" }).click();
   await expect(alice).toHaveURL(/\/weekly-report$/);
-  await expect(alice.getByText("Submitted", { exact: true })).toBeVisible();
+  await expect(alice.getByText(/^Submitted( late)?$/).first()).toBeVisible();
   await expect(alice.getByRole("link", { name: "Edit report" })).toBeVisible();
   await expect(alice.getByText("Recent weeks")).toBeVisible();
   await expect(alice.getByRole("link", { name: /Continue draft/ })).toBeVisible();
