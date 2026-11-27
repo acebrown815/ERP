@@ -6,13 +6,14 @@ from fastapi.responses import Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import get_session
-from app.core.errors import ValidationFailed, field_error
+from app.core.errors import Forbidden, ValidationFailed, field_error
 from app.modules.auth.api import CurrentUser, require
+from app.modules.dev_search import api as dev_search
 from app.modules.imports import service
 
 router = APIRouter(prefix="/imports", tags=["imports"])
 
-Entity = Literal["parties", "employees", "projects"]
+Entity = Literal["parties", "employees", "projects", "proxies"]
 MAX_BYTES = 5 * 1024 * 1024
 
 
@@ -33,6 +34,8 @@ async def run_import(
     user: CurrentUser = Depends(require("imports.manage")),
     session: AsyncSession = Depends(get_session),
 ) -> dict[str, Any]:
+    if entity == "proxies" and not dev_search.can_manage_proxies(user):
+        raise Forbidden("Only an administrator can add GitHub proxies")
     content = await file.read(MAX_BYTES + 1)
     if len(content) > MAX_BYTES:
         raise ValidationFailed("File too large", errors=[field_error("file", "Maximum 5 MB")])

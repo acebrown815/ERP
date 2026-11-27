@@ -69,6 +69,8 @@ class RunIn(BaseModel):
     keywords: list[Annotated[str, Field(max_length=200)]] = Field(max_length=service.MAX_TERMS)
     # Start it even though a search with the same conditions was already run (409 duplicate_search otherwise).
     confirm_duplicate: bool = False
+    # Start it even though it will take more than a few hours (409 long_search otherwise).
+    confirm_long: bool = False
 
 
 class RunOut(BaseModel):
@@ -197,11 +199,8 @@ async def list_tokens(user: CurrentUser = User, session: AsyncSession = Depends(
     return [TokenOut.model_validate(t) for t in await service.tokens_of(session, user.id)]
 
 
-@router.get("/tokens/everyone", response_model=list[SharedTokenOut])
-async def list_everyones_tokens(
-    user: CurrentUser = User, session: AsyncSession = Depends(get_session)
-) -> list[SharedTokenOut]:
-    """Every person's tokens: label, last 4 characters, account, status. The token itself is never returned."""
+async def _everyones_tokens(session: AsyncSession, user: CurrentUser) -> list[SharedTokenOut]:
+    """Yours first, then by owner and when added."""
     rows = await service.all_tokens(session)
     names = await lookup.resolve(session, "user", (t.user_id for t in rows))
     active = await active_user_ids(session, {t.user_id for t in rows})
@@ -216,6 +215,35 @@ async def list_everyones_tokens(
         for t in rows
     ]
     return sorted(out, key=lambda t: (not t.mine, t.owner_name.lower(), t.created_at))
+
+
+@router.get("/tokens/everyone", response_model=list[SharedTokenOut])
+async def list_everyones_tokens(
+    user: CurrentUser = User, session: AsyncSession = Depends(get_session)
+) -> list[SharedTokenOut]:
+    """Every person's tokens: label, last 4 characters, account, status. The token itself is never returned.
+    All of them (for the notices about the tokens); the Tokens page lists them a page at a time (below)."""
+    return await _everyones_tokens(session, user)
+
+
+@router.get("/tokens/everyone/page", response_model=Page[SharedTokenOut])
+async def page_everyones_tokens(
+    q: Annotated[str | None, Query(max_length=200)] = None,
+    params: PageParams = Depends(page_params),
+    user: CurrentUser = User,
+    session: AsyncSession = Depends(get_session),
+) -> Page[SharedTokenOut]:
+    """Everyone's tokens a page at a time, in the same order; `q`: text in the owner's name, label or GitHub account."""
+    rows = await _everyones_tokens(session, user)
+    words = (q or "").casefold().split()
+    if words:
+        rows = [
+            t
+            for t in rows
+            if all(w in f"{t.owner_name} {t.label} {t.github_login or ''} {t.hint}".casefold() for w in words)
+        ]
+    items = rows[params.offset : params.offset + params.page_size]
+    return Page(items=items, total=len(rows), page=params.page, page_size=params.page_size)
 
 
 @router.post("/tokens", response_model=TokenOut, status_code=201)
@@ -272,6 +300,7 @@ async def start_run(body: RunIn, user: CurrentUser = User, session: AsyncSession
         locations=body.locations,
         keywords=body.keywords,
         confirm_duplicate=body.confirm_duplicate,
+        confirm_long=body.confirm_long,
     )
     await session.commit()
     return await _run_out(session, user, run)
@@ -343,6 +372,36 @@ async def check_run(
         names[run.user_id] = out.user_name
         same.append(out)
     return DuplicateCheckOut(same=same, already_searched=found.already_searched, total=found.total)
+
+
+class EstimateOut(BaseModel):
+    searches: int  # location and skill pairs
+    new_searches: int  # of those, the ones nobody has been through yet
+    users: int  # GitHub users to look up, about
+    accounts: int  # GitHub accounts with a working token, sharing the work
+    hours: float
+    duration: str  # the hours, in words ("about 3 hours")
+    verdict: Literal["ok", "long", "too_big"]  # long: confirmed before starting; too_big: refused
+    warn_hours: float
+    max_hours: float
+
+
+@router.post("/runs/estimate", response_model=EstimateOut)
+async def estimate_run(body: RunIn, _: CurrentUser = User, session: AsyncSession = Depends(get_session)) -> EstimateOut:
+    """Before starting: about how long the search would take with the GitHub tokens there are, and whether it may
+    start (too big ones are refused, long ones confirmed)."""
+    e = await service.estimate(session, locations=body.locations, keywords=body.keywords)
+    return EstimateOut(
+        searches=e.searches,
+        new_searches=e.new_searches,
+        users=e.users,
+        accounts=e.accounts,
+        hours=round(e.hours, 2),
+        duration=service.describe_hours(e.hours),
+        verdict=e.verdict,
+        warn_hours=service.WARN_HOURS,
+        max_hours=service.MAX_HOURS,
+    )
 
 
 @router.get("/runs/{run_id}", response_model=RunOut)

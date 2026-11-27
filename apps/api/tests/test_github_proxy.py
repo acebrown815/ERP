@@ -238,3 +238,53 @@ async def test_without_a_working_backup_the_failing_proxy_stays_rather_than_goin
         await github.get("ghp_" + "a" * 36, "/users/octocat")
     await applied()
     assert github.proxy() == ONE
+
+
+async def test_proxies_are_imported_from_a_csv_by_administrators(
+    admin: httpx.AsyncClient, client_as: ClientFactory
+) -> None:
+    """Settings -> Data import: URLs or the host:port:user:password lines proxy sellers give; one already saved, or
+    listed twice, and anything that isn't a proxy is reported; the passwords stay encrypted."""
+    import io
+
+    await admin.post(f"{DS}/proxies", json={"label": "Office", "url": ONE})
+    csv_text = (
+        "url,label\n"
+        f"{ONE},again\n"  # already saved
+        "socks5://ann:pw@socks.example.net:1080,Socks\n"
+        "10.0.0.7:3128:seller-user:p@ss:word,\n"  # a seller's line; a password with @ and :
+        "10.0.0.7:3128:seller-user:p@ss:word,twice\n"
+        "not a proxy,\n"
+    )
+
+    def files() -> dict[str, Any]:
+        return {"file": ("proxies.csv", io.BytesIO(csv_text.encode()), "text/csv")}
+
+    dry = (await admin.post("/api/v1/imports/proxies", data={"dry_run": "true"}, files=files())).json()
+    assert dry["total"] == 5 and dry["created"] == 2
+    assert [(e["row"], e["column"]) for e in dry["errors"]] == [(2, "url"), (5, "url"), (6, "url")]
+    assert "already saved" in dry["errors"][0]["message"]
+
+    csv_text = "url,label\nsocks5://ann:pw@socks.example.net:1080,Socks\n10.0.0.7:3128:seller-user:p@ss:word,\n"
+    done = (await admin.post("/api/v1/imports/proxies", data={"dry_run": "false"}, files=files())).json()
+    assert done["committed"] is True and done["created"] == 2, done
+    listed = (await admin.get(f"{DS}/proxies")).json()["items"]
+    assert {p["address"] for p in listed} == {
+        "http://proxy-one.example.net:8080",
+        "socks5://socks.example.net:1080",
+        "http://10.0.0.7:3128",
+    }
+    assert {p["label"] for p in listed} >= {"Socks", "10.0.0.7:3128"}
+    assert "p@ss" not in json.dumps(listed) and "seller-user" not in json.dumps(listed)
+    async with SessionLocal() as s:
+        urls = await proxies.saved_urls(s)
+    assert "http://seller-user:p%40ss%3Aword@10.0.0.7:3128" in urls
+
+    # Data import alone isn't enough: proxies hold paid credentials, so administrators only.
+    role = await admin.post(
+        "/api/v1/roles", json={"key": "importer", "name": "Importer", "grants": {"imports.manage": "all"}}
+    )
+    assert role.status_code == 201, role.text
+    importer = await client_as("importer")
+    refused = await importer.post("/api/v1/imports/proxies", data={"dry_run": "true"}, files=files())
+    assert refused.status_code == 403

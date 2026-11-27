@@ -152,6 +152,22 @@ async def test_tokens_are_checked_stored_encrypted_and_never_returned(admin: htt
     assert (await admin.get(f"{DS}/tokens")).json() == []
 
 
+async def test_everyones_tokens_come_a_page_at_a_time_and_can_be_searched(
+    admin: httpx.AsyncClient, client_as: ClientFactory, gh: FakeGitHub
+) -> None:
+    await admin.post(f"{DS}/tokens", json={"label": "work laptop", "token": GOOD})
+    me = await sourcer(admin, client_as)
+    await me.post(f"{DS}/tokens", json={"label": "personal", "token": SPARE})
+
+    first = (await me.get(f"{DS}/tokens/everyone/page", params={"page_size": 1})).json()
+    assert first["total"] == 2 and [t["label"] for t in first["items"]] == ["personal"]  # yours first
+    second = (await me.get(f"{DS}/tokens/everyone/page", params={"page_size": 1, "page": 2})).json()
+    assert [t["label"] for t in second["items"]] == ["work laptop"] and "token" not in second["items"][0]
+    found = (await me.get(f"{DS}/tokens/everyone/page", params={"q": "WORK lap"})).json()
+    assert found["total"] == 1 and found["items"][0]["label"] == "work laptop"
+    assert len((await me.get(f"{DS}/tokens/everyone")).json()) == 2  # all of them, for the notices
+
+
 async def test_a_search_runs_through_every_location_and_keyword(admin: httpx.AsyncClient, gh: FakeGitHub) -> None:
     await admin.post(f"{DS}/tokens", json={"label": "personal", "token": GOOD})
     gh.results = {
@@ -246,6 +262,33 @@ async def test_the_same_search_again_needs_confirming(
     wider = {"locations": ["Texas", "Utah"], "keywords": ["python"]}
     assert (await me.post(f"{DS}/runs/check", json=wider)).json() == {"same": [], "already_searched": 1, "total": 2}
     assert (await me.post(f"{DS}/runs", json=wider)).status_code == 201
+
+
+async def test_a_search_too_big_for_the_tokens_is_refused_and_a_long_one_confirmed(
+    admin: httpx.AsyncClient, gh: FakeGitHub
+) -> None:
+    """Each location x skill pair can mean 1,000 users to look up: what would hold the tokens for more than a day
+    isn't started, and one of several hours is started only once confirmed. More GitHub accounts, less time."""
+    await admin.post(f"{DS}/tokens", json={"token": GOOD})
+    states = [f"State {i}" for i in range(10)]
+    skills = [f"skill{i}" for i in range(10)]
+
+    small = (await admin.post(f"{DS}/runs/estimate", json={"locations": ["Texas"], "keywords": ["python"]})).json()
+    assert small["verdict"] == "ok" and small["searches"] == 1 and small["accounts"] == 1
+
+    huge = {"locations": states, "keywords": skills}  # 100 pairs: about 50 hours with one account
+    e = (await admin.post(f"{DS}/runs/estimate", json=huge)).json()
+    assert e["verdict"] == "too_big" and e["searches"] == 100 and e["users"] == 100_000 and e["hours"] > 24
+    refused = await admin.post(f"{DS}/runs", json={**huge, "confirm_long": True, "confirm_duplicate": True})
+    assert refused.status_code == 422 and refused.json()["type"] == "search_too_big"
+    assert "fewer locations or skills" in refused.json()["detail"]
+
+    long = {"locations": states[:3], "keywords": skills[:4]}  # 12 pairs: about 6 hours
+    assert (await admin.post(f"{DS}/runs/estimate", json=long)).json()["verdict"] == "long"
+    asked = await admin.post(f"{DS}/runs", json=long)
+    assert asked.status_code == 409 and asked.json()["type"] == "long_search"
+    assert (await admin.post(f"{DS}/runs", json={**long, "confirm_long": True})).status_code == 201
+    assert (await admin.get(f"{DS}/runs")).json()["total"] == 1  # nothing else was started
 
 
 async def test_searches_per_day_are_limited_for_everyone_together(

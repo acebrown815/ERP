@@ -3502,6 +3502,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/dev-search/runs/estimate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Estimate Run
+         * @description Before starting: about how long the search would take with the GitHub tokens there are, and whether it may
+         *     start (too big ones are refused, long ones confirmed).
+         */
+        post: operations["estimate_run_api_v1_dev_search_runs_estimate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/dev-search/runs/{run_id}": {
         parameters: {
             query?: never;
@@ -6765,6 +6786,30 @@ export interface components {
             description?: string | null;
             /** Allocations */
             allocations?: components["schemas"]["SplitRow-Input"][] | null;
+        };
+        /** EstimateOut */
+        EstimateOut: {
+            /** Searches */
+            searches: number;
+            /** New Searches */
+            new_searches: number;
+            /** Users */
+            users: number;
+            /** Accounts */
+            accounts: number;
+            /** Hours */
+            hours: number;
+            /** Duration */
+            duration: string;
+            /**
+             * Verdict
+             * @enum {string}
+             */
+            verdict: "ok" | "long" | "too_big";
+            /** Warn Hours */
+            warn_hours: number;
+            /** Max Hours */
+            max_hours: number;
         };
         /** EventIn */
         EventIn: {
@@ -10605,6 +10650,11 @@ export interface components {
              * @default false
              */
             confirm_duplicate: boolean;
+            /**
+             * Confirm Long
+             * @default false
+             */
+            confirm_long: boolean;
         };
         /** RunOut */
         RunOut: {
@@ -19578,6 +19628,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DuplicateCheckOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    estimate_run_api_v1_dev_search_runs_estimate_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RunIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EstimateOut"];
                 };
             };
             /** @description Validation Error */

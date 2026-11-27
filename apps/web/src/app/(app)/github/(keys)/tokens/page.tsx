@@ -1,11 +1,12 @@
 "use client";
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { KeyRound, Plus, RefreshCw, Trash2, TriangleAlert } from "lucide-react";
-import { useState } from "react";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { KeyRound, Plus, RefreshCw, Search, Trash2, TriangleAlert } from "lucide-react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
 import { ConfirmDialog } from "@/components/erp/confirm-dialog";
+import { PageControls } from "@/components/erp/data-table";
 import { FormField } from "@/components/erp/form-field";
 import { PageHeader } from "@/components/erp/page-header";
 import { EmptyState, ErrorState, TableSkeleton } from "@/components/erp/states";
@@ -15,9 +16,10 @@ import { Badge, Card, CardContent, CardDescription, CardHeader, CardTitle } from
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { api, ApiError } from "@/lib/api";
 import { tokensNotice, tokenState } from "@/lib/github-tokens";
-import type { GithubToken, SharedGithubToken } from "@/lib/types";
+import type { GithubToken, Page, SharedGithubToken } from "@/lib/types";
 import { formatDateTime } from "@/lib/utils";
 
+const PAGE_SIZES = [25, 50, 100];
 const NEW_TOKEN_URL = "https://github.com/settings/tokens/new?description=ERP%20developer%20search";
 
 /** Working, expiring soon, at its rate limit (used again after), or not working, with GitHub's reason. */
@@ -49,11 +51,33 @@ function status(t: GithubToken, mine: boolean) {
  * only the owner can check or remove theirs. */
 export default function GithubTokensPage() {
   const qc = useQueryClient();
-  const q = useQuery({
+  // All of them for the count and the notice; the table shows a page at a time (yours first), searchable.
+  const all = useQuery({
     queryKey: ["dev-search", "tokens", "everyone"],
     queryFn: () => api.get<SharedGithubToken[]>("/dev-search/tokens/everyone"),
     refetchInterval: 60000,
   });
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(PAGE_SIZES[0]!);
+  const [search, setSearch] = useState("");
+  const [term, setTerm] = useState("");
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setTerm(search.trim());
+      setPage(1);
+    }, 300);
+    return () => clearTimeout(t);
+  }, [search]);
+  const q = useQuery({
+    queryKey: ["dev-search", "tokens", "everyone", "page", { page, pageSize, term }],
+    queryFn: () => api.get<Page<SharedGithubToken>>("/dev-search/tokens/everyone/page", { page, page_size: pageSize, ...(term ? { q: term } : {}) }),
+    placeholderData: keepPreviousData,
+    refetchInterval: 60000,
+  });
+  // A removed token can leave the last page empty: step back to the one before.
+  useEffect(() => {
+    if (q.data && q.data.items.length === 0 && q.data.total > 0 && page > 1) setPage(Math.max(1, Math.ceil(q.data.total / pageSize)));
+  }, [q.data, page, pageSize]);
   const [label, setLabel] = useState("");
   const [token, setToken] = useState("");
   const [error, setError] = useState<string | undefined>();
@@ -93,7 +117,7 @@ export default function GithubTokensPage() {
     },
     onError: (err) => toast.error(err instanceof ApiError ? err.message : "Could not remove it"),
   });
-  const notice = tokensNotice(q.data?.filter((t) => t.owner_active));
+  const notice = tokensNotice(all.data?.filter((t) => t.owner_active));
 
   return (
     <>
@@ -109,17 +133,28 @@ export default function GithubTokensPage() {
       <div className="flex flex-col gap-6">
         <Card>
           <CardHeader>
-            <CardTitle>Tokens{q.data ? ` (${q.data.length})` : ""}</CardTitle>
+            <CardTitle>Tokens{all.data ? ` (${all.data.length.toLocaleString()})` : ""}</CardTitle>
             <CardDescription>Stored encrypted; only the last 4 characters are ever shown. You can check or remove your own.</CardDescription>
+            {(all.data?.length ?? 0) > PAGE_SIZES[0]! || term ? (
+              <div className="relative mt-2 max-w-sm">
+                <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
+                <Input className="pl-8" type="search" value={search} placeholder="Search owner, label or GitHub account" aria-label="Search tokens" onChange={(e) => setSearch(e.target.value)} />
+              </div>
+            ) : null}
           </CardHeader>
           <CardContent className="p-0">
             {q.isError ? (
               <ErrorState error={q.error} onRetry={() => q.refetch()} />
             ) : !q.data ? (
               <TableSkeleton rows={3} />
-            ) : q.data.length === 0 ? (
-              <EmptyState title="No tokens yet" description="Add one below to start searching for developers." />
+            ) : q.data.total === 0 ? (
+              term ? (
+                <EmptyState title="No tokens match" description="Try another name, label or GitHub account." />
+              ) : (
+                <EmptyState title="No tokens yet" description="Add one below to start searching for developers." />
+              )
             ) : (
+              <>
               <Table className="table-fixed">
                 <THead>
                   <TR>
@@ -134,7 +169,7 @@ export default function GithubTokensPage() {
                   </TR>
                 </THead>
                 <TBody>
-                  {q.data.map((t) => (
+                  {q.data.items.map((t) => (
                     <TR key={t.id}>
                       <TD className="overflow-hidden">
                         <p className="truncate font-medium" title={t.owner_name}>{t.owner_name}{t.mine && <span className="font-normal text-muted-foreground"> (you)</span>}</p>
@@ -163,6 +198,22 @@ export default function GithubTokensPage() {
                   ))}
                 </TBody>
               </Table>
+              <PageControls
+                lastPage={Math.max(1, Math.ceil(q.data.total / pageSize))}
+                pagination={{
+                  page,
+                  pageSize,
+                  total: q.data.total,
+                  noun: term ? (q.data.total === 1 ? "token matches" : "tokens match") : q.data.total === 1 ? "token" : "tokens",
+                  onPageChange: setPage,
+                  pageSizes: PAGE_SIZES,
+                  onPageSizeChange: (size) => {
+                    setPageSize(size);
+                    setPage(1);
+                  },
+                }}
+              />
+              </>
             )}
           </CardContent>
         </Card>

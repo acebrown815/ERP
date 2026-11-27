@@ -12,7 +12,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Literal
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 import httpx
 import structlog
@@ -102,16 +102,47 @@ async def _get(session: AsyncSession, proxy_id: uuid.UUID) -> GithubProxy:
 
 async def add_proxy(session: AsyncSession, *, user: CurrentUser, label: str, url: str) -> GithubProxy:
     _require_manager(user)
+    return await create(session, actor_id=user.id, label=label, url=url)
+
+
+async def create(session: AsyncSession, *, actor_id: uuid.UUID, label: str, url: str) -> GithubProxy:
+    """Saves a proxy (the caller checked who may). The data import uses this too."""
     address = _address(url)
     row = GithubProxy(
-        label=label.strip() or address.split("://", 1)[1],
+        label=(label.strip() or address.split("://", 1)[1])[:80],
         url_encrypted=secrets.encrypt(url.strip()),
         address=address,
-        added_by=user.id,
+        added_by=actor_id,
     )
     session.add(row)
     await session.flush()
     return row
+
+
+def normalize(value: str) -> str:
+    """A proxy as people paste it: a URL (http://user:password@host:port), or the host:port:username:password and
+    host:port lines proxy sellers hand out (taken as http://). Checked like any added proxy."""
+    value = value.strip()
+    if "://" not in value:
+        parts = value.split(":")
+        if len(parts) == 2:
+            value = f"http://{parts[0]}:{parts[1]}"
+        elif len(parts) >= 4:
+            host, port, user, password = parts[0], parts[1], parts[2], ":".join(parts[3:])
+            value = f"http://{quote(user, safe='')}:{quote(password, safe='')}@{host}:{port}"
+    _address(value)
+    return value
+
+
+async def saved_urls(session: AsyncSession) -> set[str]:
+    """Every saved proxy's full address (with its sign-in), to spot one added twice."""
+    out = set()
+    for row in await all_proxies(session):
+        try:
+            out.add(secrets.decrypt(row.url_encrypted).strip())
+        except secrets.SecretUnreadable:
+            continue
+    return out
 
 
 async def delete_proxy(session: AsyncSession, *, user: CurrentUser, proxy_id: uuid.UUID) -> None:

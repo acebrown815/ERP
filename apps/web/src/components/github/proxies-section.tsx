@@ -1,11 +1,13 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, Network, Plus, RefreshCw, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { AlertTriangle, Network, Plus, RefreshCw, Search, Trash2 } from "lucide-react";
+import Link from "next/link";
+import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import { ConfirmDialog } from "@/components/erp/confirm-dialog";
+import { PageControls } from "@/components/erp/data-table";
 import { FormField } from "@/components/erp/form-field";
 import { EmptyState, ErrorState, TableSkeleton } from "@/components/erp/states";
 import { Button } from "@/components/ui/button";
@@ -15,6 +17,8 @@ import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { api, ApiError } from "@/lib/api";
 import type { GithubProxies, GithubProxy } from "@/lib/types";
 import { formatDateTime } from "@/lib/utils";
+
+const PAGE_SIZES = [25, 50, 100];
 
 /** The schemes the server accepts (http, https, socks5, socks5h). */
 const SCHEME = /^(https?|socks5h?):\/\//i;
@@ -132,10 +136,26 @@ export function ProxiesSection() {
     onError: fail("Could not remove it"),
   });
 
-  const items = q.data?.items ?? [];
+  const items = useMemo(() => q.data?.items ?? [], [q.data]);
   const inUse = items.find((p) => p.active);
   const manage = q.data?.can_manage ?? false;
   const noScheme = url.trim() !== "" && !SCHEME.test(url.trim());
+  // A page at a time, the one in use first; searchable by name or address. All are loaded (the one in use and the
+  // automatic switch need every one), so paging and searching happen here.
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(PAGE_SIZES[0]!);
+  const [search, setSearch] = useState("");
+  const shown = useMemo(() => {
+    const words = search.toLowerCase().split(/\s+/).filter(Boolean);
+    const match = (p: GithubProxy) => words.every((w) => `${p.label} ${p.address}`.toLowerCase().includes(w));
+    return items.filter(match).sort((a, b) => Number(b.active) - Number(a.active));
+  }, [items, search]);
+  const lastPage = Math.max(1, Math.ceil(shown.length / pageSize));
+  useEffect(() => setPage(1), [search, pageSize]);
+  useEffect(() => {
+    if (page > lastPage) setPage(lastPage); // a removed proxy can empty the last page
+  }, [page, lastPage]);
+  const pageItems = shown.slice((page - 1) * pageSize, page * pageSize);
 
   return (
     <section id="proxies" aria-label="Proxies" className="scroll-mt-20">
@@ -168,6 +188,12 @@ export function ProxiesSection() {
                 </span>
               </p>
             )}
+            {(items.length > PAGE_SIZES[0]! || search) && (
+              <div className="relative mt-2 max-w-sm">
+                <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
+                <Input className="pl-8" type="search" value={search} placeholder="Search name or address" aria-label="Search proxies" onChange={(e) => setSearch(e.target.value)} />
+              </div>
+            )}
           </CardHeader>
           <CardContent className="p-0">
             {q.isError ? (
@@ -176,7 +202,10 @@ export function ProxiesSection() {
               <TableSkeleton rows={2} />
             ) : items.length === 0 ? (
               <EmptyState title="No proxies" description={manage ? "Add one below. Until then, GitHub requests go direct." : "GitHub requests go direct."} />
+            ) : shown.length === 0 ? (
+              <EmptyState title="No proxies match" description="Try another name or address." />
             ) : (
+              <>
               <Table className="table-fixed">
                 <THead>
                   <TR>
@@ -189,7 +218,7 @@ export function ProxiesSection() {
                   </TR>
                 </THead>
                 <TBody>
-                  {items.map((p) => (
+                  {pageItems.map((p) => (
                     <TR key={p.id}>
                       <TD className="overflow-hidden"><p className="truncate font-medium" title={p.label}>{p.label}</p></TD>
                       <TD className="overflow-hidden"><p className="truncate font-mono text-xs" title={p.address}>{p.address}</p></TD>
@@ -215,6 +244,19 @@ export function ProxiesSection() {
                   ))}
                 </TBody>
               </Table>
+              <PageControls
+                lastPage={lastPage}
+                pagination={{
+                  page,
+                  pageSize,
+                  total: shown.length,
+                  noun: search ? (shown.length === 1 ? "proxy matches" : "proxies match") : shown.length === 1 ? "proxy" : "proxies",
+                  onPageChange: setPage,
+                  pageSizes: PAGE_SIZES,
+                  onPageSizeChange: setPageSize,
+                }}
+              />
+              </>
             )}
           </CardContent>
         </Card>
@@ -223,7 +265,7 @@ export function ProxiesSection() {
           <Card className="max-w-2xl">
             <CardHeader>
               <CardTitle className="flex items-center gap-2"><Network className="size-4" aria-hidden /> Add a proxy</CardTitle>
-              <CardDescription>An HTTP(S) or SOCKS5 proxy with a fixed address works best. It&apos;s checked as soon as it&apos;s added; choose Use this to switch to it.</CardDescription>
+              <CardDescription>An HTTP(S) or SOCKS5 proxy with a fixed address works best. It&apos;s checked as soon as it&apos;s added; choose Use this to switch to it. Many at once? <Link className="underline" href="/settings/imports">Import them from a CSV</Link>.</CardDescription>
             </CardHeader>
             <CardContent>
               <form

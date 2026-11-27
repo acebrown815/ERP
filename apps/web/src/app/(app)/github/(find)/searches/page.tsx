@@ -1,6 +1,6 @@
 "use client";
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Pause, Play, Search, Settings2, TriangleAlert, Users } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
@@ -16,7 +16,7 @@ import { Badge, Card, CardContent, CardDescription, CardHeader, CardTitle } from
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { api, ApiError } from "@/lib/api";
 import { tokensNotice } from "@/lib/github-tokens";
-import type { DevDuplicateCheck, DevSearchesToday, DevSearchRun, GithubSettings, Page, SharedGithubToken } from "@/lib/types";
+import type { DevDuplicateCheck, DevSearchEstimate, DevSearchesToday, DevSearchRun, GithubSettings, Page, SharedGithubToken } from "@/lib/types";
 import { formatDateTime } from "@/lib/utils";
 
 // The lists the GitHub User Collector script started from; edit them before starting.
@@ -121,16 +121,43 @@ function NewRun({ latest }: { latest: DevSearchRun | undefined }) {
   });
   const usedUp = today.data?.left === 0;
   const [limitOpen, setLimitOpen] = useState(false);
+  // How long it would take with the GitHub tokens there are, worked out a moment after typing stops.
+  const [terms, setTerms] = useState(body);
+  useEffect(() => {
+    const t = setTimeout(() => setTerms(body()), 400);
+    return () => clearTimeout(t);
+  }, [locations, keywords]); // eslint-disable-line react-hooks/exhaustive-deps
+  const estimate = useQuery({
+    queryKey: ["dev-search", "estimate", terms],
+    queryFn: () => api.post<DevSearchEstimate>("/dev-search/runs/estimate", terms),
+    enabled: terms.locations.length > 0 && terms.keywords.length > 0,
+    placeholderData: keepPreviousData,
+  });
+  const size = estimate.data;
+  const tooBig = size?.verdict === "too_big";
+  // A search of several hours starts only once confirmed; kept for the duplicate question that may follow.
+  const [longOpen, setLongOpen] = useState(false);
+  const [longConfirmed, setLongConfirmed] = useState(false);
   const start = useMutation({
-    mutationFn: (confirm: boolean) => api.post<DevSearchRun>("/dev-search/runs", { ...body(), confirm_duplicate: confirm }),
+    mutationFn: ({ duplicate, long }: { duplicate: boolean; long: boolean }) =>
+      api.post<DevSearchRun>("/dev-search/runs", { ...body(), confirm_duplicate: duplicate, confirm_long: long }),
     onSuccess: () => {
       setErrors({});
       setDuplicate(null);
+      setLongOpen(false);
+      setLongConfirmed(false);
       qc.invalidateQueries({ queryKey: ["dev-search"] });
       toast.success("Search started");
     },
-    onError: async (err) => {
+    onError: async (err, vars) => {
+      if (err instanceof ApiError && err.code === "long_search") {
+        setLongOpen(true);
+        return;
+      }
+      if (err instanceof ApiError && err.code === "search_too_big") qc.invalidateQueries({ queryKey: ["dev-search", "estimate"] });
       if (err instanceof ApiError && err.code === "duplicate_search") {
+        setLongConfirmed(vars.long);
+        setLongOpen(false);
         try {
           setDuplicate(await api.post<DevDuplicateCheck>("/dev-search/runs/check", body()));
         } catch {
@@ -174,7 +201,14 @@ function NewRun({ latest }: { latest: DevSearchRun | undefined }) {
         )}
       </CardHeader>
       <CardContent>
-        <form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); start.mutate(false); }}>
+        <form
+          className="flex flex-col gap-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (size?.verdict === "long") setLongOpen(true);
+            else start.mutate({ duplicate: false, long: false });
+          }}
+        >
           <div className="grid gap-4 sm:grid-cols-2">
             <FormField id="locations" label="Locations" error={errors.locations} hint={`${lines(locations).length} locations`}>
               <Textarea id="locations" rows={8} value={locations} onChange={(e) => setLocations(e.target.value)} />
@@ -184,13 +218,58 @@ function NewRun({ latest }: { latest: DevSearchRun | undefined }) {
             </FormField>
           </div>
           <div className="flex flex-wrap items-center gap-3">
-            <Button type="submit" disabled={start.isPending || n === 0 || usedUp}><Search /> Start search</Button>
-            <span className="text-sm text-muted-foreground">{n.toLocaleString()} searches</span>
+            <Button type="submit" disabled={start.isPending || n === 0 || usedUp || tooBig}><Search /> Start search</Button>
+            <span className="text-sm text-muted-foreground" data-testid="search-size">
+              {n.toLocaleString()} searches
+              {size && n > 0 && ` · about ${size.users.toLocaleString()} GitHub users to look up · ${size.duration}`}
+            </span>
           </div>
+          {size && n > 0 && size.verdict !== "ok" && (
+            <p
+              role="alert"
+              className={
+                tooBig
+                  ? "flex items-start gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+                  : "flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-700 dark:text-amber-400"
+              }
+            >
+              <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
+              <span>
+                {tooBig ? "Too big to start: " : "This will take a long time: "}
+                {size.searches.toLocaleString()} searches (locations × skills) mean looking up about {size.users.toLocaleString()} GitHub users,{" "}
+                {size.duration} with {size.accounts === 0 ? "no working GitHub token yet" : `${size.accounts} GitHub account${size.accounts === 1 ? "" : "s"}`}
+                {size.searches > size.new_searches && ` (${(size.searches - size.new_searches).toLocaleString()} already searched, so skipped quickly)`}.{" "}
+                {tooBig ? (
+                  <>
+                    A search must fit in {size.max_hours} hours so it doesn&apos;t hold up everyone else&apos;s. Use fewer locations or skills, split it into
+                    smaller searches, or add tokens from other GitHub accounts under <Link href="/github/tokens" className="underline">Tokens</Link>.
+                  </>
+                ) : (
+                  "You'll be asked to confirm before it starts."
+                )}
+              </span>
+            </p>
+          )}
         </form>
       </CardContent>
       <DailyLimitDialog open={limitOpen} onClose={() => setLimitOpen(false)} />
-      <DuplicateDialog check={duplicate} pending={start.isPending} onCancel={() => setDuplicate(null)} onConfirm={() => start.mutate(true)} />
+      <DuplicateDialog check={duplicate} pending={start.isPending} onCancel={() => setDuplicate(null)} onConfirm={() => start.mutate({ duplicate: true, long: longConfirmed })} />
+      <Dialog open={longOpen} onOpenChange={(open) => !open && setLongOpen(false)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>This search will take a long time</DialogTitle>
+            <DialogDescription>
+              {size
+                ? `About ${size.users.toLocaleString()} GitHub users to look up: ${size.duration}, and other searches share the same tokens meanwhile. Fewer locations or skills finish sooner.`
+                : "It will take several hours, and other searches share the same tokens meanwhile."}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setLongOpen(false)}>Cancel</Button>
+            <Button disabled={start.isPending} onClick={() => start.mutate({ duplicate: false, long: true })}><Search /> Start anyway</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </Card>
   );
 }

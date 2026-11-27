@@ -11,14 +11,20 @@ import { Select } from "@/components/ui/input";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/misc";
 import { api, ApiError } from "@/lib/api";
 
-type Entity = "parties" | "employees" | "projects";
+type Entity = "parties" | "employees" | "projects" | "proxies";
 type Result = { entity: string; dry_run: boolean; total: number; created: number; committed: boolean; errors: { row: number; column: string; message: string }[] };
 
 const HELP: Record<Entity, { title: string; body: string }> = {
   parties: { title: "Customers, suppliers and other parties", body: "kind must be customer, supplier or other. Duplicates by name are rejected." },
   employees: { title: "Employees", body: "start_date as YYYY-MM-DD. employment_type by name or key (full_time, contractor…). Missing departments are created." },
   projects: { title: "Projects", body: "customer by name or CUS- number, manager by employee email, project_type by name or key. Import customers and employees first." },
+  proxies: {
+    title: "GitHub proxies",
+    body: "One proxy per row in url: http://user:password@host:port, https:// or socks5://, or host:port:username:password as proxy sellers list them. label is optional. Proxies already saved are reported. They're added unused and not yet checked: check them and switch to one under Keys & Proxies. Only administrators can import them.",
+  },
 };
+
+const NOUN: Record<Entity, string> = { parties: "parties", employees: "employees", projects: "projects", proxies: "GitHub proxies" };
 
 export default function ImportsPage() {
   const qc = useQueryClient();
@@ -38,7 +44,7 @@ export default function ImportsPage() {
       const r = await api.post<Result>(`/imports/${entity}`, form);
       setResult(r);
       if (r.committed) {
-        toast.success(`Imported ${r.created} ${entity}`);
+        toast.success(`Imported ${r.created} ${NOUN[entity]}`);
         qc.invalidateQueries();
       }
     } catch (err) {
@@ -61,6 +67,7 @@ export default function ImportsPage() {
               <option value="parties">Parties</option>
               <option value="employees">Employees</option>
               <option value="projects">Projects</option>
+              <option value="proxies">GitHub proxies</option>
             </Select>
             <div className="text-sm">
               <p className="font-medium">{HELP[entity].title}</p>

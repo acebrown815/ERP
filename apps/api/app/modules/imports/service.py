@@ -1,4 +1,4 @@
-"""CSV import for parties, employees and projects. Dry run first; a real run is all-or-nothing."""
+"""CSV import for parties, employees, projects and GitHub proxies. Dry run first; a real run is all-or-nothing."""
 
 import csv
 import io
@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.errors import AppError, ValidationFailed, field_error
 from app.modules.audit import api as audit
 from app.modules.categories import api as categories
+from app.modules.dev_search import api as dev_search
 from app.modules.employees import api as employees
 from app.modules.parties import api as parties
 from app.modules.projects import api as projects
@@ -52,6 +53,10 @@ COLUMNS: dict[str, dict[str, bool]] = {  # column -> required
         "currency": False,
         "status": False,
         "description": False,
+    },
+    "proxies": {  # GitHub proxies (Sourcing -> Keys & Proxies); administrators only
+        "url": True,
+        "label": False,
     },
 }
 
@@ -173,10 +178,29 @@ async def _project(session: AsyncSession, actor: uuid.UUID, row: dict[str, str])
     )
 
 
+async def _proxy(session: AsyncSession, actor: uuid.UUID, row: dict[str, str]) -> None:
+    try:
+        url = dev_search.normalize_proxy(row["url"])
+    except ValidationFailed:
+        raise RowError(
+            "url", "Not a proxy: use http://user:password@host:port, socks5://..., or host:port:user:password"
+        ) from None
+    # Those saved before, and the ones from earlier rows of this file (kept with the session, read once).
+    saved: set[str] = session.info.get("import_proxy_urls") or await dev_search.saved_proxy_urls(session)
+    session.info["import_proxy_urls"] = saved
+    if url in saved:
+        raise RowError("url", "This proxy is already saved (or listed twice)")
+    if len(row.get("label", "")) > 80:
+        raise RowError("label", "At most 80 characters")
+    await dev_search.create_proxy(session, actor_id=actor, label=row.get("label", ""), url=url)
+    saved.add(url)
+
+
 HANDLERS: dict[str, Callable[[AsyncSession, uuid.UUID, dict[str, str]], Awaitable[None]]] = {
     "parties": _party,
     "employees": _employee,
     "projects": _project,
+    "proxies": _proxy,
 }
 
 
@@ -184,6 +208,7 @@ async def run(
     session: AsyncSession, *, actor_id: uuid.UUID, entity: str, content: bytes, dry_run: bool
 ) -> ImportResult:
     result = ImportResult(entity=entity, dry_run=dry_run)
+    session.info.pop("import_proxy_urls", None)
     try:
         text = content.decode("utf-8-sig")
     except UnicodeDecodeError:

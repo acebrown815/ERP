@@ -18,7 +18,7 @@ import re
 import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time, timedelta
-from typing import Any
+from typing import Any, Literal
 from zoneinfo import ZoneInfo
 
 import structlog
@@ -298,6 +298,75 @@ async def check_duplicates(session: AsyncSession, *, locations: list[str], keywo
     return DuplicateCheck(same=same, already_searched=len(wanted & searched), total=len(wanted))
 
 
+# ---- how big a search is ----------------------------------------------------------------------------------------
+# Every location is searched with every skill, each pair up to 1,000 GitHub users, and each user costs one to three
+# requests (profile, then their latest repo and commit when the profile has no email). A GitHub account allows 5,000
+# requests an hour, so a long list of each can mean days of work that holds up everyone else's searches.
+
+CORE_PER_HOUR = 5000  # GitHub's REST limit per account
+SEARCH_PER_HOUR = 30 * 60  # its search limit per account (30 a minute)
+REQUESTS_PER_USER = 2.5  # the profile, plus the repo and commit lookups for most (few profiles show an email)
+HISTORY_MIN_SEARCHES = 20  # pairs finished before past searches' yield is trusted over the 1,000 a pair can hold
+WARN_HOURS = 4.0  # longer: started only once confirmed
+MAX_HOURS = 24.0  # longer: not started (fewer locations or skills, or more GitHub accounts)
+
+
+Verdict = Literal["ok", "long", "too_big"]
+
+
+@dataclass
+class Estimate:
+    searches: int  # location and skill pairs
+    new_searches: int  # of those, the ones nobody has been through (the others' users are skipped, already known)
+    users: int  # GitHub users to look up, about
+    accounts: int  # GitHub accounts with a working token, sharing the work
+    hours: float
+    verdict: Verdict  # "long": started once confirmed; "too_big": refused
+
+
+async def estimate(session: AsyncSession, *, locations: list[str], keywords: list[str]) -> Estimate:
+    """About how long a search would take with the GitHub tokens there are."""
+    locations, keywords = _terms(locations, "locations"), _terms(keywords, "keywords")
+    found = await check_duplicates(session, locations=locations, keywords=keywords)
+    new = found.total - found.already_searched
+    done, checked = (
+        await session.execute(select(func.sum(DevSearchRun.searches_done), func.sum(DevSearchRun.checked)))
+    ).one()
+    per_search = float(github.SEARCH_RESULT_CAP)
+    if (done or 0) >= HISTORY_MIN_SEARCHES:
+        per_search = min(per_search, max(1.0, (checked or 0) / done))
+    users = round(new * per_search)
+    accounts = len({_account(t) for t in await _token_pool(session) if t.status == "ok"})
+    pages = found.total * max(1, -(-round(per_search) // github.PER_PAGE))
+    hours = (users * REQUESTS_PER_USER / CORE_PER_HOUR + pages / SEARCH_PER_HOUR) / max(accounts, 1)
+    verdict: Verdict = "too_big" if hours > MAX_HOURS else "long" if hours > WARN_HOURS else "ok"
+    return Estimate(found.total, new, users, accounts, hours, verdict)
+
+
+def describe_hours(hours: float) -> str:
+    if hours < 1:
+        return f"about {max(1, round(hours * 60))} minutes"
+    if hours < 48:
+        return f"about {round(hours)} hour{'s' if round(hours) != 1 else ''}"
+    return f"about {round(hours / 24)} days"
+
+
+def _accounts_text(n: int) -> str:
+    if n == 0:
+        return "no working GitHub token yet (counted as one)"
+    return f"{n} GitHub account{'s' if n != 1 else ''} sharing the work"
+
+
+class SearchTooBig(ValidationFailed):
+    code, title = "search_too_big", "This search is too big"
+
+
+class LongSearch(Conflict):
+    """It would take hours: starting it needs confirming."""
+
+    code, title = "long_search", "This search will take a long time"
+
+
 async def start_run(
     session: AsyncSession,
     *,
@@ -305,10 +374,22 @@ async def start_run(
     locations: list[str],
     keywords: list[str],
     confirm_duplicate: bool = False,
+    confirm_long: bool = False,
 ) -> DevSearchRun:
-    """A new search. Their run still going, if any, is stopped first (it can be resumed later). The same conditions
-    as an earlier search (anyone's) are refused unless confirmed."""
+    """A new search. Their run still going, if any, is stopped first (it can be resumed later). One that would take
+    more than MAX_HOURS is refused; more than WARN_HOURS, or the same conditions as an earlier search (anyone's),
+    unless confirmed."""
     locations, keywords = _terms(locations, "locations"), _terms(keywords, "keywords")
+    size = await estimate(session, locations=locations, keywords=keywords)
+    if size.verdict == "too_big":
+        raise SearchTooBig(
+            f"{size.searches:,} searches (locations × skills) would mean looking up about {size.users:,} GitHub "
+            f"users: {describe_hours(size.hours)} with {_accounts_text(size.accounts)}, holding up everyone else's "
+            f"searches. Use fewer locations or skills (it has to fit in {MAX_HOURS:.0f} hours), or split it into "
+            "smaller searches."
+        )
+    if size.verdict == "long" and not confirm_long:
+        raise LongSearch(f"This search will take {describe_hours(size.hours)}. Start it anyway?")
     await session.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": DAILY_LIMIT_LOCK})
     today = await searches_today(session)
     if today.left == 0:
@@ -340,6 +421,7 @@ async def start_run(
             "keywords": keywords,
             "searches": len(locations) * len(keywords),
             "same_as_earlier_confirmed": confirm_duplicate,
+            "estimated_hours": round(size.hours, 1),
         },
     )
     return run

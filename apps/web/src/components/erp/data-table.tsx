@@ -136,7 +136,8 @@ export function DataTable<T>({
   );
 }
 
-function PageControls({ pagination, lastPage }: { pagination: Pagination; lastPage: number }) {
+/** The pagination bar on its own, for a page that draws its own table. */
+export function PageControls({ pagination, lastPage }: { pagination: Pagination; lastPage: number }) {
   const { page, pageSize, total, onPageChange, pageSizes, onPageSizeChange, noun } = pagination;
   const [typed, setTyped] = useState("");
   const typedPage = parsePageInput(typed, lastPage);
