@@ -1,7 +1,7 @@
 "use client";
 
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Pause, Play, Search, Settings2, TriangleAlert, Users } from "lucide-react";
+import { Copy, History, Pause, Play, Search, Settings2, TriangleAlert, Users } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
@@ -16,7 +16,7 @@ import { Badge, Card, CardContent, CardDescription, CardHeader, CardTitle } from
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { api, ApiError } from "@/lib/api";
 import { tokensNotice } from "@/lib/github-tokens";
-import type { DevDuplicateCheck, DevSearchEstimate, DevSearchesToday, DevSearchRun, GithubSettings, Page, SharedGithubToken } from "@/lib/types";
+import type { DevDuplicateCheck, DevSearchEstimate, DevSearchesToday, DevSearchLogEntry, DevSearchRun, GithubSettings, Page, SharedGithubToken } from "@/lib/types";
 import { formatDateTime } from "@/lib/utils";
 
 // The lists the GitHub User Collector script started from; edit them before starting.
@@ -49,9 +49,90 @@ function useRunAction() {
   });
 }
 
+const LEVEL: Record<DevSearchLogEntry["level"], { label: string; variant: "muted" | "warning" | "destructive" }> = {
+  info: { label: "Info", variant: "muted" },
+  warn: { label: "Problem", variant: "warning" },
+  error: { label: "Error", variant: "destructive" },
+};
+
+/** One entry as plain text, for pasting into a message to whoever looks into it. */
+function entryText(e: DevSearchLogEntry) {
+  const times = e.count > 1 ? ` (×${e.count}, last at ${e.at})` : "";
+  return `[${e.at}] ${e.level.toUpperCase()} ${e.text}${times}${e.detail ? `\n  ${JSON.stringify(e.detail)}` : ""}`;
+}
+
+/** What a search did and what went wrong (GitHub's answers, errors), newest first: the server's logs can't be read
+ * from the app, so this is where problems are looked into. */
+function RunActivity({ run, open, onOpenChange }: { run: DevSearchRun; open: boolean; onOpenChange: (open: boolean) => void }) {
+  const q = useQuery({
+    queryKey: ["dev-search", "runs", run.id, "log"],
+    queryFn: () => api.get<DevSearchLogEntry[]>(`/dev-search/runs/${run.id}/log`),
+    enabled: open,
+    refetchInterval: open && active(run) ? 5000 : false,
+  });
+  const [onlyProblems, setOnlyProblems] = useState(false);
+  const entries = (q.data ?? []).filter((e) => !onlyProblems || e.level !== "info");
+  const copy = async () => {
+    const text = [`Search ${run.id} (${run.status}) by ${run.user_name}`, ...entries.map(entryText)].join("\n");
+    try {
+      await navigator.clipboard.writeText(text);
+      toast.success("Activity copied");
+    } catch {
+      toast.error("Could not copy");
+    }
+  };
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent wide>
+        <DialogHeader>
+          <DialogTitle>Search activity</DialogTitle>
+          <DialogDescription>
+            What this search did and every problem it met, newest first, with GitHub&apos;s answer. Copy it to send to whoever looks into a problem.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={onlyProblems} onChange={(e) => setOnlyProblems(e.target.checked)} /> Problems only
+          </label>
+          <Button size="sm" variant="outline" disabled={!entries.length} onClick={copy}><Copy /> Copy</Button>
+        </div>
+        <div className="max-h-[60vh] overflow-y-auto rounded-md border" data-testid="search-activity">
+          {q.isError ? (
+            <ErrorState error={q.error} onRetry={() => q.refetch()} />
+          ) : !q.data ? (
+            <TableSkeleton rows={3} />
+          ) : entries.length === 0 ? (
+            <p className="p-4 text-sm text-muted-foreground">{onlyProblems ? "No problems." : "Nothing yet."}</p>
+          ) : (
+            <ul className="divide-y">
+              {entries.map((e, i) => (
+                <li key={`${e.at}-${i}`} className="flex flex-col gap-1 p-3 text-sm">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Badge variant={LEVEL[e.level].variant}>{LEVEL[e.level].label}</Badge>
+                    <span className="text-xs text-muted-foreground tabular">{formatDateTime(e.at)}</span>
+                    {e.count > 1 && <span className="text-xs text-muted-foreground" title="The same thing happened this many times in a row; the time is the last one">×{e.count}</span>}
+                  </div>
+                  <p className="break-words">{e.text}</p>
+                  {e.detail && (
+                    <details className="text-xs">
+                      <summary className="cursor-pointer text-muted-foreground">Details</summary>
+                      <pre className="mt-1 whitespace-pre-wrap break-all rounded bg-muted p-2 font-mono">{JSON.stringify(e.detail, null, 2)}</pre>
+                    </details>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 /** The search being worked on (or the latest one): where it is, what it found, Stop / Resume. */
 function CurrentRun({ run }: { run: DevSearchRun }) {
   const act = useRunAction();
+  const [activity, setActivity] = useState(false);
   const pct = run.searches_total ? Math.round((run.searches_done / run.searches_total) * 100) : 0;
   return (
     <Card>
@@ -63,11 +144,15 @@ function CurrentRun({ run }: { run: DevSearchRun }) {
             {run.finished_at && ` · finished ${formatDateTime(run.finished_at)}`} · by {run.user_name}
           </CardDescription>
         </div>
-        {active(run) ? (
-          <Button variant="outline" disabled={act.isPending} onClick={() => act.mutate({ id: run.id, action: "stop" })}><Pause /> Stop</Button>
-        ) : run.status === "stopped" ? (
-          <Button disabled={act.isPending} onClick={() => act.mutate({ id: run.id, action: "resume" })}><Play /> Resume</Button>
-        ) : null}
+        <div className="flex flex-wrap gap-2">
+          <Button variant="outline" onClick={() => setActivity(true)}><History /> Activity</Button>
+          {active(run) ? (
+            <Button variant="outline" disabled={act.isPending} onClick={() => act.mutate({ id: run.id, action: "stop" })}><Pause /> Stop</Button>
+          ) : run.status === "stopped" ? (
+            <Button disabled={act.isPending} onClick={() => act.mutate({ id: run.id, action: "resume" })}><Play /> Resume</Button>
+          ) : null}
+        </div>
+        <RunActivity run={run} open={activity} onOpenChange={setActivity} />
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
         {run.stale && (
@@ -76,7 +161,12 @@ function CurrentRun({ run }: { run: DevSearchRun }) {
             Nothing has happened for a few minutes. Searches are run by the background worker: check that it is running.
           </p>
         )}
-        {run.note && run.status !== "done" && <p className="text-sm text-muted-foreground">{run.note}{run.status === "paused" && run.resume_at && ` (${formatDateTime(run.resume_at)})`}</p>}
+        {run.note && run.status !== "done" && (
+          <p className="text-sm text-muted-foreground">
+            {run.note}{run.status === "paused" && run.resume_at && ` (${formatDateTime(run.resume_at)})`}
+            {run.status === "paused" && <> · <button type="button" className="underline underline-offset-2" onClick={() => setActivity(true)}>See what happened</button></>}
+          </p>
+        )}
         <div>
           <div className="mb-1 flex justify-between text-sm">
             <span>{run.searches_done} of {run.searches_total} searches (location × skill)</span>
@@ -369,6 +459,7 @@ function DuplicateDialog({ check, pending, onCancel, onConfirm }: { check: DevDu
 /** Everyone's searches (shared): who started each, its conditions and progress. Stop / Resume only where allowed. */
 function AllRuns({ runs, total }: { runs: DevSearchRun[]; total: number }) {
   const act = useRunAction();
+  const [activity, setActivity] = useState<DevSearchRun | null>(null);
   if (runs.length === 0) return null;
   return (
     <Card>
@@ -387,7 +478,7 @@ function AllRuns({ runs, total }: { runs: DevSearchRun[]; total: number }) {
               <TH style={{ width: 120 }}>Status</TH>
               <TH style={{ width: 150 }}>Progress</TH>
               <TH style={{ width: 80 }} className="text-right">Found</TH>
-              <TH style={{ width: 110 }} />
+              <TH style={{ width: 150 }} />
             </TR>
           </THead>
           <TBody>
@@ -411,7 +502,8 @@ function AllRuns({ runs, total }: { runs: DevSearchRun[]; total: number }) {
                     <p className="truncate">{r.checked.toLocaleString()} users checked</p>
                   </TD>
                   <TD className="text-right tabular">{r.saved.toLocaleString()}</TD>
-                  <TD className="text-right">
+                  <TD className="whitespace-nowrap text-right">
+                    <Button size="sm" variant="ghost" title="Activity: what it did and what went wrong" aria-label="Activity" onClick={() => setActivity(r)}><History /></Button>
                     {r.can_manage && active(r) && (
                       <Button size="sm" variant="outline" disabled={act.isPending} onClick={() => act.mutate({ id: r.id, action: "stop" })}><Pause /> Stop</Button>
                     )}
@@ -424,6 +516,7 @@ function AllRuns({ runs, total }: { runs: DevSearchRun[]; total: number }) {
             })}
           </TBody>
         </Table>
+        {activity && <RunActivity run={runs.find((r) => r.id === activity.id) ?? activity} open onOpenChange={(open) => !open && setActivity(null)} />}
       </CardContent>
     </Card>
   );

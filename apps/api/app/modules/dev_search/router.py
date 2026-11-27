@@ -12,7 +12,7 @@ import io
 import uuid
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Query, Response
 from pydantic import BaseModel, ConfigDict, Field
@@ -407,6 +407,25 @@ async def estimate_run(body: RunIn, _: CurrentUser = User, session: AsyncSession
 @router.get("/runs/{run_id}", response_model=RunOut)
 async def get_run(run_id: uuid.UUID, user: CurrentUser = User, session: AsyncSession = Depends(get_session)) -> RunOut:
     return await _run_out(session, user, await service.get_run(session, user, run_id))
+
+
+class RunLogEntryOut(BaseModel):
+    """One line of a search's activity log. `count`: the same message this many times in a row (the last at `at`)."""
+
+    at: datetime
+    level: Literal["info", "warn", "error"]
+    text: str
+    count: int = 1
+    detail: dict[str, Any] | None = None  # the GitHub request and its answer, or the error's traceback
+
+
+@router.get("/runs/{run_id}/log", response_model=list[RunLogEntryOut])
+async def get_run_log(
+    run_id: uuid.UUID, user: CurrentUser = User, session: AsyncSession = Depends(get_session)
+) -> list[RunLogEntryOut]:
+    """What the search did and what went wrong, newest first: the server's own logs can't be read from the app."""
+    run = await service.get_run(session, user, run_id)
+    return [RunLogEntryOut.model_validate(e) for e in reversed(run.log or [])]
 
 
 @router.post("/runs/{run_id}/stop", response_model=RunOut)

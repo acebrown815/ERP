@@ -1,6 +1,7 @@
 """The GitHub REST API, with one person's token; through the active proxy (Sourcing -> Keys & Proxies), if any. Tests
 replace `transport` with an httpx.MockTransport."""
 
+import asyncio
 import re
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -8,11 +9,15 @@ from typing import Any
 from urllib.parse import quote
 
 import httpx
+import structlog
+
+log = structlog.get_logger()
 
 API = "https://api.github.com"
 TIMEOUT_SECONDS = 30.0
 PER_PAGE = 100  # the search API's maximum
 SEARCH_RESULT_CAP = 1000  # the search API shows only the first 1,000 results of a query
+RETRY_DELAY_SECONDS = 3.0  # before asking again after GitHub's own error (HTTP 5xx)
 _EMAIL = re.compile(r"[^\s@<>,;]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+")
 _COMMIT_SHA = re.compile(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", re.IGNORECASE)
 
@@ -44,6 +49,11 @@ class Reply:
     requests: int = 1
     # limited by a secondary (anti-abuse) limit rather than an empty hourly/minute budget
     secondary: bool = False
+    # What went wrong, for the search's activity log: the request (never the token), GitHub's answer and its
+    # request id (x-github-request-id, which GitHub support asks for).
+    detail: dict[str, Any] | None = None
+    # ok, but part of the answer was given up on (e.g. the commit email after GitHub kept failing): why
+    skipped: str = ""
 
 
 @dataclass(frozen=True)
@@ -154,26 +164,54 @@ async def get(token: str, path: str, *, now: datetime | None = None) -> Reply:
     now = now or datetime.now(UTC)
     via = proxy()
     if _proxy_problem:
-        return Reply("failed", message=_proxy_problem)
+        return _unsent(Reply("failed", message=_proxy_problem), path, "proxy unusable")
     try:
         async with _client(via) as client:
             response = await client.get(path, headers=_headers(token))
     except httpx.ProxyError as e:
         # The message names the cause, never the proxy's address or password.
-        return _proxy_failed(now, f"could not reach GitHub through the proxy ({type(e).__name__})")
+        failed = _proxy_failed(now, f"could not reach GitHub through the proxy ({type(e).__name__})")
+        return _unsent(failed, path, _error_text(e))
     except httpx.HTTPError as e:
         if via:
-            return _proxy_failed(now, f"could not reach GitHub through the proxy ({type(e).__name__})")
-        return Reply("failed", message=f"could not reach GitHub ({type(e).__name__})")
+            failed = _proxy_failed(now, f"could not reach GitHub through the proxy ({type(e).__name__})")
+            return _unsent(failed, path, _error_text(e))
+        return _unsent(Reply("failed", message=f"could not reach GitHub ({type(e).__name__})"), path, _error_text(e))
     global _failures_in_a_row
     _failures_in_a_row = 0
     reply = _reply(response, now)
+    if reply.kind != "ok":
+        reply.detail = {
+            "request": f"GET {path}",
+            "status": response.status_code,
+            "github_request_id": response.headers.get("x-github-request-id"),
+            "answer": response.text[:300],
+            "proxy": via is not None,
+        }
+        if reply.kind != "not_found":
+            log.warning("dev_search.github_error", kind=reply.kind, **reply.detail)
     refused = (reply.kind == "failed" and reply.status_code == 451) or (
         reply.kind == "bad_token" and response.status_code == 403
     )
     _count(now, "limited" if reply.kind == "limited" else "blocked" if refused else None)
     reply.token_expires_at = _expires_at(response)
     reply.budget = _budget(response)
+    return reply
+
+
+def _error_text(e: Exception) -> str:
+    """The exception's type and text, minus anything that could hold the proxy's address or password."""
+    text = str(e)
+    if _proxy_url:
+        text = text.replace(_proxy_url, "<proxy>")
+    text = re.sub(r"[a-z0-9+.-]+://\S+", "<address>", text, flags=re.IGNORECASE)
+    return f"{type(e).__name__}: {text}"[:300] if text else type(e).__name__
+
+
+def _unsent(reply: Reply, path: str, error: str) -> Reply:
+    """A request that got no answer from GitHub: what was asked and why it didn't arrive."""
+    reply.detail = {"request": f"GET {path}", "status": None, "error": error, "proxy": _proxy_url is not None}
+    log.warning("dev_search.github_unreachable", **reply.detail)
     return reply
 
 
@@ -293,10 +331,26 @@ async def get_commit_contact(token: str, login: str, *, now: datetime | None = N
     the reply says how many, with the budget after the last."""
     sent: list[Reply] = []
     reply = await _commit_contact_lookup(token, login, sent, now)
+    if _github_failed(reply):
+        # GitHub's own error (HTTP 5xx): the commit list of a very big repository can time out on GitHub's side every
+        # time. Asked once more; if it fails again the email from commits is given up on for this developer rather
+        # than holding the whole search on them.
+        first = reply
+        await asyncio.sleep(RETRY_DELAY_SECONDS)
+        reply = await _commit_contact_lookup(token, login, sent, now)
+        if _github_failed(reply):
+            said = f"{first.message}, then {reply.message}"
+            if reply.message == first.message:
+                said = f"{reply.message} twice"
+            reply = Reply("ok", skipped=said, detail=reply.detail)
     reply.requests = len(sent)
     reply.budget = next((r.budget for r in reversed(sent) if r.budget), None)
     reply.token_expires_at = next((r.token_expires_at for r in reversed(sent) if r.token_expires_at), None)
     return reply
+
+
+def _github_failed(reply: Reply) -> bool:
+    return reply.kind == "failed" and reply.status_code is not None and reply.status_code >= 500
 
 
 async def _commit_contact_lookup(token: str, login: str, sent: list[Reply], now: datetime | None) -> Reply:

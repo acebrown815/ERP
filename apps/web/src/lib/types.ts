@@ -122,6 +122,7 @@ export type SharedGithubToken = S["SharedTokenOut"];
 export type DevSearchRun = S["RunOut"];
 export type DevDuplicateCheck = S["DuplicateCheckOut"];
 export type DevSearchEstimate = S["EstimateOut"];
+export type DevSearchLogEntry = S["RunLogEntryOut"];
 export type DevSearchesToday = S["SearchesTodayOut"];
 export type GithubSettings = S["GithubSettingsOut"];
 export type DevCandidate = S["CandidateOut"];

@@ -16,6 +16,7 @@ Collector Apps Script; see collector.py).
 
 import uuid
 from datetime import datetime
+from typing import Any
 
 from sqlalchemy import CheckConstraint, ForeignKey, Index, String, Text, func, text
 from sqlalchemy.dialects.postgresql import JSONB
@@ -107,6 +108,9 @@ class DevSearchRun(UUIDPk, Timestamps, Base):
     resume_at: Mapped[datetime | None]  # paused: tried again then
     last_activity_at: Mapped[datetime | None]
     finished_at: Mapped[datetime | None]
+    # What happened, newest last: [{at, level: info|warn|error, text, count, detail}] (service._log), for the
+    # Searches page. Capped (service.RUN_LOG_KEEP).
+    log: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list, server_default="[]")
 
 
 class ContactOutKey(UUIDPk, Timestamps, Base):

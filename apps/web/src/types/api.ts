@@ -3376,8 +3376,29 @@ export interface paths {
         /**
          * List Everyones Tokens
          * @description Every person's tokens: label, last 4 characters, account, status. The token itself is never returned.
+         *     All of them (for the notices about the tokens); the Tokens page lists them a page at a time (below).
          */
         get: operations["list_everyones_tokens_api_v1_dev_search_tokens_everyone_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dev-search/tokens/everyone/page": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Page Everyones Tokens
+         * @description Everyone's tokens a page at a time, in the same order; `q`: text in the owner's name, label or GitHub account.
+         */
+        get: operations["page_everyones_tokens_api_v1_dev_search_tokens_everyone_page_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3532,6 +3553,26 @@ export interface paths {
         };
         /** Get Run */
         get: operations["get_run_api_v1_dev_search_runs__run_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dev-search/runs/{run_id}/log": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Run Log
+         * @description What the search did and what went wrong, newest first: the server's own logs can't be read from the app.
+         */
+        get: operations["get_run_log_api_v1_dev_search_runs__run_id__log_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -8922,6 +8963,17 @@ export interface components {
             /** Page Size */
             page_size: number;
         };
+        /** Page[SharedTokenOut] */
+        Page_SharedTokenOut_: {
+            /** Items */
+            items: components["schemas"]["SharedTokenOut"][];
+            /** Total */
+            total: number;
+            /** Page */
+            page: number;
+            /** Page Size */
+            page_size: number;
+        };
         /** Page[TaskOut] */
         Page_TaskOut_: {
             /** Items */
@@ -10655,6 +10707,33 @@ export interface components {
              * @default false
              */
             confirm_long: boolean;
+        };
+        /**
+         * RunLogEntryOut
+         * @description One line of a search's activity log. `count`: the same message this many times in a row (the last at `at`).
+         */
+        RunLogEntryOut: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /**
+             * Level
+             * @enum {string}
+             */
+            level: "info" | "warn" | "error";
+            /** Text */
+            text: string;
+            /**
+             * Count
+             * @default 1
+             */
+            count: number;
+            /** Detail */
+            detail?: {
+                [key: string]: unknown;
+            } | null;
         };
         /** RunOut */
         RunOut: {
@@ -15471,7 +15550,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                entity: "parties" | "employees" | "projects";
+                entity: "parties" | "employees" | "projects" | "proxies";
             };
             cookie?: never;
         };
@@ -15502,7 +15581,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                entity: "parties" | "employees" | "projects";
+                entity: "parties" | "employees" | "projects" | "proxies";
             };
             cookie?: never;
         };
@@ -19409,6 +19488,39 @@ export interface operations {
             };
         };
     };
+    page_everyones_tokens_api_v1_dev_search_tokens_everyone_page_get: {
+        parameters: {
+            query?: {
+                q?: string | null;
+                page?: number;
+                page_size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_SharedTokenOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     check_token_api_v1_dev_search_tokens__token_id__check_post: {
         parameters: {
             query?: never;
@@ -19692,6 +19804,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RunOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_run_log_api_v1_dev_search_runs__run_id__log_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunLogEntryOut"][];
                 };
             };
             /** @description Validation Error */

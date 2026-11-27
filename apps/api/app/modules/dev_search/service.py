@@ -15,6 +15,7 @@ import csv
 import io
 import random
 import re
+import traceback
 import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time, timedelta
@@ -50,6 +51,7 @@ PERMISSION = "dev_search.use"
 ACTIVE = ("running", "paused")
 NO_TOKEN_RETRY = timedelta(minutes=5)
 TRANSIENT_RETRY = timedelta(minutes=1)
+RUN_LOG_KEEP = 300  # entries of a search's activity log kept (the newest)
 EXPIRY_WARNING = timedelta(days=7)  # a token expiring this soon is flagged on the screens
 MAX_TERMS = 200
 
@@ -408,6 +410,13 @@ async def start_run(
         .values(status="stopped", note="Stopped when a new search started", resume_at=None)
     )
     run = DevSearchRun(user_id=user.id, locations=locations, keywords=keywords, last_activity_at=now)
+    _log(
+        run,
+        now,
+        "info",
+        f"Started: {len(locations) * len(keywords)} searches ({len(locations)} locations × {len(keywords)} keywords), "
+        f"estimated {describe_hours(size.hours)}",
+    )
     session.add(run)
     await session.flush()
     await record(
@@ -451,6 +460,7 @@ async def stop_run(session: AsyncSession, user: CurrentUser, run_id: uuid.UUID) 
     run = await _managed_run(session, user, run_id)
     if run.status in ACTIVE:
         run.status, run.note, run.resume_at = "stopped", "Stopped", None
+        _log(run, datetime.now(UTC), "info", f"Stopped by {user.full_name}")
         await session.flush()
     return run
 
@@ -466,6 +476,7 @@ async def resume_run(session: AsyncSession, user: CurrentUser, run_id: uuid.UUID
             .values(status="stopped", note="Stopped when another search resumed", resume_at=None)
         )
         run.status, run.note, run.resume_at = "running", None, None
+        _log(run, datetime.now(UTC), "info", f"Resumed by {user.full_name}")
         await session.flush()
     return run
 
@@ -826,9 +837,39 @@ def _clip(value: Any, n: int) -> str | None:
     return text[:n] or None
 
 
+LogLevel = Literal["info", "warn", "error"]
+
+
+def _log(run: DevSearchRun, now: datetime, level: LogLevel, text: str, detail: dict[str, Any] | None = None) -> None:
+    """Adds to the search's activity log (shown on the Searches page: the server's logs can't be read from the app).
+    The same message again, e.g. the same failure every minute, is counted on the last entry rather than repeated."""
+    entries = list(run.log or [])
+    last = entries[-1] if entries else None
+    text = text[:500]
+    if last and last.get("text") == text and last.get("level") == level:
+        entries[-1] = {
+            **last,
+            "at": now.isoformat(),
+            "count": int(last.get("count", 1)) + 1,
+            "detail": detail or last.get("detail"),
+        }
+    else:
+        entries.append({"at": now.isoformat(), "level": level, "text": text, "count": 1, "detail": detail})
+    run.log = entries[-RUN_LOG_KEEP:]  # a new list: JSONB changes are only saved on assignment
+    (log.info if level == "info" else log.warning)("dev_search.run_log", run_id=str(run.id), text=text, detail=detail)
+
+
 def _move_next(run: DevSearchRun, now: datetime) -> None:
     """The next keyword, or the next location's first. Past the last location the run is done once its queue is
     empty (step())."""
+    if run.location_index < len(run.locations) and run.keyword_index < len(run.keywords):
+        _log(
+            run,
+            now,
+            "info",
+            f'Finished "{run.keywords[run.keyword_index]}" in {run.locations[run.location_index]} '
+            f"({run.searches_done + 1} of {len(run.locations) * len(run.keywords)})",
+        )
     run.page = 1
     run.keyword_index += 1
     run.searches_done += 1
@@ -837,8 +878,9 @@ def _move_next(run: DevSearchRun, now: datetime) -> None:
         run.location_index += 1
 
 
-def _pause(run: DevSearchRun, until: datetime, note: str) -> None:
+def _pause(run: DevSearchRun, until: datetime, note: str, reply: github.Reply | None = None) -> None:
     run.status, run.resume_at, run.note = "paused", until, note[:300]
+    _log(run, datetime.now(UTC), "warn", note, reply.detail if reply else None)
 
 
 async def _known_logins(session: AsyncSession, logins: list[str]) -> set[str]:
@@ -903,7 +945,12 @@ async def _fetch_page(session: AsyncSession, run: DevSearchRun, token: GithubTok
     if not _use(token, reply, now):
         return
     if reply.kind == "failed":
-        _pause(run, now + TRANSIENT_RETRY, f"GitHub search failed, trying again shortly: {reply.message}")
+        _pause(
+            run,
+            now + TRANSIENT_RETRY,
+            f'GitHub search failed ("{keyword}" in {location}, page {run.page}), trying again shortly: {reply.message}',
+            reply,
+        )
         return
     items = reply.data.get("items") if reply.kind == "ok" and isinstance(reply.data, dict) else None
     if not items:  # no (more) results, or a query GitHub can't run
@@ -930,7 +977,12 @@ async def _check_user(session: AsyncSession, run: DevSearchRun, token: GithubTok
     if not _use(token, reply, now):
         return  # kept in the queue: checked again with the next token
     if reply.kind == "failed":
-        _pause(run, now + TRANSIENT_RETRY, f"GitHub didn't answer, trying again shortly: {reply.message}")
+        _pause(
+            run,
+            now + TRANSIENT_RETRY,
+            f"GitHub didn't answer about {login}, trying again shortly: {reply.message}",
+            reply,
+        )
         return
     p = reply.data if reply.kind == "ok" and isinstance(reply.data, dict) else {}
     email = _clip(p.get("email"), 320)
@@ -941,8 +993,15 @@ async def _check_user(session: AsyncSession, run: DevSearchRun, token: GithubTok
         if not _use(token, reply, now):
             return  # keep the user queued for the next token
         if reply.kind == "failed":
-            _pause(run, now + TRANSIENT_RETRY, f"GitHub commit lookup failed, trying again shortly: {reply.message}")
+            _pause(
+                run,
+                now + TRANSIENT_RETRY,
+                f"GitHub commit lookup for {profile_login} failed, trying again shortly: {reply.message}",
+                reply,
+            )
             return
+        if reply.skipped:
+            _log(run, now, "warn", f"No commit email for {profile_login}, moved on: {reply.skipped}", reply.detail)
         if reply.kind == "ok" and isinstance(reply.data, github.CommitContact):
             email, email_commit_url = reply.data.email, reply.data.commit_url
     if not email:
@@ -1002,6 +1061,7 @@ async def step(session: AsyncSession, run: DevSearchRun, now: datetime | None = 
         await _fetch_page(session, run, token, secret, now)
     if run.status == "running" and not run.queue and run.location_index >= len(run.locations):
         run.status, run.finished_at, run.note = "done", now, None
+        _log(run, now, "info", f"Finished: {run.checked} checked, {run.saved} saved")
     run.last_activity_at = now
 
 
@@ -1038,12 +1098,14 @@ async def work_once(session_factory: Any, now: datetime | None = None) -> int:
                 await step(session, run, now)
                 await session.commit()
                 done += 1
-            except Exception:
+            except Exception as exc:
                 await session.rollback()
                 log.exception("dev_search.step_failed", run_id=str(run_id))
+                where = traceback.format_exc(limit=-4)[-1500:]
                 async with session_factory() as s2:
                     failed = await s2.get(DevSearchRun, run_id)
                     if failed and failed.status in ACTIVE:
                         _pause(failed, now + TRANSIENT_RETRY, "Something went wrong; trying again shortly")
+                        _log(failed, now, "error", f"Error in the search: {exc!r}", {"traceback": where})
                         await s2.commit()
     return done

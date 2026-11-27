@@ -249,8 +249,11 @@ async def test_need_help_reaches_the_manager_straight_away(team: Team) -> None:
     assert len([n for n in await notes_for(team.manager) if n["kind"] == "work_report_help"]) == 1
 
     # Still a draft, yet counted the same everywhere, with what they need help with.
-    row = (await team.manager.get(f"{WR}/team")).json()["rows"][0]
-    assert row["state"] in ("draft", "not_due") and row["report_id"] is None
+    team_week = (await team.manager.get(f"{WR}/team")).json()
+    row = team_week["rows"][0]
+    # Past Friday's deadline (a run on Friday evening or the weekend) an unsent draft counts as missing.
+    expected = ("missing",) if team_week["deadline_passed"] else ("draft", "not_due")
+    assert row["state"] in expected and row["report_id"] is None
     assert row["need_help"] is True and row["help_note"] == "Still waiting"
     trend = (await team.manager.get(f"{WR}/people/{team.me_id}/trend")).json()
     assert trend["weeks"][-1]["need_help"] is True

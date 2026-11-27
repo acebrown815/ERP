@@ -15,7 +15,7 @@ from app.core import secrets
 from app.core.db import SessionLocal
 from app.modules.auth.models import User
 from app.modules.dev_search import github, service
-from app.modules.dev_search.models import GithubToken
+from app.modules.dev_search.models import DevSearchRun, GithubToken
 from tests.conftest import ClientFactory
 
 DS = "/api/v1/dev-search"
@@ -36,6 +36,7 @@ class FakeGitHub:
         self.secondary: set[str] = set()  # tokens getting a secondary-limit 403 with retry-after
         self.commit_emails: dict[str, str] = {}  # login -> the email on their latest commit in their own repo
         self.blocked: set[str] = set()  # logins whose repository GitHub blocks for legal reasons (HTTP 451)
+        self.commits_failing: dict[str, int] = {}  # login -> how many more times their commit list answers HTTP 500
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         response = self.answer(request)
@@ -81,6 +82,9 @@ class FakeGitHub:
             login = path.split("/")[2]
             if login in self.blocked:
                 return httpx.Response(451, json={"message": "Repository access blocked"})
+            if self.commits_failing.get(login, 0) > 0:
+                self.commits_failing[login] -= 1
+                return httpx.Response(500, text="Server Error", headers={"x-github-request-id": "ABCD:1234"})
             commit = {
                 "sha": "a" * 40,
                 "author": {"login": login},
@@ -101,6 +105,7 @@ def gh(monkeypatch: pytest.MonkeyPatch) -> Iterator[FakeGitHub]:
     github.transport = httpx.MockTransport(fake.handler)
     # Tokens are picked at random; tests take them in the order they were added, unless they say otherwise.
     monkeypatch.setattr(service.random, "shuffle", lambda pool: None)
+    monkeypatch.setattr(github, "RETRY_DELAY_SECONDS", 0)
     # Pacing and back-off are kept in memory by GitHub account: each test starts afresh.
     service._paced_until.clear()
     service._strikes.clear()
@@ -776,6 +781,46 @@ async def test_a_repository_blocked_for_legal_reasons_is_skipped_rather_than_ret
     assert [c["login"] for c in (await admin.get(f"{DS}/candidates")).json()["items"]] == ["ann"]
     done = (await admin.get(f"{DS}/runs/{run['id']}")).json()
     assert done["status"] == "done", done
+
+
+async def test_a_commit_list_github_keeps_failing_on_is_given_up_on_and_shown_in_the_activity_log(
+    admin: httpx.AsyncClient, gh: FakeGitHub
+) -> None:
+    """GitHub answering HTTP 500 for one developer's commits every time (a huge repository timing out) must not hold
+    the search on them for ever: asked twice, then their commit email is passed over, and the search's activity log
+    says so with what GitHub answered. A single 500 is asked again and the email still found."""
+    await admin.post(f"{DS}/tokens", json={"token": GOOD})
+    gh.results = {("Texas", "python"): ["kai", "ann"]}
+    gh.profiles = {"kai": profile("kai"), "ann": profile("ann")}
+    gh.commit_emails = {"kai": "kai@example.com", "ann": "ann@example.com"}
+    gh.commits_failing = {"kai": 1000, "ann": 1}
+    run = (await admin.post(f"{DS}/runs", json={"locations": ["Texas"], "keywords": ["python"]})).json()
+    await steps()
+
+    assert [c["login"] for c in (await admin.get(f"{DS}/candidates")).json()["items"]] == ["ann"]
+    done = (await admin.get(f"{DS}/runs/{run['id']}")).json()
+    assert done["status"] == "done" and done["checked"] == 2, done
+    log = (await admin.get(f"{DS}/runs/{run['id']}/log")).json()
+    assert log[0]["text"] == "Finished: 2 checked, 1 saved" and log[-1]["text"].startswith("Started: 1 searches")
+    skipped = next(e for e in log if e["text"].startswith("No commit email for kai"))
+    assert skipped["level"] == "warn" and "HTTP 500" in skipped["text"]
+    assert skipped["detail"]["status"] == 500 and skipped["detail"]["github_request_id"] == "ABCD:1234"
+    assert skipped["detail"]["request"] == "GET /repos/kai/proj/commits?author=kai&per_page=1" and GOOD not in str(log)
+    assert not any("ann" in e["text"] for e in log)  # one failure, asked again: nothing to report
+
+
+async def test_a_pause_is_logged_once_with_a_count_while_it_keeps_happening(admin: httpx.AsyncClient) -> None:
+    run = (await admin.post(f"{DS}/runs", json={"locations": ["Texas"], "keywords": ["python"]})).json()
+    async with SessionLocal() as s:
+        row = await s.get(DevSearchRun, uuid.UUID(run["id"]))
+        assert row is not None
+        for _ in range(3):
+            row.status = "running"
+            await service.step(s, row)
+        await s.commit()
+    log = (await admin.get(f"{DS}/runs/{run['id']}/log")).json()
+    assert [(e["level"], e["count"]) for e in log] == [("warn", 3), ("info", 1)]
+    assert log[0]["text"].startswith("No working GitHub token")
 
 
 def test_http_451_for_the_whole_server_is_a_failure_that_names_the_proxy_not_a_skip() -> None:
