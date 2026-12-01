@@ -2849,6 +2849,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/bidding/jobs/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export Jobs
+         * @description The job list with the page's filters, as a spreadsheet.
+         */
+        get: operations["export_jobs_api_v1_bidding_jobs_export_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/bidding/daily/export": {
         parameters: {
             query?: never;
@@ -3982,7 +4002,7 @@ export interface paths {
         };
         /**
          * List Proxies
-         * @description The proxies GitHub requests can go through, which one is in use, and how GitHub answered through each.
+         * @description The proxies GitHub requests go through, how many tokens each carries, and how GitHub answered through each.
          */
         get: operations["list_proxies_api_v1_dev_search_proxies_get"];
         put?: never;
@@ -4014,26 +4034,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/dev-search/proxies/use": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Use Proxy
-         * @description Switch the proxy every search uses (or none: direct). Takes effect within a second or two.
-         */
-        post: operations["use_proxy_api_v1_dev_search_proxies_use_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/dev-search/proxies/{proxy_id}": {
         parameters: {
             query?: never;
@@ -4046,9 +4046,115 @@ export interface paths {
         post?: never;
         /**
          * Delete Proxy
-         * @description Removing the proxy in use means searches go direct.
+         * @description Its tokens move to the other proxies at their next request (direct if it was the last one).
          */
         delete: operations["delete_proxy_api_v1_dev_search_proxies__proxy_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/job-scrape/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Overview */
+        get: operations["overview_api_v1_job_scrape_overview_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/job-scrape/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Update Settings */
+        put: operations["update_settings_api_v1_job_scrape_settings_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/job-scrape/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Runs */
+        get: operations["list_runs_api_v1_job_scrape_runs_get"];
+        put?: never;
+        /** Run Now */
+        post: operations["run_now_api_v1_job_scrape_runs_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/job-scrape/runs/{run_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Run */
+        get: operations["get_run_api_v1_job_scrape_runs__run_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/job-scrape/runs/{run_id}/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Stop Run */
+        post: operations["stop_run_api_v1_job_scrape_runs__run_id__stop_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/job-scrape/dead-companies/forget": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Forget Dead
+         * @description Companies whose job board was gone are checked again on the next run.
+         */
+        post: operations["forget_dead_api_v1_job_scrape_dead_companies_forget_post"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -7827,6 +7933,233 @@ export interface components {
             /** Message */
             message: string | null;
         };
+        /** JobScrapeForgotOut */
+        JobScrapeForgotOut: {
+            /** Forgotten */
+            forgotten: number;
+        };
+        /** JobScrapeLogEntryOut */
+        JobScrapeLogEntryOut: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /**
+             * Level
+             * @enum {string}
+             */
+            level: "info" | "warn" | "error";
+            /** Text */
+            text: string;
+            /**
+             * Count
+             * @default 1
+             */
+            count: number;
+            /** Detail */
+            detail?: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /** JobScrapeOverviewOut */
+        JobScrapeOverviewOut: {
+            settings: components["schemas"]["JobScrapeSettingsOut"];
+            /** Platforms */
+            platforms: components["schemas"]["JobScrapePlatformOut"][];
+            /** Tabs */
+            tabs: components["schemas"]["JobScrapeTabOut"][];
+            /** Jobs */
+            jobs: number;
+            /** Sheet Configured */
+            sheet_configured: boolean;
+            /** Proxies */
+            proxies: number;
+            current: components["schemas"]["JobScrapeRunOut"] | null;
+            /** Next Scheduled At */
+            next_scheduled_at: string | null;
+            latest: components["schemas"]["JobScrapeRunOut"] | null;
+            /** Keep Days */
+            keep_days: number;
+            /** Can Manage */
+            can_manage: boolean;
+        };
+        /** JobScrapePlatformOut */
+        JobScrapePlatformOut: {
+            /** Key */
+            key: string;
+            /** Name */
+            name: string;
+            /** Companies */
+            companies: number;
+            /** Dead */
+            dead: number;
+        };
+        /** JobScrapeRunDetailOut */
+        JobScrapeRunDetailOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "queued" | "running" | "done" | "failed" | "stopped";
+            /**
+             * Trigger
+             * @enum {string}
+             */
+            trigger: "manual" | "schedule";
+            /** Started By Name */
+            started_by_name: string | null;
+            /** Platforms */
+            platforms: string[];
+            /** Max Companies */
+            max_companies: number | null;
+            /** Write Sheet */
+            write_sheet: boolean;
+            /** Stop Requested */
+            stop_requested: boolean;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Started At */
+            started_at: string | null;
+            /** Finished At */
+            finished_at: string | null;
+            /** Heartbeat At */
+            heartbeat_at: string | null;
+            /** Progress */
+            progress: {
+                [key: string]: {
+                    [key: string]: unknown;
+                };
+            };
+            /** Tabs */
+            tabs: {
+                [key: string]: {
+                    [key: string]: unknown;
+                };
+            };
+            /** Proxies */
+            proxies: {
+                [key: string]: unknown;
+            }[];
+            /** Error */
+            error: string | null;
+            /** Saved */
+            saved: number;
+            /** Problems */
+            problems: number;
+            /** Log */
+            log: components["schemas"]["JobScrapeLogEntryOut"][];
+        };
+        /** JobScrapeRunOut */
+        JobScrapeRunOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "queued" | "running" | "done" | "failed" | "stopped";
+            /**
+             * Trigger
+             * @enum {string}
+             */
+            trigger: "manual" | "schedule";
+            /** Started By Name */
+            started_by_name: string | null;
+            /** Platforms */
+            platforms: string[];
+            /** Max Companies */
+            max_companies: number | null;
+            /** Write Sheet */
+            write_sheet: boolean;
+            /** Stop Requested */
+            stop_requested: boolean;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Started At */
+            started_at: string | null;
+            /** Finished At */
+            finished_at: string | null;
+            /** Heartbeat At */
+            heartbeat_at: string | null;
+            /** Progress */
+            progress: {
+                [key: string]: {
+                    [key: string]: unknown;
+                };
+            };
+            /** Tabs */
+            tabs: {
+                [key: string]: {
+                    [key: string]: unknown;
+                };
+            };
+            /** Proxies */
+            proxies: {
+                [key: string]: unknown;
+            }[];
+            /** Error */
+            error: string | null;
+            /** Saved */
+            saved: number;
+            /** Problems */
+            problems: number;
+        };
+        /** JobScrapeSettingsIn */
+        JobScrapeSettingsIn: {
+            /** Version */
+            version: number;
+            /** Scheduled */
+            scheduled?: boolean | null;
+            /** Every Hours */
+            every_hours?: number | null;
+            /** Platforms */
+            platforms?: string[] | null;
+            /** Max Companies */
+            max_companies?: number | null;
+            /** Write Sheet */
+            write_sheet?: boolean | null;
+            /** Use Direct */
+            use_direct?: boolean | null;
+        };
+        /** JobScrapeSettingsOut */
+        JobScrapeSettingsOut: {
+            /** Scheduled */
+            scheduled: boolean;
+            /** Every Hours */
+            every_hours: number;
+            /** Platforms */
+            platforms: string[];
+            /** Max Companies */
+            max_companies: number | null;
+            /** Write Sheet */
+            write_sheet: boolean;
+            /** Use Direct */
+            use_direct: boolean;
+            /** Version */
+            version: number;
+        };
+        /** JobScrapeTabOut */
+        JobScrapeTabOut: {
+            /** Name */
+            name: string;
+            /** Jobs */
+            jobs: number;
+        };
         /** JobTabOut */
         JobTabOut: {
             /** Name */
@@ -8879,6 +9212,17 @@ export interface components {
         Page_ExportOut_: {
             /** Items */
             items: components["schemas"]["ExportOut"][];
+            /** Total */
+            total: number;
+            /** Page */
+            page: number;
+            /** Page Size */
+            page_size: number;
+        };
+        /** Page[JobScrapeRunOut] */
+        Page_JobScrapeRunOut_: {
+            /** Items */
+            items: components["schemas"]["JobScrapeRunOut"][];
             /** Total */
             total: number;
             /** Page */
@@ -10218,8 +10562,6 @@ export interface components {
             label: string;
             /** Address */
             address: string;
-            /** Active */
-            active: boolean;
             /** Last Checked At */
             last_checked_at: string | null;
             /** Last Ok */
@@ -10233,6 +10575,13 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+            /** Resting Until */
+            resting_until?: string | null;
+            /**
+             * Tokens
+             * @default 0
+             */
+            tokens: number;
             usage?: components["schemas"]["ProxyUsageOut"] | null;
         };
         /**
@@ -11014,6 +11363,12 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+            /** Proxy Id */
+            proxy_id?: string | null;
+            /** Proxy Since */
+            proxy_since?: string | null;
+            /** Proxy Note */
+            proxy_note?: string | null;
             /**
              * User Id
              * Format: uuid
@@ -11034,6 +11389,8 @@ export interface components {
              * @default true
              */
             owner_active: boolean;
+            /** Proxy Label */
+            proxy_label?: string | null;
         };
         /** SheetTabIn */
         SheetTabIn: {
@@ -11079,6 +11436,12 @@ export interface components {
             fetched_at: string | null;
             /** Error */
             error: string | null;
+            /**
+             * Origin
+             * @default sheet
+             * @enum {string}
+             */
+            origin: "sheet" | "database";
         };
         /** SourcesOut */
         SourcesOut: {
@@ -11822,6 +12185,12 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+            /** Proxy Id */
+            proxy_id?: string | null;
+            /** Proxy Since */
+            proxy_since?: string | null;
+            /** Proxy Note */
+            proxy_note?: string | null;
         };
         /** TrendOut */
         TrendOut: {
@@ -11993,11 +12362,6 @@ export interface components {
             project_id: string;
             /** Link */
             link: string;
-        };
-        /** UseProxyIn */
-        UseProxyIn: {
-            /** Proxy Id */
-            proxy_id: string | null;
         };
         /** UserCreateIn */
         UserCreateIn: {
@@ -18353,6 +18717,8 @@ export interface operations {
     list_jobs_api_v1_bidding_jobs_get: {
         parameters: {
             query?: {
+                page?: number;
+                page_size?: number;
                 region?: string[] | null;
                 role?: string[] | null;
                 ats?: string[] | null;
@@ -18367,8 +18733,6 @@ export interface operations {
                 mine?: boolean;
                 sort?: ("first_seen" | "job" | "type" | "ats" | "status") | null;
                 desc?: boolean;
-                page?: number;
-                page_size?: number;
             };
             header?: never;
             path?: never;
@@ -18383,6 +18747,51 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["JobsPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    export_jobs_api_v1_bidding_jobs_export_get: {
+        parameters: {
+            query?: {
+                format?: "csv" | "xlsx";
+                region?: string[] | null;
+                role?: string[] | null;
+                ats?: string[] | null;
+                skill_level?: string[] | null;
+                status?: ("not_bid" | "applied") | null;
+                remote?: boolean | null;
+                recruiter?: boolean | null;
+                first_seen_from?: string | null;
+                first_seen_to?: string | null;
+                q?: string | null;
+                duplicates?: boolean;
+                mine?: boolean;
+                sort?: ("first_seen" | "job" | "type" | "ats" | "status") | null;
+                desc?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */
@@ -20725,39 +21134,6 @@ export interface operations {
             };
         };
     };
-    use_proxy_api_v1_dev_search_proxies_use_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["UseProxyIn"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ProxiesOut"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     delete_proxy_api_v1_dev_search_proxies__proxy_id__delete: {
         parameters: {
             query?: never;
@@ -20783,6 +21159,193 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    overview_api_v1_job_scrape_overview_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobScrapeOverviewOut"];
+                };
+            };
+        };
+    };
+    update_settings_api_v1_job_scrape_settings_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JobScrapeSettingsIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobScrapeSettingsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_runs_api_v1_job_scrape_runs_get: {
+        parameters: {
+            query?: {
+                page?: number;
+                page_size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_JobScrapeRunOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    run_now_api_v1_job_scrape_runs_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobScrapeRunOut"];
+                };
+            };
+        };
+    };
+    get_run_api_v1_job_scrape_runs__run_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobScrapeRunDetailOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    stop_run_api_v1_job_scrape_runs__run_id__stop_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobScrapeRunOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    forget_dead_api_v1_job_scrape_dead_companies_forget_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobScrapeForgotOut"];
                 };
             };
         };

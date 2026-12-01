@@ -80,7 +80,8 @@ class People:
 
 
 def _source(s: SourceState) -> SourceOut:
-    return SourceOut(configured=s.configured, fetched_at=s.fetched_at, error=s.error)
+    origin: Literal["sheet", "database"] = "database" if s.origin == "database" else "sheet"
+    return SourceOut(configured=s.configured, fetched_at=s.fetched_at, error=s.error, origin=origin)
 
 
 def data_state(snap: Snapshot) -> DataState:

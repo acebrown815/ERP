@@ -156,6 +156,11 @@ export default function BiddingSheetsPage() {
               {s.unclaimed_tabs.length > 0 && <p className="mt-1 text-warning">Not linked to anyone: {s.unclaimed_tabs.join(", ")}</p>}
             </SourceCard>
             <SourceCard title="Job list (job-scraper)" state={s.data.jobs} env="the web app URL and token">
+              {s.data.jobs.origin === "database" && (
+                <p className="mb-1">
+                  Read from the database: the ERP&apos;s <Link href="/bidding/scraper" className="text-primary hover:underline">job scraper</Link> saves the jobs there and writes them to this sheet too.
+                </p>
+              )}
               {s.job_tabs.map((t) => `${t.name} (${t.rows})`).join(" · ") || "No tabs read"}
               {s.data.job_list_from && <p className="mt-1 text-muted-foreground">Oldest job still in the list: {formatDate(s.data.job_list_from)}</p>}
             </SourceCard>

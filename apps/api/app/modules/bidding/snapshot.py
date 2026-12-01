@@ -104,6 +104,7 @@ class SourceState:
     fetched_at: datetime | None = None
     error: str | None = None
     tabs_read: list[str] = field(default_factory=list)
+    origin: str = "sheet"  # jobs: "database" once the ERP's job scraper has saved jobs (Bidding -> Job scraper)
 
 
 @dataclass

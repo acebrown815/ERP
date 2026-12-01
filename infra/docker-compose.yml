@@ -70,6 +70,20 @@ services:
         condition: service_completed_successfully
     restart: unless-stopped
 
+  scraper:
+    # The job scraper (Bidding → Job scraper): the job sites' boards, through the saved proxies, into the database
+    # and the job-list sheet. Its own process: a full crawl takes hours and holds many connections open.
+    build: ../apps/api
+    command: ["python", "-m", "app.job_scraper"]
+    environment: *api-env
+    volumes:
+      - secrets:/data/secrets  # the proxies' addresses are encrypted with the server's key
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    stop_grace_period: 60s  # time to save what it found before a deploy restarts it (it then starts the scrape again)
+    restart: unless-stopped
+
   backup:
     # Daily pg_dump with rotation into the `backups` volume (copy it off the server too: docs/operations.md).
     image: postgres:16-alpine

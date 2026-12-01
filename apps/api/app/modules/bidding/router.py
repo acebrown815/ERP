@@ -278,47 +278,63 @@ async def export_bids(
     return export_response(format, "bids", header, out, title="Bids")
 
 
+class JobFilters:
+    """The job list's filters, shared by the page and its download."""
+
+    def __init__(
+        self,
+        region: Choices = None,
+        role: Choices = None,
+        ats: Choices = None,
+        skill_level: Choices = None,
+        status: Literal["not_bid", "applied"] | None = None,
+        remote: bool | None = None,
+        recruiter: bool | None = None,
+        first_seen_from: date | None = None,
+        first_seen_to: date | None = None,
+        q: Text = None,
+        duplicates: bool = False,
+        mine: bool = False,
+        sort: service.JobSort | None = None,
+        desc: bool = False,
+    ) -> None:
+        self.common: dict[str, Any] = {
+            "region": region,
+            "role": role,
+            "ats": ats,
+            "skill_level": skill_level,
+            "remote": remote,
+            "recruiter": recruiter,
+            "first_seen_from": first_seen_from,
+            "first_seen_to": first_seen_to,
+            "q": q,
+            "duplicates_only": duplicates,
+        }
+        self.status, self.mine, self.sort, self.desc = status, mine, sort, desc
+
+
+async def _filtered_jobs(
+    f: JobFilters, user: CurrentUser, session: AsyncSession, cache: SnapshotCache
+) -> tuple[Any, Any, list[Any], list[Any]]:
+    """(snapshot, people, every job the filters other than status keep, those with the status too, sorted)."""
+    people = await _people(session)
+    tab_keys = await _mine_keys(session, user, f.mine)
+    snap = await cache.get()
+    unfiltered = service.filter_jobs(snap, **f.common, tab_keys=tab_keys)
+    rows = [j for j in unfiltered if j.status == f.status] if f.status else unfiltered
+    return snap, people, unfiltered, service.sort_jobs(rows, f.sort, f.desc)
+
+
 @router.get("/jobs", response_model=JobsPage)
 async def list_jobs(
     params: PageParams = Depends(page_params),
-    region: Choices = None,
-    role: Choices = None,
-    ats: Choices = None,
-    skill_level: Choices = None,
-    status: Literal["not_bid", "applied"] | None = None,
-    remote: bool | None = None,
-    recruiter: bool | None = None,
-    first_seen_from: date | None = None,
-    first_seen_to: date | None = None,
-    q: Text = None,
-    duplicates: bool = False,
-    mine: bool = False,
-    sort: service.JobSort | None = None,
-    desc: bool = False,
+    f: JobFilters = Depends(),
     user: CurrentUser = Reader,
     session: AsyncSession = Depends(get_session),
     cache: SnapshotCache = Depends(get_cache),
 ) -> JobsPage:
     """Every scraped job with who bid on it. Visible to everyone with bidding.read."""
-    people = await _people(session)
-    tab_keys = await _mine_keys(session, user, mine)
-    snap = await cache.get()
-    common: dict[str, Any] = {
-        "region": region,
-        "role": role,
-        "ats": ats,
-        "skill_level": skill_level,
-        "remote": remote,
-        "recruiter": recruiter,
-        "first_seen_from": first_seen_from,
-        "first_seen_to": first_seen_to,
-        "q": q,
-        "duplicates_only": duplicates,
-        "tab_keys": tab_keys,
-    }
-    unfiltered = service.filter_jobs(snap, **common)
-    rows = [j for j in unfiltered if j.status == status] if status else unfiltered
-    rows = service.sort_jobs(rows, sort, desc)
+    snap, people, unfiltered, rows = await _filtered_jobs(f, user, session, cache)
     page = rows[params.offset : params.offset + params.page_size]
     return JobsPage(
         items=[service.job_out(j, people) for j in page],
@@ -330,6 +346,59 @@ async def list_jobs(
         facets=service.facets(snap),
         data=service.data_state(snap),
     )
+
+
+@router.get("/jobs/export")
+async def export_jobs(
+    format: Literal["csv", "xlsx"] = "xlsx",  # no PDF: thousands of rows with long links don't fit a page
+    f: JobFilters = Depends(),
+    user: CurrentUser = Reader,
+    session: AsyncSession = Depends(get_session),
+    cache: SnapshotCache = Depends(get_cache),
+) -> Any:
+    """The job list with the page's filters, as a spreadsheet."""
+    _, people, _, rows = await _filtered_jobs(f, user, session, cache)
+    header = [
+        "Title",
+        "Company",
+        "Location",
+        "Country",
+        "Remote",
+        "Level",
+        "Salary",
+        "Site",
+        "Recruiter",
+        "Listed under",
+        "Posted",
+        "First seen",
+        "Status",
+        "Bids",
+        "Link",
+    ]
+    out = []
+    for j in rows:
+        o = service.job_out(j, people)
+        bids = ", ".join(f"{b.employee_name or b.tab}{f' ({b.date})' if b.date else ''}" for b in o.bids)
+        out.append(
+            [
+                o.title,
+                o.company,
+                o.location,
+                o.country,
+                "yes" if o.remote else "",
+                o.skill_level,
+                o.salary,
+                o.ats,
+                "yes" if o.is_recruiter else "",
+                ", ".join(o.listings),
+                o.posted_at,
+                o.first_seen,
+                "applied" if o.status == "applied" else "not bid",
+                bids,
+                o.url,
+            ]
+        )
+    return export_response(format, "jobs", header, out, title="Jobs")
 
 
 @router.get("/daily/export")

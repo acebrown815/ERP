@@ -125,11 +125,15 @@ async def test_manager_sees_everyone(client_as: ClientFactory, admin) -> None:  
     assert (await pm.get(f"{API}/bids/export", params={"format": "pdf"})).status_code == 422
     assert (await pm.get(f"{API}/bids/export", params={"format": "xlsx"})).status_code == 200
 
-    # Job filters take several values. The job list has no export: use the Google Sheet.
+    # Job filters take several values; the download has the same filters as the page.
     one = (await pm.get(f"{API}/jobs", params={"role": "Data"})).json()["total"]
     two = (await pm.get(f"{API}/jobs", params={"role": ["Data", "Software"]})).json()["total"]
     assert one == 1 and two > one
-    assert (await pm.get(f"{API}/jobs/export", params={"format": "csv"})).status_code == 404
+    jobs = await pm.get(f"{API}/jobs/export", params={"format": "csv", "role": ["Data", "Software"]})
+    rows = list(csv.reader(io.StringIO(jobs.text.lstrip("﻿"))))
+    assert rows[0][:2] == ["Title", "Company"] and rows[0][-1] == "Link" and len(rows) == two + 1
+    xlsx = await pm.get(f"{API}/jobs/export")
+    assert xlsx.status_code == 200 and "spreadsheetml" in xlsx.headers["content-type"]
 
     daily_csv = await pm.get(f"{API}/daily/export", params={"date_from": "2026-11-01", "date_to": "2026-11-03"})
     assert daily_csv.status_code == 200 and "Top resumes" in daily_csv.text

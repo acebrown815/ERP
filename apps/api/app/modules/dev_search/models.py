@@ -18,7 +18,7 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import CheckConstraint, ForeignKey, Index, String, Text, func, text
+from sqlalchemy import CheckConstraint, ForeignKey, Index, String, Text, func
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -48,24 +48,31 @@ class GithubToken(UUIDPk, Timestamps, Base):
     expires_at: Mapped[datetime | None]  # as GitHub reports it; None: no expiry date (or not known yet)
     last_used_at: Mapped[datetime | None]
     last_error: Mapped[str | None] = mapped_column(String(300))
+    # The proxy its requests go through, so GitHub always sees the account at one address; given out and changed by
+    # proxies.exit_for() (none yet: given one at its next request; no proxies saved: direct).
+    proxy_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("github_proxies.id", ondelete="SET NULL"))
+    proxy_since: Mapped[datetime | None]
+    proxy_note: Mapped[str | None] = mapped_column(String(300))  # why it last moved to another proxy
 
 
 class GithubProxy(UUIDPk, Timestamps, Base):
-    """A proxy GitHub requests can go through. At most one is active (in use); none: direct. Administrators switch
-    them; the address is kept encrypted (it holds the password) and only host:port is ever shown."""
+    """A proxy GitHub requests can go through. Each token is given one (GithubToken.proxy_id); none saved: direct.
+    The address is kept encrypted (it holds the password) and only host:port is ever shown."""
 
     __tablename__ = "github_proxies"
-    __table_args__ = (Index("uq_github_proxies_active", "active", unique=True, postgresql_where=text("active")),)
 
     label: Mapped[str] = mapped_column(String(80))
     url_encrypted: Mapped[str] = mapped_column(Text)  # app/core/secrets.py; never returned by the API
     address: Mapped[str] = mapped_column(String(300))  # scheme://host:port, no username or password
-    active: Mapped[bool] = mapped_column(default=False)
     added_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     last_checked_at: Mapped[datetime | None]
     last_ok: Mapped[bool | None]
     last_ip: Mapped[str | None] = mapped_column(String(64))  # the address GitHub sees, from the last check
     last_error: Mapped[str | None] = mapped_column(String(300))
+    # Not given to tokens until then, after problems (it couldn't carry requests, or GitHub refused its address);
+    # each rest in a row is longer. A check that works ends it.
+    resting_until: Mapped[datetime | None]
+    rests_in_a_row: Mapped[int] = mapped_column(default=0, server_default="0")
 
 
 class GithubProxyStat(Base):

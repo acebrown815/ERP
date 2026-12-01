@@ -11,6 +11,7 @@ import { DataBar, JobLink, Score, StatusBadge } from "@/components/bidding/share
 import { DataTable } from "@/components/erp/data-table";
 import { MultiSelect } from "@/components/erp/multi-select";
 import { PageHeader } from "@/components/erp/page-header";
+import { ExportMenu } from "@/components/erp/export-menu";
 import { EmptyState } from "@/components/erp/states";
 import { Button } from "@/components/ui/button";
 import { Checkbox, Input } from "@/components/ui/input";
@@ -111,6 +112,14 @@ function JobList() {
       <PageHeader
         title="Job list"
         description="Every job the scraper found, and who bid on it. Bids are matched by job link, or by company, title and the job ID in the link (such as gh_jid)."
+        actions={
+          <ExportMenu
+            path="/bidding/jobs/export"
+            label="Download"
+            formats={["xlsx", "csv"]}
+            params={Object.fromEntries(Object.entries(query).map(([k, v]) => [k, v === undefined ? undefined : Array.isArray(v) ? v : String(v)]))}
+          />
+        }
       />
       <DataBar data={r?.data} />
       <Card>

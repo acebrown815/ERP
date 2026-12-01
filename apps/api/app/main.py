@@ -35,6 +35,8 @@ from app.modules.dev_search.router import router as dev_search_router
 from app.modules.employees import setup as employees_setup
 from app.modules.employees.router import router as employees_router
 from app.modules.imports.router import router as imports_router
+from app.modules.job_scrape import setup as job_scrape_setup
+from app.modules.job_scrape.router import router as job_scrape_router
 from app.modules.mail import setup as mail_setup
 from app.modules.mail.router import router as mail_router
 from app.modules.parties import setup as parties_setup
@@ -89,6 +91,7 @@ SETUPS = (
     tasks_setup,
     backups_setup,
     platform_bids_setup,
+    job_scrape_setup,
     mail_setup,
 )
 ROUTERS = (
@@ -122,6 +125,7 @@ ROUTERS = (
     platform_bids_router,
     work_reports_router,
     dev_search_router,
+    job_scrape_router,
     mail_router,
 )
 

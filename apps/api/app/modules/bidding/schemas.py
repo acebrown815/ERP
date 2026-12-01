@@ -11,6 +11,7 @@ class SourceOut(BaseModel):
     configured: bool
     fetched_at: dt.datetime | None
     error: str | None
+    origin: Literal["sheet", "database"] = "sheet"  # where the job list came from
 
 
 class DataState(BaseModel):

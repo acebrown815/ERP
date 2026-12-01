@@ -48,6 +48,10 @@ class TokenOut(BaseModel):
     last_used_at: datetime | None
     last_error: str | None
     created_at: datetime
+    # The proxy its requests go through (none yet: given one at its next request; no proxies saved: direct).
+    proxy_id: uuid.UUID | None = None
+    proxy_since: datetime | None = None
+    proxy_note: str | None = None  # why it last moved to another proxy
 
 
 class SharedTokenOut(TokenOut):
@@ -57,6 +61,7 @@ class SharedTokenOut(TokenOut):
     owner_name: str = ""
     mine: bool = False
     owner_active: bool = True  # false: its owner was deactivated, so searches no longer use it
+    proxy_label: str | None = None
 
 
 class TokenIn(BaseModel):
@@ -204,12 +209,14 @@ async def _everyones_tokens(session: AsyncSession, user: CurrentUser) -> list[Sh
     rows = await service.all_tokens(session)
     names = await lookup.resolve(session, "user", (t.user_id for t in rows))
     active = await active_user_ids(session, {t.user_id for t in rows})
+    labels = {p.id: p.label for p in await proxies.all_proxies(session)}
     out = [
         SharedTokenOut.model_validate(t).model_copy(
             update={
                 "owner_name": names.get(t.user_id, "Unknown"),
                 "mine": t.user_id == user.id,
                 "owner_active": t.user_id in active,
+                "proxy_label": labels.get(t.proxy_id) if t.proxy_id else None,
             }
         )
         for t in rows
@@ -240,7 +247,10 @@ async def page_everyones_tokens(
         rows = [
             t
             for t in rows
-            if all(w in f"{t.owner_name} {t.label} {t.github_login or ''} {t.hint}".casefold() for w in words)
+            if all(
+                w in f"{t.owner_name} {t.label} {t.github_login or ''} {t.hint} {t.proxy_label or ''}".casefold()
+                for w in words
+            )
         ]
     items = rows[params.offset : params.offset + params.page_size]
     return Page(items=items, total=len(rows), page=params.page, page_size=params.page_size)
@@ -998,27 +1008,30 @@ class ProxyOut(BaseModel):
     id: uuid.UUID
     label: str
     address: str  # scheme://host:port
-    active: bool
     last_checked_at: datetime | None
     last_ok: bool | None
     last_ip: str | None
     last_error: str | None
     created_at: datetime
+    resting_until: datetime | None = None  # given to no token until then, after problems (last_error says which)
+    tokens: int = 0  # GitHub tokens whose requests go through it
     usage: ProxyUsageOut | None = None
 
 
 class ProxiesOut(BaseModel):
     items: list[ProxyOut]
-    can_manage: bool  # administrators add and remove them; anyone with GitHub access checks and switches
+    can_manage: bool  # administrators add and remove them; anyone with GitHub access checks them
 
 
 async def _proxies_out(session: AsyncSession, user: CurrentUser) -> ProxiesOut:
     rows = await proxies.all_proxies(session)
     usage = await proxies.health(session)
+    tokens = await proxies.token_counts(session)
     items = []
     for p in rows:
         h = usage.get(p.id, proxies.Health())
         out = ProxyOut.model_validate(p)
+        out.tokens = tokens.get(p.id, 0)
         out.usage = ProxyUsageOut(
             requests=h.requests, limited=h.limited, blocked=h.blocked, failed=h.failed, state=h.state
         )
@@ -1031,13 +1044,9 @@ class ProxyIn(BaseModel):
     url: str = Field(min_length=1, max_length=500)
 
 
-class UseProxyIn(BaseModel):
-    proxy_id: uuid.UUID | None  # null: no proxy, GitHub requests go direct
-
-
 @router.get("/proxies", response_model=ProxiesOut)
 async def list_proxies(user: CurrentUser = User, session: AsyncSession = Depends(get_session)) -> ProxiesOut:
-    """The proxies GitHub requests can go through, which one is in use, and how GitHub answered through each."""
+    """The proxies GitHub requests go through, how many tokens each carries, and how GitHub answered through each."""
     return await _proxies_out(session, user)
 
 
@@ -1058,21 +1067,11 @@ async def check_proxy(
     return ProxyOut.model_validate(row)
 
 
-@router.post("/proxies/use", response_model=ProxiesOut)
-async def use_proxy(
-    body: UseProxyIn, user: CurrentUser = User, session: AsyncSession = Depends(get_session)
-) -> ProxiesOut:
-    """Switch the proxy every search uses (or none: direct). Takes effect within a second or two."""
-    await proxies.use(session, user=user, proxy_id=body.proxy_id)
-    await session.commit()
-    return await _proxies_out(session, user)
-
-
 @router.delete("/proxies/{proxy_id}", status_code=204)
 async def delete_proxy(
     proxy_id: uuid.UUID, user: CurrentUser = User, session: AsyncSession = Depends(get_session)
 ) -> Response:
-    """Removing the proxy in use means searches go direct."""
+    """Its tokens move to the other proxies at their next request (direct if it was the last one)."""
     await proxies.delete_proxy(session, user=user, proxy_id=proxy_id)
     await session.commit()
     return Response(status_code=204)

@@ -1,0 +1,387 @@
+"""Bidding -> Job scraper: the proxies it switches between, a run end to end (sites, database, sheet), and the page's
+API. The job sites and the Google web app are replaced by fakes; nothing leaves the machine."""
+
+import json
+from collections.abc import Iterator
+from datetime import UTC, date, datetime, timedelta
+from typing import Any
+
+import httpx
+import pytest
+from sqlalchemy import select
+
+from app.core.db import SessionLocal
+from app.modules.dev_search import api as dev_search
+from app.modules.job_scrape import runner, service
+from app.modules.job_scrape.engine import crawl, fetchers, net, sheet
+from app.modules.job_scrape.models import JobScrapeRun, ScrapedJob
+
+API = "/api/v1/job-scrape"
+SHEET_URL = "https://script.google.com/macros/s/fake/exec"
+
+
+# ---- proxies -----------------------------------------------------------------------------------------------------
+
+
+def _exit(label: str, answer: Any) -> net.Exit:
+    e = net.Exit(label=label, url=f"http://{label}:8080")
+    e.client = httpx.Client(transport=httpx.MockTransport(answer))
+    return e
+
+
+def test_a_proxy_a_site_refuses_rests_for_that_site_and_the_request_goes_through_the_next() -> None:
+    seen: list[str] = []
+
+    def refuses_workday(request: httpx.Request) -> httpx.Response:
+        seen.append(f"a {request.url.host}")
+        return httpx.Response(429 if "myworkdayjobs" in request.url.host else 200, json={})
+
+    def fine(request: httpx.Request) -> httpx.Response:
+        seen.append(f"b {request.url.host}")
+        return httpx.Response(200, json={})
+
+    rested: list[tuple[str, str, str]] = []
+    a, b = _exit("a", refuses_workday), _exit("b", fine)
+    pool = net.Pool([a, b], on_rest=lambda *x: rested.append(x))
+    assert pool.get("https://acme.wd1.myworkdayjobs.com/jobs").status_code == 200
+    assert rested == [("a", "myworkdayjobs.com", "refused it (HTTP 429)")]
+    # Resting for Workday only: Workday goes to b every time, Greenhouse is still shared by both.
+    seen.clear()
+    for _ in range(4):
+        pool.get("https://other.wd5.myworkdayjobs.com/jobs")
+        pool.get("https://boards-api.greenhouse.io/v1/boards/x/jobs")
+    assert all(s.startswith("b") for s in seen if "myworkdayjobs" in s)
+    assert {s.split()[0] for s in seen if "greenhouse" in s} == {"a", "b"}
+    stats = {s["label"]: s for s in pool.stats()}
+    assert stats["a"]["blocked"] == 1 and stats["a"]["resting_for"] == ["myworkdayjobs.com"]
+    assert stats["b"]["blocked"] == 0 and stats["b"]["resting_for"] == []
+
+
+def test_a_proxy_that_cant_be_reached_rests_and_when_all_refuse_the_last_answer_is_returned() -> None:
+    def unreachable(request: httpx.Request) -> httpx.Response:
+        raise httpx.ProxyError("no route")
+
+    a, b = _exit("a", unreachable), _exit("b", lambda r: httpx.Response(403, text="blocked"))
+    pool = net.Pool([a, b])
+    answer = pool.get("https://api.lever.co/v0/postings/acme")
+    assert answer.status_code == 403  # the fetcher's own handling of 403 still applies
+    assert (a.failed, b.blocked) == (1, 1)
+    assert a.resting("lever.co", 1e18) is False and a.rest_until["lever.co"] > 0
+
+
+# ---- a run, end to end -------------------------------------------------------------------------------------------
+
+COMPANIES = {"greenhouse": ["acme", "gone", "slowco"], "lever": ["beta"]}
+
+
+def _job(company: str, title: str, url: str, location: str = "Remote, US", ats: str = "Greenhouse") -> fetchers.Job:
+    return fetchers._job(company, company, title, location, url, ats)
+
+
+def fake_greenhouse(slug: str) -> fetchers.Result:
+    if slug == "gone":
+        return slug, [], 404
+    if slug == "slowco":
+        return slug, [], None  # no answer
+    return (
+        slug,
+        [
+            _job("acme", "Senior Software Engineer", "https://boards.greenhouse.io/acme/jobs/1"),
+            _job("acme", "Machine Learning Engineer", "https://boards.greenhouse.io/acme/jobs/2"),
+            _job("acme", "Office Manager", "https://boards.greenhouse.io/acme/jobs/3"),  # no role: dropped
+        ],
+        200,
+    )
+
+
+def fake_lever(slug: str) -> fetchers.Result:
+    return (
+        slug,
+        [
+            _job("beta", "Backend Engineer", "https://jobs.lever.co/beta/9", ats="Lever"),
+            # the same job as acme's #1 under another link: kept once
+            _job("acme", "Senior Software Engineer (Remote)", "https://jobs.lever.co/acme/1", ats="Lever"),
+        ],
+        200,
+    )
+
+
+class FakeSheet:
+    """job-scraper's Code.gs, in memory: read_columns, set_header, insert_rows, delete_keys, trim."""
+
+    def __init__(self) -> None:
+        self.tabs: dict[str, dict[str, Any]] = {}
+        self.calls: list[str] = []
+
+    def tab(self, name: str) -> dict[str, Any]:
+        return self.tabs.setdefault(name, {"header": [], "rows": []})
+
+    def handler(self, request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        assert body["token"] == "sheet-token"
+        t, action = self.tab(body["sheet"]), body["action"]
+        self.calls.append(f"{body['sheet']}:{action}")
+        if action == "read_columns":
+            rows = t["rows"][body["offset"] : body["offset"] + body["limit"]]
+            cols = {c: [r.get(c, "") for r in rows] for c in body["columns"]}
+            return httpx.Response(
+                200, json={"ok": True, "header": t["header"], "columns": cols, "total_rows": len(t["rows"])}
+            )
+        if action == "set_header":
+            t["header"] = body["header"]
+        elif action == "insert_rows":
+            known = {r.get("key") for r in t["rows"]}
+            fresh = [dict(zip(t["header"], v, strict=True)) for v in body["values"]]
+            fresh = [r for r in fresh if r["key"].lstrip("'") not in known]
+            for r in fresh:
+                r["key"] = r["key"].lstrip("'")
+            t["rows"] = fresh + t["rows"]
+            return httpx.Response(200, json={"ok": True, "inserted": len(fresh)})
+        elif action == "delete_keys":
+            before = len(t["rows"])
+            t["rows"] = [r for r in t["rows"] if r.get("key") not in set(body["keys"])]
+            return httpx.Response(200, json={"ok": True, "deleted": before - len(t["rows"])})
+        elif action == "trim":
+            return httpx.Response(200, json={"ok": True, "deleted": 0})
+        return httpx.Response(200, json={"ok": True})
+
+
+@pytest.fixture
+def sites(monkeypatch: pytest.MonkeyPatch) -> Iterator[FakeSheet]:
+    monkeypatch.setitem(crawl.FETCHERS, "greenhouse", fake_greenhouse)
+    monkeypatch.setitem(crawl.FETCHERS, "lever", fake_lever)
+    monkeypatch.setattr(crawl, "load_companies", lambda p: list(COMPANIES.get(p, [])))
+    monkeypatch.setattr(runner, "REPORT_SECONDS", 0.05)
+    fake = FakeSheet()
+    sheet.transport = httpx.MockTransport(fake.handler)
+    monkeypatch.setattr(sheet, "sleep", lambda s: None)
+    yield fake
+    sheet.transport = None
+
+
+async def _connect_sheet(admin: httpx.AsyncClient) -> None:
+    res = await admin.put(
+        "/api/v1/bidding/settings", json={"version": 0, "jobs_webapp_url": SHEET_URL, "jobs_token": "sheet-token"}
+    )
+    assert res.status_code == 200, res.text
+
+
+async def _settings(admin: httpx.AsyncClient, **changes: Any) -> None:
+    version = (await admin.get(f"{API}/overview")).json()["settings"]["version"]
+    res = await admin.put(f"{API}/settings", json={"version": version, **changes})
+    assert res.status_code == 200, res.text
+
+
+async def _saved() -> dict[str, list[str]]:
+    async with SessionLocal() as s:
+        rows = (await s.execute(select(ScrapedJob.tab, ScrapedJob.title).order_by(ScrapedJob.title))).all()
+    out: dict[str, list[str]] = {}
+    for tab, title in rows:
+        out.setdefault(tab, []).append(title)
+    return out
+
+
+async def test_a_run_saves_new_jobs_to_the_database_and_the_sheet_and_bidding_reads_them(
+    admin: httpx.AsyncClient, sites: FakeSheet
+) -> None:
+    await _connect_sheet(admin)
+    await _settings(admin, platforms=["greenhouse", "lever"])
+    # Already in the sheet from job-scraper's own runs: copied into the database with its first_seen.
+    sites.tab("US - Software")["header"] = [*sheet.COLUMNS, "notes"]
+    old = (date.today() - timedelta(days=3)).isoformat()
+    sites.tab("US - Software")["rows"] = [
+        {"key": "https://x.io/old", "title": "'Old Developer", "company": "'oldco", "first_seen": old, "notes": "mine"}
+    ]
+    assert (await admin.get(f"{API}/overview")).json()["current"] is None
+
+    started = await admin.post(f"{API}/runs")
+    assert started.status_code == 201, started.text
+    assert (await admin.post(f"{API}/runs")).status_code == 409  # one at a time
+    assert await runner.tick(SessionLocal) is True
+
+    run = (await admin.get(f"{API}/runs/{started.json()['id']}")).json()
+    assert run["status"] == "done", run
+    saved = await _saved()
+    # The same job on two sites is kept once: whichever site answered first.
+    software = [t.removesuffix(" (Remote)") for t in saved["US - Software"]]
+    assert software == ["Backend Engineer", "Old Developer", "Senior Software Engineer"]
+    assert saved["US - ML/AI"] == ["Machine Learning Engineer"]
+    assert run["tabs"]["US - Software"]["imported"] == 1 and run["tabs"]["US - Software"]["saved"] == 2
+    # The sheet got the same new rows, at the top; its own column (notes) left alone.
+    rows = sites.tab("US - Software")["rows"]
+    assert sorted(r["title"].removesuffix(" (Remote)") for r in rows[:2]) == [
+        "'Backend Engineer",
+        "'Senior Software Engineer",
+    ]
+    assert rows[2]["title"] == "'Old Developer" and len(rows) == 3
+    assert rows[-1]["notes"] == "mine"
+    assert run["progress"]["greenhouse"]["newly_dead"] == 1 and run["progress"]["greenhouse"]["errors"] == 1
+    texts = [e["text"] for e in run["log"]]
+    assert any("No proxies saved" in t for t in texts) and texts[0].startswith("Finished: 3 new jobs saved")
+    assert any('Copied 1 jobs already in the sheet\'s "US - Software" tab' in t for t in texts)
+
+    async with SessionLocal() as s:
+        by_tab = await service.jobs_by_tab(s)
+    assert by_tab is not None and {r["title"] for r in by_tab["US - Software"]} >= {"Old Developer", "Backend Engineer"}
+    assert next(r for r in by_tab["US - Software"] if r["title"] == "Old Developer")[
+        "first_seen"
+    ] == date.fromisoformat(old)
+
+    # Again: nothing new, the gone company is skipped, the sheet isn't read in full a second time.
+    sites.calls.clear()
+    await admin.post(f"{API}/runs")
+    await runner.tick(SessionLocal)
+    again = (await admin.get(f"{API}/runs")).json()["items"][0]
+    assert again["status"] == "done" and again["saved"] == 0
+    assert again["progress"]["greenhouse"]["skipped_dead"] == 1
+    overview = (await admin.get(f"{API}/overview")).json()
+    assert overview["jobs"] == 4 and overview["latest"]["id"] == again["id"]
+    assert next(p for p in overview["platforms"] if p["key"] == "greenhouse")["dead"] == 1
+
+
+async def test_without_the_sheet_jobs_go_to_the_database_only_and_a_failing_sheet_doesnt_stop_the_run(
+    admin: httpx.AsyncClient, sites: FakeSheet
+) -> None:
+    await _settings(admin, platforms=["lever"])
+    await admin.post(f"{API}/runs")
+    await runner.tick(SessionLocal)
+    run = (await admin.get(f"{API}/runs")).json()["items"][0]
+    assert run["status"] == "done" and (await _saved())["US - Software"] == [
+        "Backend Engineer",
+        "Senior Software Engineer (Remote)",
+    ]
+    detail = (await admin.get(f"{API}/runs/{run['id']}")).json()
+    assert any("job-list sheet isn't set" in e["text"] for e in detail["log"])
+
+    await _connect_sheet(admin)
+    sheet.transport = httpx.MockTransport(lambda r: httpx.Response(500))
+    await admin.post(f"{API}/runs")
+    await runner.tick(SessionLocal)
+    failed_sheet = (await admin.get(f"{API}/runs")).json()["items"][0]
+    assert failed_sheet["status"] == "done" and failed_sheet["problems"] >= 1
+    log = (await admin.get(f"{API}/runs/{failed_sheet['id']}")).json()["log"]
+    assert any("couldn't be opened" in e["text"] and "HTTP 500" in e["detail"]["error"] for e in log)
+
+
+async def test_the_saved_proxies_are_used_and_the_schedule_runs_every_n_hours(
+    admin: httpx.AsyncClient, sites: FakeSheet, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async with SessionLocal() as s:
+        admin_id = admin.user_id  # type: ignore[attr-defined]
+        await dev_search.create_proxy(s, actor_id=admin_id, label="Office", url="http://u:p@10.0.0.1:3128")
+        await s.commit()
+    await _settings(admin, platforms=["lever"], scheduled=True, every_hours=6)
+    used: list[list[str | None]] = []
+    real_pool = net.Pool
+
+    def spy(exits: list[net.Exit], on_rest: Any = None) -> net.Pool:
+        used.append([e.url for e in exits])
+        return real_pool(exits, on_rest)
+
+    monkeypatch.setattr(net, "Pool", spy)
+    assert await runner.tick(SessionLocal) is True  # due: no scrape has ever run
+    assert used == [["http://u:p@10.0.0.1:3128"]]  # the proxy only; not the server's own address
+    assert await runner.tick(SessionLocal) is False  # not again until 6 hours after it started
+    run = (await admin.get(f"{API}/runs")).json()["items"][0]
+    next_at = datetime.fromisoformat((await admin.get(f"{API}/overview")).json()["next_scheduled_at"])
+    assert next_at == datetime.fromisoformat(run["started_at"]) + timedelta(hours=6)
+    later = next_at + timedelta(minutes=1)
+    assert await runner.tick(SessionLocal, now=lambda: later - timedelta(minutes=2)) is False
+    assert await runner.tick(SessionLocal, now=lambda: later) is True  # 6 hours on: the next one
+    assert len((await admin.get(f"{API}/runs")).json()["items"]) == 2
+    assert run["trigger"] == "schedule" and run["started_by_name"] is None
+    detail = (await admin.get(f"{API}/runs/{run['id']}")).json()
+    assert "u:p" not in json.dumps(detail)  # the proxy's password is never shown
+    assert detail["proxies"][0]["label"] == "Office"
+
+
+async def test_a_run_left_running_by_a_restart_is_started_again(admin: httpx.AsyncClient, sites: FakeSheet) -> None:
+    await _settings(admin, platforms=["lever"])
+    run_id = (await admin.post(f"{API}/runs")).json()["id"]
+    async with SessionLocal() as s:
+        run = await s.get(JobScrapeRun, run_id)
+        assert run is not None
+        run.status, run.started_at = "running", datetime.now(UTC)
+        await s.commit()
+    await runner.recover(SessionLocal)
+    runs = (await admin.get(f"{API}/runs")).json()["items"]
+    assert [r["status"] for r in runs] == ["queued", "failed"]
+    assert "restarted" in runs[1]["error"]
+    assert await runner.tick(SessionLocal) is True
+    assert (await admin.get(f"{API}/runs")).json()["items"][0]["status"] == "done"
+
+
+async def test_a_scrape_a_deploy_interrupts_goes_on_where_it_was(
+    admin: httpx.AsyncClient, sites: FakeSheet, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import threading
+    import time
+
+    shutdown = threading.Event()
+    fetched: list[str] = []
+
+    def greenhouse(slug: str) -> fetchers.Result:
+        fetched.append(slug)
+        if slug == "slowco" and not shutdown.is_set():
+            time.sleep(0.3)  # the others are done meanwhile
+            shutdown.set()  # the server shuts down (a deploy)
+            time.sleep(0.3)  # long enough for the scrape to notice
+        return fake_greenhouse(slug)
+
+    monkeypatch.setitem(crawl.FETCHERS, "greenhouse", greenhouse)
+    await _settings(admin, platforms=["greenhouse"], write_sheet=False)
+    await admin.post(f"{API}/runs")
+    assert await runner.tick(SessionLocal, shutdown=shutdown) is True
+    runs = (await admin.get(f"{API}/runs")).json()["items"]
+    assert [r["status"] for r in runs] == ["queued", "failed"]
+    async with SessionLocal() as s:
+        again = await s.get(JobScrapeRun, runs[0]["id"])
+        assert again is not None and again.resume == {"greenhouse": ["acme", "gone"]}
+
+    fetched.clear()
+    assert await runner.tick(SessionLocal, shutdown=threading.Event()) is True
+    assert fetched == ["slowco"]  # only the one it hadn't got through
+    done = (await admin.get(f"{API}/runs/{runs[0]['id']}")).json()
+    assert done["status"] == "done"
+    assert (done["progress"]["greenhouse"]["resumed"], done["progress"]["greenhouse"]["skipped_dead"]) == (1, 1)
+    assert any("the 2 companies it had checked are skipped" in e["text"] for e in done["log"])
+
+
+async def test_stop_and_settings_need_bidding_manage_and_are_checked(admin: httpx.AsyncClient, client_as: Any) -> None:
+    run = (await admin.post(f"{API}/runs")).json()
+    stopped = (await admin.post(f"{API}/runs/{run['id']}/stop")).json()
+    assert stopped["status"] == "stopped"
+    version = (await admin.get(f"{API}/overview")).json()["settings"]["version"]
+    bad = await admin.put(f"{API}/settings", json={"version": version, "platforms": ["indeed"]})
+    assert bad.status_code == 422  # Indeed / Glassdoor aren't there any more
+    ok = await admin.put(f"{API}/settings", json={"version": version, "max_companies": 50})
+    assert ok.json()["max_companies"] == 50
+    cleared = await admin.put(f"{API}/settings", json={"version": ok.json()["version"], "max_companies": None})
+    assert cleared.json()["max_companies"] is None
+
+    viewer = await client_as("employee")
+    seen = await viewer.get(f"{API}/overview")
+    if seen.status_code == 200:  # employees see the job list (bidding.read) but can't run the scraper
+        assert seen.json()["can_manage"] is False
+        assert (await viewer.post(f"{API}/runs")).status_code == 403
+    else:
+        assert seen.status_code == 403
+
+
+async def test_bidding_reads_the_job_list_from_the_database_once_the_scraper_saved_jobs() -> None:
+    from app.modules.bidding.cache import SnapshotCache
+    from app.modules.bidding.sheets import JobTab
+
+    from_sheet = [JobTab("US - Software", ["key"], [{"key": "https://sheet/1", "title": "From the sheet"}])]
+    saved: list[JobTab] | None = None
+
+    async def database() -> list[JobTab] | None:
+        return saved
+
+    cache = SnapshotCache(bids_reader=None, jobs_reader=lambda: from_sheet, ttl_seconds=0, jobs_sources=[database])
+    snap = await cache.get(force=True)
+    assert [j.title for j in snap.jobs] == ["From the sheet"] and snap.jobs_source.origin == "sheet"
+    saved = [JobTab("US - Data", ["key"], [{"key": "https://db/1", "title": "From the database"}])]
+    cache.invalidate()
+    snap = await cache.get(force=True)
+    assert [j.title for j in snap.jobs] == ["From the database"] and snap.jobs_source.origin == "database"

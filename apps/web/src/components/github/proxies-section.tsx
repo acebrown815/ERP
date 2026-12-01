@@ -23,8 +23,17 @@ const PAGE_SIZES = [25, 50, 100];
 /** The schemes the server accepts (http, https, socks5, socks5h). */
 const SCHEME = /^(https?|socks5h?):\/\//i;
 
-/** The last check: works (and the address GitHub saw), doesn't, or not checked yet. */
+/** Resting after problems (given to no token until then), or the last check: works (and the address GitHub saw),
+ * doesn't, or not checked yet. */
 function lastCheck(p: GithubProxy) {
+  if (p.resting_until && new Date(p.resting_until) > new Date()) {
+    return (
+      <span className="flex min-w-0 flex-col items-start gap-1">
+        <Badge variant="warning">Resting until {formatDateTime(p.resting_until)}</Badge>
+        <span className="line-clamp-2 text-xs text-muted-foreground" title={p.last_error ?? ""}>{p.last_error}</span>
+      </span>
+    );
+  }
   if (p.last_ok === null || p.last_ok === undefined) return <span className="text-muted-foreground">Not checked yet</span>;
   if (!p.last_ok) {
     return (
@@ -73,15 +82,15 @@ function usageCell(u: GithubProxy["usage"]) {
   );
 }
 
-/** Sourcing → Keys & Proxies: the proxies GitHub requests can go through. One at a time is in use (or none: direct);
- * administrators add, check and switch them. Never the password: only scheme://host:port is shown. */
-/** The proxies every GitHub request can go through (Sourcing → Keys & Proxies, below the tokens). */
+/** Sourcing → Keys & Proxies: the proxies GitHub requests go through. Each token is given one and keeps it; one with
+ * problems rests and its tokens move. Administrators add and remove them; anyone checks them. Never the password:
+ * only scheme://host:port is shown. */
 export function ProxiesSection() {
   const qc = useQueryClient();
   const q = useQuery({
     queryKey: ["dev-search", "proxies"],
     queryFn: () => api.get<GithubProxies>("/dev-search/proxies"),
-    refetchInterval: 30_000, // the counts and an automatic switch show without reloading
+    refetchInterval: 30_000, // the counts and a proxy resting show without reloading
   });
   const [label, setLabel] = useState("");
   const [url, setUrl] = useState("");
@@ -118,15 +127,6 @@ export function ProxiesSection() {
       toast.error(message);
     },
   });
-  const use = useMutation({
-    mutationFn: (id: string | null) => api.post<GithubProxies>("/dev-search/proxies/use", { proxy_id: id }),
-    onSuccess: (r, id) => {
-      qc.setQueryData(["dev-search", "proxies"], r);
-      const p = r.items.find((x) => x.id === id);
-      toast.success(p ? `Searches now go through "${p.label}"` : "Searches now go direct (no proxy)");
-    },
-    onError: fail("Could not switch"),
-  });
   const remove = useMutation({
     mutationFn: (id: string) => api.delete(`/dev-search/proxies/${id}`),
     onSuccess: () => {
@@ -137,18 +137,20 @@ export function ProxiesSection() {
   });
 
   const items = useMemo(() => q.data?.items ?? [], [q.data]);
-  const inUse = items.find((p) => p.active);
+  const now = new Date();
+  const resting = items.filter((p) => p.resting_until && new Date(p.resting_until) > now);
+  const usable = items.filter((p) => !resting.includes(p) && p.last_ok !== false);
   const manage = q.data?.can_manage ?? false;
   const noScheme = url.trim() !== "" && !SCHEME.test(url.trim());
-  // A page at a time, the one in use first; searchable by name or address. All are loaded (the one in use and the
-  // automatic switch need every one), so paging and searching happen here.
+  // A page at a time, those carrying the most tokens first; searchable by name or address. All are loaded (for the
+  // counts above), so paging and searching happen here.
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(PAGE_SIZES[0]!);
   const [search, setSearch] = useState("");
   const shown = useMemo(() => {
     const words = search.toLowerCase().split(/\s+/).filter(Boolean);
     const match = (p: GithubProxy) => words.every((w) => `${p.label} ${p.address}`.toLowerCase().includes(w));
-    return items.filter(match).sort((a, b) => Number(b.active) - Number(a.active));
+    return items.filter(match).sort((a, b) => b.tokens - a.tokens);
   }, [items, search]);
   const lastPage = Math.max(1, Math.ceil(shown.length / pageSize));
   useEffect(() => setPage(1), [search, pageSize]);
@@ -164,28 +166,19 @@ export function ProxiesSection() {
           <CardHeader>
             <CardTitle className="flex flex-wrap items-center gap-2">
               Proxies{q.data ? ` (${items.length})` : ""}
-              {q.data && (inUse ? <Badge variant="success">In use: {inUse.label}</Badge> : <Badge variant="muted">Direct: no proxy in use</Badge>)}
+              {q.data && items.length > 0 && <Badge variant={usable.length ? "success" : "destructive"}>{usable.length} usable</Badge>}
+              {resting.length > 0 && <Badge variant="warning">{resting.length} resting</Badge>}
             </CardTitle>
             <CardDescription>
-              One is in use at a time; switch whenever you need to. Only scheme, host and port are shown; the password is stored encrypted. Tokens stay private either way: the connection to GitHub is encrypted through the proxy.
-              {" "}If the proxy in use stops carrying requests (unreachable, or its plan expired), the next one whose last check worked takes over. GitHub&apos;s limits and refusals are shown here but never switch it by itself: hopping addresses to get around them is what GitHub&apos;s abuse detection looks for.
-              {!manage && " Anyone with GitHub access can check and switch them; only an administrator can add or remove one."}
+              Each GitHub token is given its own proxy (the one carrying the fewest tokens) and keeps it, so GitHub always sees an account at the same address. A token moves to another proxy by itself when its proxy can&apos;t carry requests, GitHub refuses its address, its last check failed, or it carried too much in the last 10 minutes. A proxy with problems rests for a while (longer each time); a check that works ends its rest.
+              {" "}A token at GitHub&apos;s rate limit keeps its proxy and waits: the limits are per account, so another address can&apos;t help, and an account hopping addresses is what GitHub&apos;s abuse detection looks for.
+              {" "}Only scheme, host and port are shown; the password is stored encrypted.
+              {!manage && " Anyone with GitHub access can check them; only an administrator can add or remove one."}
             </CardDescription>
-            {q.data && items.length > 0 && !inUse && (
-              <p role="alert" className="mt-2 flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-700 dark:text-amber-400">
+            {q.data && items.length > 0 && usable.length === 0 && (
+              <p role="alert" className="mt-2 flex items-start gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
                 <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden />
-                <span>
-                  No proxy is in use: GitHub requests go direct, from the server&apos;s own address.
-                  {" Choose Use this on the proxy searches should go through."}
-                </span>
-              </p>
-            )}
-            {inUse?.usage && ["often_limited", "blocked", "failing"].includes(inUse.usage.state) && (
-              <p role="alert" className="mt-2 flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-700 dark:text-amber-400">
-                <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden />
-                <span>
-                  The proxy in use, &quot;{inUse.label}&quot;, is {HEALTH[inUse.usage.state].label.toLowerCase()}: {HEALTH[inUse.usage.state].tip}.
-                </span>
+                <span>No proxy can be used right now (all resting or failing their check): searches wait rather than go direct. Check them, or add another.</span>
               </p>
             )}
             {(items.length > PAGE_SIZES[0]! || search) && (
@@ -201,7 +194,7 @@ export function ProxiesSection() {
             ) : !q.data ? (
               <TableSkeleton rows={2} />
             ) : items.length === 0 ? (
-              <EmptyState title="No proxies" description={manage ? "Add one below. Until then, GitHub requests go direct." : "GitHub requests go direct."} />
+              <EmptyState title="No proxies" description={manage ? "Add one below. Until then, GitHub requests go direct, from the server's own address." : "GitHub requests go direct."} />
             ) : shown.length === 0 ? (
               <EmptyState title="No proxies match" description="Try another name or address." />
             ) : (
@@ -212,9 +205,9 @@ export function ProxiesSection() {
                     <TH style={{ width: 180 }}>Name</TH>
                     <TH>Address</TH>
                     <TH style={{ width: 250 }} title="How GitHub answered through it">Last 24 hours</TH>
-                    <TH style={{ width: 230 }}>Last check</TH>
-                    <TH style={{ width: 100 }}>Status</TH>
-                    <TH style={{ width: manage ? 200 : 160 }} />
+                    <TH style={{ width: 230 }}>Status</TH>
+                    <TH style={{ width: 90 }} title="GitHub tokens whose requests go through it">Tokens</TH>
+                    <TH style={{ width: manage ? 96 : 56 }} />
                   </TR>
                 </THead>
                 <TBody>
@@ -224,13 +217,8 @@ export function ProxiesSection() {
                       <TD className="overflow-hidden"><p className="truncate font-mono text-xs" title={p.address}>{p.address}</p></TD>
                       <TD className="overflow-hidden">{usageCell(p.usage)}</TD>
                       <TD className="overflow-hidden">{lastCheck(p)}</TD>
-                      <TD>{p.active ? <Badge variant="success">In use</Badge> : <span className="text-muted-foreground">—</span>}</TD>
+                      <TD className="tabular-nums">{p.tokens ? p.tokens.toLocaleString() : <span className="text-muted-foreground">—</span>}</TD>
                       <TD className="whitespace-nowrap text-right">
-                        {p.active ? (
-                          <Button size="sm" variant="outline" disabled={use.isPending} onClick={() => use.mutate(null)} title="Go direct, without a proxy">Stop using</Button>
-                        ) : (
-                          <Button size="sm" variant="outline" disabled={use.isPending} onClick={() => use.mutate(p.id)} title="Every search uses this one from now on">Use this</Button>
-                        )}
                         <Button size="sm" variant="ghost" title="Check it reaches GitHub" aria-label={`Check ${p.label}`} disabled={check.isPending} onClick={() => check.mutate(p.id)}>
                           <RefreshCw />
                         </Button>
@@ -265,7 +253,7 @@ export function ProxiesSection() {
           <Card className="max-w-2xl">
             <CardHeader>
               <CardTitle className="flex items-center gap-2"><Network className="size-4" aria-hidden /> Add a proxy</CardTitle>
-              <CardDescription>An HTTP(S) or SOCKS5 proxy with a fixed address works best. It&apos;s checked as soon as it&apos;s added; choose Use this to switch to it. Many at once? <Link className="underline" href="/settings/imports">Import them from a CSV</Link>.</CardDescription>
+              <CardDescription>An HTTP(S) or SOCKS5 proxy with a fixed address works best. It&apos;s checked as soon as it&apos;s added, and tokens are given it from then on (the new ones first, then those moving off a proxy with problems or carrying too much). Many at once? <Link className="underline" href="/settings/imports">Import them from a CSV</Link>.</CardDescription>
             </CardHeader>
             <CardContent>
               <form
@@ -323,7 +311,7 @@ export function ProxiesSection() {
         open={!!removing}
         onOpenChange={(open) => !open && setRemoving(null)}
         title="Remove this proxy?"
-        description={removing ? `"${removing.label}" is deleted from the app.${removing.active ? " It's in use: searches go direct from now on." : ""}` : ""}
+        description={removing ? `"${removing.label}" is deleted from the app.${removing.tokens ? ` Its ${removing.tokens === 1 ? "token moves" : `${removing.tokens} tokens move`} to the other proxies (direct if it's the last one).` : ""}` : ""}
         confirmLabel="Remove"
         destructive
         onConfirm={() => (removing ? remove.mutateAsync(removing.id) : undefined)}

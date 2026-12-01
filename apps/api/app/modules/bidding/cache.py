@@ -29,6 +29,15 @@ JobsReader = Callable[[], list[JobTab]]
 # tabs it took (platform_bids: tabs assigned to Upwork, micro1, ...). Those aren't job-board bids.
 TabConsumer = Callable[[list[BidTab]], Awaitable[set[str]]]
 _consumers: list[TabConsumer] = []
+# The job list from the database (job_scrape: the ERP's own job scraper). None: nothing saved there yet, so the
+# job-list sheet is read instead.
+JobsSource = Callable[[], Awaitable[list[JobTab] | None]]
+_jobs_sources: list[JobsSource] = []
+
+
+def register_jobs_source(source: JobsSource) -> None:
+    if source not in _jobs_sources:
+        _jobs_sources.append(source)
 
 
 def register_tab_consumer(consumer: TabConsumer) -> None:
@@ -51,8 +60,10 @@ class SnapshotCache:
         monotonic: Callable[[], float] = time.monotonic,
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
         tab_consumers: list[TabConsumer] | None = None,  # from_config: the registered ones
+        jobs_sources: list[JobsSource] | None = None,  # from_config: the registered ones
     ) -> None:
         self.bids_reader, self.jobs_reader = bids_reader, jobs_reader
+        self._jobs_sources = jobs_sources if jobs_sources is not None else []
         self._consumers = tab_consumers if tab_consumers is not None else []
         self.ttl = ttl_seconds
         self._monotonic, self._now = monotonic, now
@@ -67,7 +78,7 @@ class SnapshotCache:
         self._job_tabs: list[JobTab] = []
         self._taken: frozenset[str] = frozenset()
         self._bids_state = snap.SourceState(configured=bids_reader is not None)
-        self._jobs_state = snap.SourceState(configured=jobs_reader is not None)
+        self._jobs_state = snap.SourceState(configured=jobs_reader is not None or bool(self._jobs_sources))
 
     def _fresh(self, max_age: float) -> bool:
         return self._snapshot is not None and self._monotonic() - self._loaded_at < max_age
@@ -137,6 +148,23 @@ class SnapshotCache:
         state.fetched_at = self._now()
         return result
 
+    async def _read_jobs(self) -> list[JobTab] | None:
+        """From the database when the job scraper has saved jobs there; otherwise (or if that fails) the sheet."""
+        for source in self._jobs_sources:
+            try:
+                tabs = await source()
+            except Exception:
+                log.exception("bidding.jobs_source_failed")
+                continue
+            if tabs is not None:
+                self._jobs_state.configured = True
+                self._jobs_state.error, self._jobs_state.fetched_at = None, self._now()
+                self._jobs_state.origin = "database"
+                return tabs
+        self._jobs_state.origin = "sheet"
+        self._jobs_state.configured = self.jobs_reader is not None
+        return await self._read(self.jobs_reader, self._jobs_state, "jobs")
+
     async def _hand_over(self, bid_tabs: list[BidTab]) -> None:
         """Let other modules take the tabs that are theirs. If one fails, the tabs it had keep being left out."""
         taken: set[str] = set()
@@ -152,7 +180,7 @@ class SnapshotCache:
         generation = self._generation
         bid_tabs, job_tabs = await asyncio.gather(
             self._read(self.bids_reader, self._bids_state, "bids"),
-            self._read(self.jobs_reader, self._jobs_state, "jobs"),
+            self._read_jobs(),
         )
         if bid_tabs is not None:
             self._bid_tabs = bid_tabs
@@ -194,4 +222,5 @@ def from_config(cfg: SourceConfig) -> SnapshotCache:
         jobs_reader=jobs_reader,
         ttl_seconds=cfg.cache_seconds,
         tab_consumers=registered_tab_consumers(),
+        jobs_sources=_jobs_sources,
     )

@@ -1,13 +1,22 @@
 """Proxies for GitHub requests (Sourcing -> Keys & Proxies).
 
-Administrators add proxies and choose which one is in use: at most one at a time, or none (direct). Every GitHub
-request of every search then goes through it, so GitHub sees the proxy's address instead of the server's. The tokens
-stay end-to-end encrypted: HTTPS to GitHub is a tunnel through the proxy. The app never switches proxies by itself.
+Administrators add proxies; each GitHub token is given one of them (the one carrying the fewest tokens) and keeps it,
+so GitHub always sees an account at one address, and the accounts are spread over all the proxies instead of all
+coming from one. No proxies saved: direct. The tokens stay end-to-end encrypted: HTTPS to GitHub is a tunnel through
+the proxy.
 
-A proxy's address holds its password, so it's kept encrypted and only scheme://host:port is shown. apply() hands the
-active one to the GitHub client; the worker calls it before each round of searching, the API before a token check.
+A token moves to another proxy by itself when its proxy has problems: it couldn't carry a few requests in a row
+(unreachable, plan expired), GitHub refused its address (HTTP 451), or its last check failed; such a proxy rests (is
+given to no token) for a while, longer each time. A token also moves, at most every MIN_STAY, when its proxy carried
+too much in the last few minutes and another carries far less. A token at GitHub's rate limit never moves: the limits
+are per account, so another address can't help, and an account hopping addresses is what GitHub's abuse detection
+looks for. It waits for the limit to lift.
+
+A proxy's address holds its password, so it's kept encrypted and only scheme://host:port is shown. exit_for() hands
+a token's proxy to the GitHub client before its requests; after() looks at how they went.
 """
 
+import random
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -16,7 +25,7 @@ from urllib.parse import quote, urlsplit
 
 import httpx
 import structlog
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -24,7 +33,7 @@ from app.core import secrets
 from app.core.errors import Forbidden, NotFound, ValidationFailed, field_error
 from app.modules.auth.api import CurrentUser
 from app.modules.dev_search import github
-from app.modules.dev_search.models import GithubProxy, GithubProxyStat
+from app.modules.dev_search.models import GithubProxy, GithubProxyStat, GithubToken
 
 log = structlog.get_logger()
 
@@ -36,10 +45,16 @@ IP_CHECK = "https://api.ipify.org?format=json"
 
 transport: httpx.AsyncBaseTransport | None = None  # tests replace it with an httpx.MockTransport
 
-# The proxy in use stops being used after this many requests in a row it couldn't carry at all (unreachable,
-# expired): the next proxy whose last check worked takes over. Never for GitHub's limits or refusals: switching
-# addresses to get around those is what GitHub's abuse detection looks for. Those are shown, and a person decides.
-FAILOVER_AFTER = 5
+# A proxy rests after this many requests in a row it couldn't carry at all; its tokens move to others.
+FAILOVER_AFTER = 3
+REST_FIRST = timedelta(minutes=5)  # then twice as long each time in a row, up to REST_MAX
+REST_MAX = timedelta(hours=6)
+# Too much for one proxy: this many requests in github.RECENT_WINDOW (10 minutes; about one a second) while it
+# carries several tokens. One of them then moves to a proxy carrying at least two fewer tokens, if there is one, and
+# stays there at least MIN_STAY. A token alone on its proxy never moves for this: its own requests would just follow
+# it, and an account changing address over and over is what GitHub's abuse detection looks for.
+BUSY_REQUESTS = 600
+MIN_STAY = timedelta(minutes=30)
 STATS_WINDOW = timedelta(hours=24)
 KEEP_STATS = timedelta(days=30)
 # Health from the last 24 hours, worst first.
@@ -48,8 +63,8 @@ HealthState = Literal["unused", "healthy", "often_limited", "blocked", "failing"
 
 
 def can_manage(user: CurrentUser) -> bool:
-    """Administrators add and remove proxies (they hold paid credentials). Anyone with GitHub access
-    may check them and switch the one in use (see `use`), so a search isn't stuck waiting for an admin."""
+    """Administrators add and remove proxies (they hold paid credentials). Anyone with GitHub access may check them
+    (a check that works ends a proxy's rest), so a search isn't stuck waiting for an admin."""
     from app.modules.dev_search.service import sees_all
 
     return sees_all(user)
@@ -145,23 +160,32 @@ async def saved_urls(session: AsyncSession) -> set[str]:
     return out
 
 
+async def token_counts(session: AsyncSession) -> dict[uuid.UUID, int]:
+    """How many tokens each proxy carries."""
+    rows = await session.execute(
+        select(GithubToken.proxy_id, func.count())
+        .where(GithubToken.proxy_id.is_not(None))
+        .group_by(GithubToken.proxy_id)
+    )
+    return {pid: int(n) for pid, n in rows if pid is not None}
+
+
+async def for_scraping(session: AsyncSession) -> list[tuple[str, str, str]]:
+    """(id, name, full address with its sign-in) of every saved proxy, for the job scraper (Bidding -> Job scraper),
+    which switches between them all. Ones that can't be read with this server's key are left out."""
+    out = []
+    for row in await all_proxies(session):
+        try:
+            out.append((str(row.id), row.label, secrets.decrypt(row.url_encrypted).strip()))
+        except secrets.SecretUnreadable:
+            continue
+    return out
+
+
 async def delete_proxy(session: AsyncSession, *, user: CurrentUser, proxy_id: uuid.UUID) -> None:
     _require_manager(user)
     await session.delete(await _get(session, proxy_id))
     await session.flush()
-
-
-async def use(session: AsyncSession, *, user: CurrentUser, proxy_id: uuid.UUID | None) -> GithubProxy | None:
-    """Makes this proxy the one in use (None: go direct). The one in use before stops being used.
-    Anyone with GitHub access may switch (the route requires it); who did is logged."""
-    row = await _get(session, proxy_id) if proxy_id else None
-    await session.execute(update(GithubProxy).where(GithubProxy.active.is_(True)).values(active=False))
-    await session.flush()
-    if row is not None:
-        row.active = True
-        await session.flush()
-    log.info("dev_search.proxy_switched", proxy_id=str(proxy_id) if proxy_id else None, by=str(user.id))
-    return row
 
 
 async def check(session: AsyncSession, *, user: CurrentUser, proxy_id: uuid.UUID) -> GithubProxy:
@@ -186,6 +210,9 @@ async def check(session: AsyncSession, *, user: CurrentUser, proxy_id: uuid.UUID
         row.last_ok, row.last_error = False, f"Couldn't reach GitHub through it ({reason})"[:300]
         return row
     row.last_ok, row.last_error, row.last_ip = True, None, seen[:64] or None
+    if row.resting_until or row.rests_in_a_row:  # it works again: given to tokens again
+        row.resting_until, row.rests_in_a_row = None, 0
+        github.forget(row.id)
     return row
 
 
@@ -204,26 +231,165 @@ def _client(url: str) -> httpx.AsyncClient:
     return httpx.AsyncClient(proxy=url, timeout=CHECK_TIMEOUT_SECONDS)
 
 
-async def apply(session: AsyncSession) -> GithubProxy | None:
-    """Saves how GitHub answered through the proxies, switches away from the proxy in use if it stopped carrying
-    requests (to a backup that works, if there is one), and hands the active proxy to the GitHub client (or none:
-    direct). Returns it. Commits what it changed."""
-    wrote = await _save_stats(session)
-    row = (await session.execute(select(GithubProxy).where(GithubProxy.active.is_(True)))).scalar_one_or_none()
-    if row is not None:
-        row, switched = await _failover(session, row)
-        wrote = wrote or switched
-    if wrote:
-        await session.commit()
-    if row is None:
+@dataclass
+class Exit:
+    """What exit_for() decided for a token."""
+
+    ok: bool = True  # False: no proxy can be used now (all resting or failing); wait until `wait_until`
+    wait_until: datetime | None = None
+    moved: str = ""  # the token moved to another proxy: what happened, for the search's activity log
+    proxy: GithubProxy | None = None  # None: direct (no proxies saved)
+
+
+def _resting(p: GithubProxy, now: datetime) -> bool:
+    return p.resting_until is not None and p.resting_until > now
+
+
+def _usable(p: GithubProxy, now: datetime) -> bool:
+    return not _resting(p, now) and p.last_ok is not False
+
+
+def _trouble(p: GithubProxy, now: datetime) -> str:
+    """Why a token can't stay on it ("" if it can)."""
+    if _resting(p, now):
+        return f"{p.label} is resting after problems" + (f" ({p.last_error})" if p.last_error else "")
+    if p.last_ok is False:
+        return f"{p.label}'s last check failed" + (f" ({p.last_error})" if p.last_error else "")
+    return ""
+
+
+async def exit_for(session: AsyncSession, token: GithubToken, now: datetime | None = None) -> Exit:
+    """Gives the token its proxy (a new one if it has none, or its own has problems or carries too much), and hands
+    it to the GitHub client for the token's requests. Never direct while proxies are saved: that would show the
+    server's address. Flushes what it changed; the caller commits."""
+    now = now or datetime.now(UTC)
+    rows = await all_proxies(session)
+    if not rows:
         github.use_proxy(None)
+        if token.proxy_id:
+            token.proxy_id, token.proxy_since = None, None
+        return Exit()
+    tokens = await token_counts(session)
+    by_id = {p.id: p for p in rows}
+    current = by_id.get(token.proxy_id) if token.proxy_id else None
+    for _ in range(len(rows)):
+        if current is None:
+            # none yet; or a removed one (the database clears proxy_id, not proxy_since)
+            reason = "first" if token.proxy_since is None else "its proxy was removed"
+            picked = _pick(rows, tokens, now, leave=None)
+        elif reason := _trouble(current, now):
+            picked = _pick(rows, tokens, now, leave=current)
+            if picked is not None and picked.last_ok is False and not _resting(current, now):
+                picked = None  # from one whose check failed to another such: no better
+
+        elif reason := _busy(current, token, tokens, now):
+            picked = _pick(rows, tokens, now, leave=current, fewer_than=tokens.get(current.id, 0) - 1)
+        else:
+            picked = current
+        if picked is None:
+            # Nothing better: stay if it isn't resting (a failed check may be out of date; failing requests will rest
+            # it), else wait for the first rest to end. Never direct.
+            if current is not None and not _resting(current, now):
+                picked = current
+            else:
+                resting = [p.resting_until for p in rows if p.resting_until and p.resting_until > now]
+                # Any request now fails rather than goes direct (the callers wait instead of sending one).
+                github.use_proxy(None, problem="No proxy can be used right now: all are resting after problems")
+                return Exit(ok=False, wait_until=min(resting) if resting else None)
+        moved = ""
+        if picked is not current:
+            if current is not None or reason != "first":
+                moved = f"moved from {current.label if current else 'a removed proxy'} to {picked.label}: {reason}"
+                token.proxy_note = moved[:300]
+                log.info("dev_search.token_moved", token_id=str(token.id), to_proxy=str(picked.id), why=reason)
+            if current is not None:
+                tokens[current.id] = tokens.get(current.id, 1) - 1
+            tokens[picked.id] = tokens.get(picked.id, 0) + 1
+            token.proxy_id, token.proxy_since, current = picked.id, now, picked
+            await session.flush()
+        try:
+            github.use_proxy(secrets.decrypt(current.url_encrypted), proxy_id=current.id)
+            return Exit(moved=moved, proxy=current)
+        except secrets.SecretUnreadable:
+            # Not direct instead: another proxy, or wait. Rests like a failing one (a check tells it can't be read).
+            current.resting_until = now + REST_MAX
+            current.last_ok, current.last_error = False, "Its address can't be read on this server: add it again"
+            await session.flush()
+    github.use_proxy(None, problem="No proxy can be used: their addresses can't be read on this server")
+    return Exit(ok=False)
+
+
+def _busy(current: GithubProxy, token: GithubToken, tokens: dict[uuid.UUID, int], now: datetime) -> str:
+    """Why the token should leave a proxy carrying too much for several tokens ("" to stay)."""
+    if token.proxy_since and token.proxy_since > now - MIN_STAY:
+        return ""
+    sharing = tokens.get(current.id, 0)
+    if sharing < 2:
+        return ""
+    load = github.recent_requests(current.id, now)
+    if load < BUSY_REQUESTS:
+        return ""
+    minutes = int(github.RECENT_WINDOW.total_seconds() // 60)
+    return f"{current.label} carried {load:,} requests in {minutes} minutes for {sharing} tokens"
+
+
+def _pick(
+    rows: list[GithubProxy],
+    tokens: dict[uuid.UUID, int],
+    now: datetime,
+    *,
+    leave: GithubProxy | None,
+    fewer_than: int | None = None,
+) -> GithubProxy | None:
+    """The proxy carrying the fewest tokens, then the fewest recent requests; a random one of equals. Never a resting
+    one; one whose last check failed only if no other will do (the check may be out of date: requests through it
+    tell, and failing ones rest it). `fewer_than`: only one carrying fewer tokens than that (leaving a busy one)."""
+    awake = [p for p in rows if p is not leave and not _resting(p, now)]
+    if fewer_than is not None:
+        awake = [p for p in awake if p.last_ok is not False and tokens.get(p.id, 0) < fewer_than]
+    choices = [p for p in awake if p.last_ok is not False] or awake
+    if not choices:
         return None
-    try:
-        github.use_proxy(secrets.decrypt(row.url_encrypted), proxy_id=row.id)
-    except secrets.SecretUnreadable:
-        # Not direct instead: that would show the server's address. Searches wait until it's fixed.
-        github.use_proxy(None, problem=f"The proxy in use ({row.label}) can't be read on this server: add it again")
-    return row
+    random.shuffle(choices)
+    return min(choices, key=lambda p: (tokens.get(p.id, 0), github.recent_requests(p.id, now)))
+
+
+async def after(session: AsyncSession, reply: github.Reply, now: datetime | None = None) -> str:
+    """Looks at how a request through the token's proxy went: a proxy that couldn't carry several in a row, or whose
+    address GitHub refused, rests (its tokens move at their next request). Returns what happened ("" if nothing),
+    for the search's activity log. Flushes; the caller commits."""
+    now = now or datetime.now(UTC)
+    proxy_id = github.current_proxy_id()
+    if proxy_id is None:
+        return ""
+    row = await session.get(GithubProxy, proxy_id)
+    if row is None:
+        return ""
+    why = ""
+    if reply.address_refused:
+        why = "GitHub refused its address (HTTP 451)"
+    elif reply.proxy_failed and github.failures_in_a_row(proxy_id) >= FAILOVER_AFTER:
+        why = f"{github.failures_in_a_row(proxy_id)} requests in a row failed: {reply.message}"
+    elif not reply.proxy_failed and (row.rests_in_a_row or row.last_ok is False) and not _resting(row, now):
+        # Carrying requests again since its last rest, or since a check that failed.
+        row.rests_in_a_row, row.last_ok, row.last_error = 0, True, None
+        await session.flush()
+        return ""
+    if not why:
+        return ""
+    rest = min(REST_FIRST * 2**row.rests_in_a_row, REST_MAX)
+    row.resting_until, row.rests_in_a_row = now + rest, row.rests_in_a_row + 1
+    row.last_error = f"Resting until {row.resting_until:%H:%M} UTC: {why}"[:300]
+    github.forget(proxy_id)
+    await session.flush()
+    log.warning("dev_search.proxy_resting", proxy_id=str(proxy_id), until=row.resting_until.isoformat(), why=why)
+    return f"Proxy {row.label} rests until {row.resting_until:%H:%M} UTC ({why}); its tokens move to other proxies"
+
+
+async def save_stats(session: AsyncSession) -> None:
+    """Saves how GitHub answered through the proxies (counted in memory) and commits."""
+    if await _save_stats(session):
+        await session.commit()
 
 
 async def _save_stats(session: AsyncSession) -> bool:
@@ -244,28 +410,6 @@ async def _save_stats(session: AsyncSession) -> bool:
     old = datetime.now(UTC) - KEEP_STATS
     await session.execute(delete(GithubProxyStat).where(GithubProxyStat.hour < old))
     return True
-
-
-async def _failover(session: AsyncSession, row: GithubProxy) -> tuple[GithubProxy | None, bool]:
-    """The proxy in use couldn't carry the last few requests at all: use the next one whose last check worked.
-    Without one, keep it (searches wait; going direct would show the server's address)."""
-    failures, reason = github.failures_in_a_row()
-    if failures < FAILOVER_AFTER:
-        return row, False
-    others = [p for p in await all_proxies(session) if p.id != row.id and p.last_ok]
-    if not others:
-        return row, False
-    # The next one after it in the list, wrapping around.
-    later = [p for p in others if (p.created_at, str(p.id)) > (row.created_at, str(row.id))]
-    backup = (later or others)[0]
-    now = datetime.now(UTC)
-    row.active, row.last_ok, row.last_checked_at = False, False, now
-    row.last_error = f"Stopped using it automatically after {failures} requests in a row failed: {reason}"[:300]
-    await session.flush()
-    backup.active = True
-    await session.flush()
-    log.warning("dev_search.proxy_failover", from_proxy=str(row.id), to_proxy=str(backup.id), failures=failures)
-    return backup, True
 
 
 @dataclass

@@ -22,7 +22,8 @@ from tests.test_payments import create_and_submit
 API = "/api/v1"
 D = Decimal
 ON = date(2026, 11, 10)
-RANGE = {"from": "2026-11-01", "to": "2026-11-30"}
+# November 2026, the month the dated rows below are in, up to today: the tasks and payments a test adds are dated today.
+RANGE = {"from": "2026-11-01", "to": max(date(2026, 11, 30), datetime.now(UTC).date()).isoformat()}
 
 
 @pytest.fixture(autouse=True)

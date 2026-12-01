@@ -1,8 +1,10 @@
-"""The GitHub REST API, with one person's token; through the active proxy (Sourcing -> Keys & Proxies), if any. Tests
-replace `transport` with an httpx.MockTransport."""
+"""The GitHub REST API, with one person's token; through that token's proxy (Sourcing -> Keys & Proxies), if any.
+Tests replace `transport` with an httpx.MockTransport."""
 
 import asyncio
 import re
+from collections import deque
+from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -54,6 +56,10 @@ class Reply:
     detail: dict[str, Any] | None = None
     # ok, but part of the answer was given up on (e.g. the commit email after GitHub kept failing): why
     skipped: str = ""
+    # The proxy couldn't carry the request at all (unreachable, login refused): no answer from GitHub.
+    proxy_failed: bool = False
+    # GitHub refused the address the request came from (HTTP 451): the proxy's problem, not the token's.
+    address_refused: bool = False
 
 
 @dataclass(frozen=True)
@@ -97,32 +103,44 @@ def _reset_at(response: httpx.Response, now: datetime) -> datetime:
 
 
 PROXY_SCHEMES = ("http", "https", "socks5", "socks5h")
-# The proxy every GitHub request goes through: the active one under Sourcing -> Keys & Proxies (proxies.apply()
-# sets it before requests are made). None: direct. Never logged: it holds a password.
-_proxy_url: str | None = None
-# Set when a proxy is in use but can't be used (its address can't be read): requests fail with this rather than go
-# direct, which would show the server's address.
-_proxy_problem: str | None = None
-_proxy_id: Any = None  # the GithubProxy row's id, for counting
 
-# How GitHub answered through each proxy, by (proxy id, hour): proxies.apply() moves them to the database.
+
+@dataclass(frozen=True)
+class Via:
+    """What the next requests go through: the proxy of the token they use (proxies.exit_for() sets it before the
+    token's requests). url None: direct. Never logged: the url holds a password."""
+
+    url: str | None = None
+    proxy_id: Any = None  # the GithubProxy row's id, for counting
+    # Set when the proxy can't be used (its address can't be read): requests fail with this rather than go direct,
+    # which would show the server's address.
+    problem: str | None = None
+
+
+# Per task (each API request, the worker's loop), so two tokens' requests never cross proxies.
+_via: ContextVar[Via] = ContextVar("github_via", default=Via())  # noqa: B039 (frozen: never changed in place)
+
+# How GitHub answered through each proxy, by (proxy id, hour): proxies.save_stats() moves them to the database.
 STAT_KINDS = ("requests", "limited", "blocked", "failed")
 _stats: dict[tuple[Any, datetime], dict[str, int]] = {}
-# Requests in a row the proxy in use couldn't carry at all (unreachable, login refused): proxies.apply() switches to
-# a backup after a few. Any answer from GitHub, even an error, resets it.
-_failures_in_a_row = 0
-_last_failure = ""
+# Per proxy, in this process: requests in a row it couldn't carry at all (any answer from GitHub resets it), and when
+# its recent requests were sent (to tell one carrying too much). proxies.exit_for() moves tokens on these.
+_failures: dict[Any, int] = {}
+_recent: dict[Any, deque[datetime]] = {}
+RECENT_WINDOW = timedelta(minutes=10)
 
 
 def use_proxy(url: str | None, *, problem: str | None = None, proxy_id: Any = None) -> None:
-    global _proxy_url, _proxy_problem, _proxy_id, _failures_in_a_row
-    if proxy_id != _proxy_id:
-        _failures_in_a_row = 0
-    _proxy_url, _proxy_problem, _proxy_id = url or None, problem, (proxy_id if url else None)
+    _via.set(Via(url or None, proxy_id if url else None, problem))
 
 
 def proxy() -> str | None:
-    return _proxy_url
+    return _via.get().url
+
+
+def current_proxy_id() -> Any:
+    """The saved proxy the requests go through now (None: direct)."""
+    return _via.get().proxy_id
 
 
 def take_stats() -> dict[tuple[Any, datetime], dict[str, int]]:
@@ -132,26 +150,49 @@ def take_stats() -> dict[tuple[Any, datetime], dict[str, int]]:
     return out
 
 
-def failures_in_a_row() -> tuple[int, str]:
-    return _failures_in_a_row, _last_failure
+def failures_in_a_row(proxy_id: Any) -> int:
+    return _failures.get(proxy_id, 0)
+
+
+def recent_requests(proxy_id: Any, now: datetime) -> int:
+    """Requests sent through the proxy in the last RECENT_WINDOW (by this process)."""
+    sent = _recent.get(proxy_id)
+    if not sent:
+        return 0
+    while sent and sent[0] <= now - RECENT_WINDOW:
+        sent.popleft()
+    return len(sent)
+
+
+def forget(proxy_id: Any = None) -> None:
+    """Drops what's counted in memory about one proxy (None: all of them)."""
+    if proxy_id is None:
+        _failures.clear()
+        _recent.clear()
+        return
+    _failures.pop(proxy_id, None)
+    _recent.pop(proxy_id, None)
 
 
 def _count(now: datetime, kind: str | None) -> None:
-    if _proxy_id is None:
+    proxy_id = _via.get().proxy_id
+    if proxy_id is None:
         return
     hour = now.astimezone(UTC).replace(minute=0, second=0, microsecond=0)
-    row = _stats.setdefault((_proxy_id, hour), dict.fromkeys(STAT_KINDS, 0))
+    row = _stats.setdefault((proxy_id, hour), dict.fromkeys(STAT_KINDS, 0))
     row["requests"] += 1
     if kind:
         row[kind] += 1
+    _recent.setdefault(proxy_id, deque()).append(now)
+    if kind == "failed":
+        _failures[proxy_id] = _failures.get(proxy_id, 0) + 1
+    else:
+        _failures.pop(proxy_id, None)
 
 
 def _proxy_failed(now: datetime, message: str) -> Reply:
-    global _failures_in_a_row, _last_failure
     _count(now, "failed")
-    _failures_in_a_row += 1
-    _last_failure = message
-    return Reply("failed", message=message)
+    return Reply("failed", message=message, proxy_failed=True)
 
 
 def _client(via: str | None) -> httpx.AsyncClient:
@@ -163,8 +204,9 @@ def _client(via: str | None) -> httpx.AsyncClient:
 async def get(token: str, path: str, *, now: datetime | None = None) -> Reply:
     now = now or datetime.now(UTC)
     via = proxy()
-    if _proxy_problem:
-        return _unsent(Reply("failed", message=_proxy_problem), path, "proxy unusable")
+    problem = _via.get().problem
+    if problem:
+        return _unsent(Reply("failed", message=problem, proxy_failed=True), path, "proxy unusable")
     try:
         async with _client(via) as client:
             response = await client.get(path, headers=_headers(token))
@@ -177,8 +219,6 @@ async def get(token: str, path: str, *, now: datetime | None = None) -> Reply:
             failed = _proxy_failed(now, f"could not reach GitHub through the proxy ({type(e).__name__})")
             return _unsent(failed, path, _error_text(e))
         return _unsent(Reply("failed", message=f"could not reach GitHub ({type(e).__name__})"), path, _error_text(e))
-    global _failures_in_a_row
-    _failures_in_a_row = 0
     reply = _reply(response, now)
     if reply.kind != "ok":
         reply.detail = {
@@ -193,6 +233,7 @@ async def get(token: str, path: str, *, now: datetime | None = None) -> Reply:
     refused = (reply.kind == "failed" and reply.status_code == 451) or (
         reply.kind == "bad_token" and response.status_code == 403
     )
+    reply.address_refused = reply.kind == "failed" and reply.status_code == 451
     _count(now, "limited" if reply.kind == "limited" else "blocked" if refused else None)
     reply.token_expires_at = _expires_at(response)
     reply.budget = _budget(response)
@@ -202,15 +243,15 @@ async def get(token: str, path: str, *, now: datetime | None = None) -> Reply:
 def _error_text(e: Exception) -> str:
     """The exception's type and text, minus anything that could hold the proxy's address or password."""
     text = str(e)
-    if _proxy_url:
-        text = text.replace(_proxy_url, "<proxy>")
+    if url := proxy():
+        text = text.replace(url, "<proxy>")
     text = re.sub(r"[a-z0-9+.-]+://\S+", "<address>", text, flags=re.IGNORECASE)
     return f"{type(e).__name__}: {text}"[:300] if text else type(e).__name__
 
 
 def _unsent(reply: Reply, path: str, error: str) -> Reply:
     """A request that got no answer from GitHub: what was asked and why it didn't arrive."""
-    reply.detail = {"request": f"GET {path}", "status": None, "error": error, "proxy": _proxy_url is not None}
+    reply.detail = {"request": f"GET {path}", "status": None, "error": error, "proxy": proxy() is not None}
     log.warning("dev_search.github_unreachable", **reply.detail)
     return reply
 

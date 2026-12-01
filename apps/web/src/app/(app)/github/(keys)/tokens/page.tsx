@@ -47,6 +47,20 @@ function status(t: GithubToken, mine: boolean) {
   return <Badge variant="success">Working</Badge>;
 }
 
+/** The proxy the token's requests go through, and why it last moved (to another proxy, by itself). */
+function proxyCell(t: SharedGithubToken) {
+  if (!t.proxy_label) {
+    return <span className="text-xs text-muted-foreground" title="Given a proxy at its next request; direct only while no proxy is saved">{t.proxy_since ? "Moves at its next request" : "Not given one yet"}</span>;
+  }
+  const since = t.proxy_since ? `On it since ${formatDateTime(t.proxy_since)}` : "";
+  return (
+    <div className="flex min-w-0 flex-col items-start gap-0.5" title={[since, t.proxy_note ? `Last move: ${t.proxy_note}` : ""].filter(Boolean).join("\n")}>
+      <span className="max-w-full truncate">{t.proxy_label}</span>
+      {t.proxy_note && <span className="line-clamp-2 text-xs text-muted-foreground">{t.proxy_note}</span>}
+    </div>
+  );
+}
+
 /** Sourcing → Keys & Proxies: everyone's tokens in one list (never the token itself). Every search uses any working one;
  * only the owner can check or remove theirs. */
 export default function GithubTokensPage() {
@@ -123,7 +137,7 @@ export default function GithubTokensPage() {
     <>
       <PageHeader
         title="GitHub Tokens"
-        description="The team's GitHub tokens, shared: every search uses a random working one for each request, skipping any that stopped working or reached GitHub's rate limit (used again once the limit lifts)."
+        description="The team's GitHub tokens, shared: every search uses a random working one for each request, skipping any that stopped working or reached GitHub's rate limit (used again once the limit lifts). Each token's requests go through its own proxy."
       />
       {notice && (
         <p className={`mb-6 flex items-start gap-2 rounded-md border p-3 text-sm ${notice.tone === "bad" ? "border-destructive bg-destructive/10" : "border-warning bg-warning/10"}`}>
@@ -163,6 +177,7 @@ export default function GithubTokensPage() {
                     <TH>GitHub account</TH>
                     <TH style={{ width: 80 }}>Token</TH>
                     <TH style={{ width: 200 }}>Status</TH>
+                    <TH style={{ width: 190 }} title="The proxy its requests go through; it moves by itself when that proxy has problems">Proxy</TH>
                     <TH style={{ width: 150 }}>Expires</TH>
                     <TH style={{ width: 150 }}>Last used</TH>
                     <TH style={{ width: 96 }} />
@@ -180,6 +195,7 @@ export default function GithubTokensPage() {
                       <TD className="overflow-hidden">
                         {t.owner_active ? status(t, t.mine) : <Badge variant="muted" title="Its owner was deactivated, so searches no longer use it">Not used (owner deactivated)</Badge>}
                       </TD>
+                      <TD className="overflow-hidden">{proxyCell(t)}</TD>
                       <TD className="text-muted-foreground">{t.expires_at ? formatDateTime(t.expires_at) : "No expiry date"}</TD>
                       <TD className="text-muted-foreground">{t.last_used_at ? formatDateTime(t.last_used_at) : "Not yet"}</TD>
                       <TD className="whitespace-nowrap text-right">

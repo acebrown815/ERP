@@ -13,7 +13,7 @@ export type JobStatus = "not_bid" | "applied";
 /** A table's sorted column as query parameters. Column ids are the API's sort names. */
 export const sortParams = (sorting: SortingState) => ({ sort: sorting[0]?.id, desc: sorting[0]?.desc || undefined });
 
-export type SourceState = { configured: boolean; fetched_at: string | null; error: string | null };
+export type SourceState = { configured: boolean; fetched_at: string | null; error: string | null; origin?: "sheet" | "database" };
 export type DataState = { built_at: string; bids: SourceState; jobs: SourceState; job_list_from: string | null };
 
 export type Bid = {

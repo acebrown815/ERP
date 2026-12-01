@@ -98,8 +98,12 @@ async def add_token(session: AsyncSession, *, user: CurrentUser, label: str, tok
     label = label.strip() or "GitHub token"
     if len(token) < 20 or any(c.isspace() for c in token):
         raise ValidationFailed("That doesn't look like a GitHub token", errors=[field_error("token", "Not a token")])
-    await proxies.apply(session)
+    row = GithubToken(user_id=user.id, label=label[:80], token_encrypted=secrets.encrypt(token), hint=token[-4:])
+    via = await proxies.exit_for(session, row)
+    if not via.ok:
+        raise ValidationFailed(_no_proxy_text(via))
     reply = await github.get(token, "/user")
+    await proxies.after(session, reply)
     if reply.kind == "bad_token":
         raise ValidationFailed("GitHub refused this token", errors=[field_error("token", reply.message)])
     if reply.kind == "failed":
@@ -109,15 +113,9 @@ async def add_token(session: AsyncSession, *, user: CurrentUser, label: str, tok
     if reply.token_expires_at and reply.token_expires_at <= datetime.now(UTC):
         raise ValidationFailed("This token has expired", errors=[field_error("token", "Expired: create a new one")])
     login = str(reply.data.get("login") or "") if reply.kind == "ok" and isinstance(reply.data, dict) else None
-    row = GithubToken(
-        user_id=user.id,
-        label=label[:80],
-        token_encrypted=secrets.encrypt(token),
-        hint=token[-4:],
-        github_login=login or None,
-        limited_until=reply.reset_at if reply.kind == "limited" else None,
-        expires_at=reply.token_expires_at,
-    )
+    row.github_login = login or None
+    row.limited_until = reply.reset_at if reply.kind == "limited" else None
+    row.expires_at = reply.token_expires_at
     session.add(row)
     await session.flush()
     return row
@@ -135,8 +133,11 @@ async def check_token(session: AsyncSession, *, user: CurrentUser, token_id: uui
         await session.flush()
         return row
     now = datetime.now(UTC)
-    await proxies.apply(session)
+    via = await proxies.exit_for(session, row, now)
+    if not via.ok:
+        raise ValidationFailed(_no_proxy_text(via))
     reply = await github.get(secret, "/user", now=now)
+    await proxies.after(session, reply, now)
     if reply.kind == "failed":
         raise ValidationFailed(f"Couldn't reach GitHub to check it: {reply.message}")
     if reply.token_expires_at:
@@ -160,6 +161,15 @@ async def delete_token(session: AsyncSession, *, user: CurrentUser, token_id: uu
         raise NotFound("Token not found")
     await session.delete(row)
     await session.flush()
+
+
+def _no_proxy_text(via: proxies.Exit) -> str:
+    """No proxy can be used now: why, and until when."""
+    when = f" until {via.wait_until:%H:%M} UTC" if via.wait_until else ""
+    return (
+        f"No proxy can be used{when}: they're all resting after problems, or their last check failed. "
+        "Check them under Sourcing → Keys & Proxies → Proxies (one that works is used again at once)."
+    )
 
 
 def _account(token: GithubToken) -> str:
@@ -901,6 +911,21 @@ async def _note_checked(session: AsyncSession, login: str, now: datetime) -> Non
     await session.execute(stmt.on_conflict_do_update(index_elements=["login"], set_={"checked_at": now}))
 
 
+async def _proxy_ok(session: AsyncSession, run: DevSearchRun, reply: github.Reply, now: datetime) -> bool:
+    """False when the token's proxy couldn't carry the request, or GitHub refused its address: the step is tried
+    again (not paused; after a few failures the proxy rests and the token moves to another)."""
+    rested = await proxies.after(session, reply, now)
+    if rested:
+        _log(run, now, "warn", rested, reply.detail)
+    if reply.proxy_failed or reply.address_refused:
+        if not rested:
+            _log(
+                run, now, "warn", f"The token's proxy couldn't get an answer from GitHub: {reply.message}", reply.detail
+            )
+        return False
+    return True
+
+
 def _use(token: GithubToken, reply: github.Reply, now: datetime) -> bool:
     """Records what GitHub said about the token. False when the run must try again with another token."""
     token.last_used_at = now
@@ -942,7 +967,7 @@ async def _fetch_page(session: AsyncSession, run: DevSearchRun, token: GithubTok
         _move_next(run, now)
         return
     reply = await github.get(secret, github.search_path(location, keyword, run.page), now=now)
-    if not _use(token, reply, now):
+    if not await _proxy_ok(session, run, reply, now) or not _use(token, reply, now):
         return
     if reply.kind == "failed":
         _pause(
@@ -974,7 +999,7 @@ async def _check_user(session: AsyncSession, run: DevSearchRun, token: GithubTok
         return
     login = run.queue[0]
     reply = await github.get(secret, github.user_path(login), now=now)
-    if not _use(token, reply, now):
+    if not await _proxy_ok(session, run, reply, now) or not _use(token, reply, now):
         return  # kept in the queue: checked again with the next token
     if reply.kind == "failed":
         _pause(
@@ -990,7 +1015,7 @@ async def _check_user(session: AsyncSession, run: DevSearchRun, token: GithubTok
     if p and not email:
         profile_login = str(p.get("login") or login)
         reply = await github.get_commit_contact(secret, profile_login, now=now)
-        if not _use(token, reply, now):
+        if not await _proxy_ok(session, run, reply, now) or not _use(token, reply, now):
             return  # keep the user queued for the next token
         if reply.kind == "failed":
             _pause(
@@ -1055,6 +1080,13 @@ async def step(session: AsyncSession, run: DevSearchRun, now: datetime | None = 
             _pause(run, now + NO_TOKEN_RETRY, "No working GitHub token: add one under Sourcing → Keys & Proxies")
         return
     token, secret = picked
+    via = await proxies.exit_for(session, token, now)
+    if not via.ok:
+        until = via.wait_until or now + NO_TOKEN_RETRY
+        _pause(run, until, _no_proxy_text(via))
+        return
+    if via.moved:
+        _log(run, now, "info", f"GitHub token {token.label} (…{token.hint}) {via.moved}")
     if run.queue:
         await _check_user(session, run, token, secret, now)
     elif run.location_index < len(run.locations):
@@ -1069,8 +1101,8 @@ async def work_once(session_factory: Any, now: datetime | None = None) -> int:
     """One step for each run that is running, or paused and due. Returns how many runs did a step."""
     now = now or datetime.now(UTC)
     async with session_factory() as session:
-        # GitHub requests go through the proxy in use (Sourcing -> Keys & Proxies), if any.
-        await proxies.apply(session)
+        # How GitHub answered through each proxy, counted in memory: saved for Sourcing -> Keys & Proxies.
+        await proxies.save_stats(session)
         due = (
             (
                 await session.execute(
