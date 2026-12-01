@@ -120,31 +120,76 @@ function Tabs({ run }: { run: JobScrapeRun }) {
   );
 }
 
+type ProxyStat = { key: string; label: string; requests: number; blocked: number; failed: number; resting: string[] };
+
+/** The proxies the scrape went through, in little space: totals, the few with problems, and every one on demand
+ * (worst first, in a scrolling table). */
 function Proxies({ run }: { run: JobScrapeRun }) {
-  if (!run.proxies.length) return <p className="p-4 text-sm text-muted-foreground">Not started yet.</p>;
+  const [all, setAll] = useState(false);
+  const stats: ProxyStat[] = run.proxies
+    .map((p, i) => ({
+      key: String(p.id ?? i),
+      label: String(p.label),
+      requests: Number(p.requests ?? 0),
+      blocked: Number(p.blocked ?? 0),
+      failed: Number(p.failed ?? 0),
+      resting: (p.resting_for as string[] | undefined) ?? [],
+    }))
+    .sort((a, b) => b.blocked + b.failed - (a.blocked + a.failed) || b.resting.length - a.resting.length || b.requests - a.requests);
+  if (!stats.length) return <p className="rounded-md border p-4 text-sm text-muted-foreground">Not started yet.</p>;
+  const sum = (k: "requests" | "blocked" | "failed") => stats.reduce((t, p) => t + p[k], 0);
+  const resting = stats.filter((p) => p.resting.length).length;
+  const troubled = stats.filter((p) => p.blocked || p.failed || p.resting.length);
+  const shown = all ? stats : troubled.slice(0, 5);
   return (
-    <Table>
-      <THead>
-        <TR>
-          <TH>Through</TH>
-          <TH className="text-right">Requests</TH>
-          <TH className="text-right" title="A site refused it (HTTP 403 / 429): it rested for that site and another took over">Refused</TH>
-          <TH className="text-right" title="The proxy itself didn't carry the request">Failed</TH>
-          <TH>Resting for</TH>
-        </TR>
-      </THead>
-      <TBody>
-        {run.proxies.map((p, i) => (
-          <TR key={String(p.id ?? i)}>
-            <TD className="font-medium">{String(p.label)}</TD>
-            <TD className="tabular text-right">{n(p.requests)}</TD>
-            <TD className="tabular text-right">{n(p.blocked)}</TD>
-            <TD className="tabular text-right">{n(p.failed)}</TD>
-            <TD className="text-xs text-muted-foreground">{(p.resting_for as string[] | undefined)?.join(", ") || "—"}</TD>
-          </TR>
-        ))}
-      </TBody>
-    </Table>
+    <div className="flex flex-col gap-2 rounded-md border p-3 text-sm">
+      <p className="flex flex-wrap gap-x-3 gap-y-1">
+        <span><strong className="tabular">{n(stats.length)}</strong> {stats.length === 1 ? "address" : "addresses"}</span>
+        <span><strong className="tabular">{n(sum("requests"))}</strong> requests</span>
+        <span title="A site refused a proxy (HTTP 403 / 429): it rested for that site and another took over" className={sum("blocked") ? "text-warning" : "text-muted-foreground"}>
+          <strong className="tabular">{n(sum("blocked"))}</strong> refused
+        </span>
+        <span title="The proxy itself didn't carry the request" className={sum("failed") ? "text-destructive" : "text-muted-foreground"}>
+          <strong className="tabular">{n(sum("failed"))}</strong> failed
+        </span>
+        {resting > 0 && <span className="text-warning"><strong className="tabular">{n(resting)}</strong> resting for a site now</span>}
+      </p>
+      {!all && troubled.length === 0 && <p className="text-xs text-muted-foreground">No proxy had a problem.</p>}
+      {shown.length > 0 && (
+        <>
+          {!all && <p className="text-xs text-muted-foreground">With problems{troubled.length > shown.length ? ` (worst ${shown.length} of ${n(troubled.length)})` : ""}:</p>}
+          <div className={`overflow-auto rounded-md border ${all ? "max-h-72" : ""}`}>
+            <Table>
+              <THead className="sticky top-0 bg-background">
+                <TR>
+                  <TH>Through</TH>
+                  <TH className="text-right">Requests</TH>
+                  <TH className="text-right">Refused</TH>
+                  <TH className="text-right">Failed</TH>
+                  <TH>Resting for</TH>
+                </TR>
+              </THead>
+              <TBody>
+                {shown.map((p) => (
+                  <TR key={p.key}>
+                    <TD className="max-w-40 truncate py-1.5 font-medium" title={p.label}>{p.label}</TD>
+                    <TD className="tabular py-1.5 text-right">{n(p.requests)}</TD>
+                    <TD className={`tabular py-1.5 text-right ${p.blocked ? "text-warning" : ""}`}>{n(p.blocked)}</TD>
+                    <TD className={`tabular py-1.5 text-right ${p.failed ? "text-destructive" : ""}`}>{n(p.failed)}</TD>
+                    <TD className="max-w-40 truncate py-1.5 text-xs text-muted-foreground" title={p.resting.join(", ")}>{p.resting.join(", ") || "—"}</TD>
+                  </TR>
+                ))}
+              </TBody>
+            </Table>
+          </div>
+        </>
+      )}
+      {stats.length > shown.length || all ? (
+        <button type="button" className="self-start text-xs font-medium text-primary underline-offset-2 hover:underline" onClick={() => setAll(!all)} aria-expanded={all}>
+          {all ? "Show only those with problems" : `Show all ${n(stats.length)}`}
+        </button>
+      ) : null}
+    </div>
   );
 }
 
@@ -228,7 +273,7 @@ function RunCard({ run, title, names, canManage }: { run: JobScrapeRun; title: s
         <div>
           <CardTitle className="flex items-center gap-2">{title} <StatusBadge run={run} /></CardTitle>
           <CardDescription>
-            {run.trigger === "schedule" ? "Daily schedule" : `Started by ${run.started_by_name ?? "someone"}`} · {formatDateTime(run.created_at)} · {took(run)}
+            {run.trigger === "schedule" ? "Started by the schedule" :`Started by ${run.started_by_name ?? "someone"}`} · {formatDateTime(run.created_at)} · {took(run)}
             {" · "}{run.platforms.map((p) => names[p] ?? p).join(", ")}
             {run.max_companies ? ` · first ${n(run.max_companies)} companies of each` : ""}
           </CardDescription>
@@ -251,7 +296,7 @@ function RunCard({ run, title, names, canManage }: { run: JobScrapeRun; title: s
         <section aria-label="Sites"><h3 className="mb-2 text-sm font-semibold">Sites</h3><div className="overflow-x-auto rounded-md border"><Progress run={run} names={names} /></div></section>
         <div className="grid gap-5 xl:grid-cols-2">
           <section aria-label="Tabs"><h3 className="mb-2 text-sm font-semibold">Tabs</h3><div className="overflow-x-auto rounded-md border"><Tabs run={run} /></div></section>
-          <section aria-label="Proxies"><h3 className="mb-2 text-sm font-semibold">Proxies</h3><div className="overflow-x-auto rounded-md border"><Proxies run={run} /></div></section>
+          <section aria-label="Proxies"><h3 className="mb-2 text-sm font-semibold">Proxies</h3><Proxies run={run} /></section>
         </div>
         <section aria-label="Activity"><h3 className="mb-2 text-sm font-semibold">Activity</h3><Activity run={run} /></section>
       </CardContent>
