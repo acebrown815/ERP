@@ -11,6 +11,7 @@ title under another link may be a repost, which is a new posting.
 
 from dataclasses import dataclass, field
 from datetime import date, datetime
+from functools import cached_property
 from typing import Any, Literal
 
 from app.modules.bidding.normalize import (
@@ -51,10 +52,17 @@ class ScrapedJob:
     bids: list["Bid"] = field(default_factory=list)
     tabs: list[str] = field(default_factory=list)  # every tab listing this job; tab, region and role are the first
 
-    @property
+    @cached_property
     def listings(self) -> list[tuple[str, str]]:
-        """(region, role) for each tab listing this job."""
+        """(region, role) for each tab listing this job. Worked out once (the job list filters on it every request);
+        a snapshot's jobs don't change after it's built."""
         return [split_tab_name(t) for t in self.tabs]
+
+    @cached_property
+    def search_text(self) -> str:
+        """Title, company, location and link in lower case, for the search box (one line each: a search never matches
+        across two of them)."""
+        return "\n".join(f.lower() for f in (self.title, self.company, self.location, self.url) if f)
 
     @property
     def listing_labels(self) -> list[str]:
@@ -87,6 +95,12 @@ class Bid:
     job: ScrapedJob | None = None
     duplicate: bool = False  # another tab has the same job
 
+    @cached_property
+    def search_text(self) -> str:
+        """Title, company, location, link, profile and resume in lower case, for the search box (one line each)."""
+        fields = (self.title, self.company, self.location, self.link, self.tab, self.resume)
+        return "\n".join(f.lower() for f in fields if f)
+
 
 @dataclass
 class TabInfo:
@@ -115,6 +129,9 @@ class Snapshot:
     bids_source: SourceState
     jobs_source: SourceState
     built_at: datetime
+    # Worked out from it once, on first use (the job list's default order, its filter options, recent filtered
+    # results): a snapshot never changes, and a new one starts empty.
+    derived: dict[Any, Any] = field(default_factory=dict, repr=False, compare=False)
 
     @staticmethod
     def empty(now: datetime, bids_configured: bool = False, jobs_configured: bool = False) -> "Snapshot":

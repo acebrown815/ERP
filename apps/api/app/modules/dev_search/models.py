@@ -18,13 +18,27 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import CheckConstraint, ForeignKey, Index, String, Text, func
+from sqlalchemy import CheckConstraint, Computed, ForeignKey, Index, String, Text, func, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.db import Base, Timestamps, UUIDPk
 
 TOKEN_STATUSES = ("ok", "invalid")
+SEARCH_COLUMNS = (
+    "login",
+    "name",
+    "title",
+    "email",
+    "location",
+    "company",
+    "bio",
+    "blog",
+    "found_keyword",
+    "found_location",
+)
+# Built with || and coalesce (immutable), not concat_ws (stable), as a stored generated column requires.
+SEARCH_TEXT = "lower(" + " || ' ' || ".join(f"coalesce({c}, '')" for c in SEARCH_COLUMNS) + ")"
 RUN_STATUSES = ("running", "paused", "stopped", "done")
 # A person's mark on a developer, in the order outreach goes.
 MARK_STATUSES = ("seen", "contacted", "replied", "not_fit")
@@ -148,6 +162,14 @@ class DevCandidate(UUIDPk, Base):
         Index("ix_dev_candidates_repos", "public_repos"),
         Index("ix_dev_candidates_found_keyword", "found_keyword"),
         Index("ix_dev_candidates_found_location", "found_location"),
+        # The search box: every word "anywhere in" search_text, served by a trigram index (migration 0045).
+        Index(
+            "ix_dev_candidates_search",
+            "search_text",
+            postgresql_using="gin",
+            postgresql_ops={"search_text": "gin_trgm_ops"},
+        ),
+        Index("ix_dev_candidates_name_sort", text("lower(coalesce(name, login))"), "id"),  # the Name sort
     )
 
     source: Mapped[str] = mapped_column(String(20), default="github", server_default="github")
@@ -172,6 +194,8 @@ class DevCandidate(UUIDPk, Base):
     run_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("dev_search_runs.id", ondelete="SET NULL"))
     found_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    # What the search box looks in, lower case: kept up to date by the database itself.
+    search_text: Mapped[str | None] = mapped_column(Text, Computed(SEARCH_TEXT, persisted=True))
 
     @property
     def email_source(self) -> str:

@@ -17,9 +17,10 @@ import random
 import re
 import traceback
 import uuid
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time, timedelta
-from typing import Any, Literal
+from typing import Any, Literal, cast
 from zoneinfo import ZoneInfo
 
 import structlog
@@ -547,24 +548,9 @@ def _like(word: str) -> str:
 
 
 def _word_matches(word: str) -> Any:
-    like = _like(word)
-    return or_(
-        *(
-            column.ilike(like, escape="\\")
-            for column in (
-                DevCandidate.login,
-                DevCandidate.name,
-                DevCandidate.title,
-                DevCandidate.email,
-                DevCandidate.location,
-                DevCandidate.company,
-                DevCandidate.bio,
-                DevCandidate.blog,
-                DevCandidate.found_keyword,
-                DevCandidate.found_location,
-            )
-        )
-    )
+    """The word anywhere in the name, login, title, email, location, company, bio, website or the search that found
+    them (models.SEARCH_COLUMNS, kept together in lower case in search_text, which a trigram index serves)."""
+    return DevCandidate.search_text.like(_like(word.lower()), escape="\\")
 
 
 STATUS_FILTER = re.compile(r"^(?:(me|anyone):)?(none|" + "|".join(MARK_STATUSES) + r")$")
@@ -648,8 +634,32 @@ class Facets:
     locations: list[tuple[str, int]]  # the searched locations, and how many each
 
 
+# The developer list's dropdowns (facets, finders) count every developer: about 0.5 s with 300,000 of them, and the
+# page asks on every load. Kept per API process and worked out again once a developer was added (developers are never
+# deleted, and what one was found with, and by whom, doesn't change), and at least every DROPDOWNS_FOR anyway: two
+# searches saving at once can add developers older than the newest one already seen.
+DROPDOWNS_FOR = timedelta(minutes=1)
+_dropdowns: dict[str, tuple[tuple[Any, ...], datetime, Any]] = {}
+
+
+async def _kept[T](session: AsyncSession, name: str, work: Callable[[], Awaitable[T]]) -> T:
+    """`work()`'s result, reused while no developer was added since (the newest one's time: one index lookup)."""
+    version = (await session.scalar(select(func.max(DevCandidate.created_at))),)
+    now = datetime.now(UTC)
+    kept = _dropdowns.get(name)
+    if kept is not None and kept[0] == version and now - kept[1] < DROPDOWNS_FOR:
+        return cast(T, kept[2])
+    result = await work()
+    _dropdowns[name] = (version, now, result)
+    return result
+
+
 async def facets(session: AsyncSession) -> Facets:
     """What the Skill and Searched location filters offer: every value found, most developers first."""
+    return await _kept(session, "facets", lambda: _facets(session))
+
+
+async def _facets(session: AsyncSession) -> Facets:
 
     async def counts(column: Any) -> list[tuple[str, int]]:
         n = func.count()
@@ -708,12 +718,19 @@ async def status_counts(session: AsyncSession, f: CandidateFilter) -> dict[str, 
     by the viewer or by anyone (f.status_by). By anyone, a developer two people marked differently counts in both."""
     rest = CandidateFilter(**{**f.__dict__, "status": []})
     matching = candidates_stmt(rest).order_by(None).with_only_columns(DevCandidate.id).subquery()
-    mark = select(DevCandidateMark.candidate_id).where(DevCandidateMark.candidate_id == matching.c.id)
+    # One pass over the marks, a row per developer saying which statuses they have, joined to those matching:
+    # far faster on a long list than looking each developer's marks up once per status.
+    marks = select(
+        DevCandidateMark.candidate_id,
+        *(func.bool_or(DevCandidateMark.status == s).label(s) for s in MARK_STATUSES),
+    ).group_by(DevCandidateMark.candidate_id)
     if f.status_by == "me":
-        mark = mark.where(DevCandidateMark.user_id == f.viewer_id)
-    columns = [func.count().filter(~mark.exists())]
-    columns += [func.count().filter(mark.where(DevCandidateMark.status == s).exists()) for s in MARK_STATUSES]
-    row = (await session.execute(select(*columns).select_from(matching))).one()
+        marks = marks.where(DevCandidateMark.user_id == f.viewer_id)
+    m = marks.subquery()
+    columns = [func.count().filter(m.c.candidate_id.is_(None))]
+    columns += [func.count().filter(m.c[s].is_(True)) for s in MARK_STATUSES]
+    joined = matching.outerjoin(m, m.c.candidate_id == matching.c.id)
+    row = (await session.execute(select(*columns).select_from(joined))).one()
     return dict(zip(("none", *MARK_STATUSES), (int(n) for n in row), strict=True))
 
 
@@ -795,6 +812,10 @@ STATUS_LABELS = {"seen": "Seen", "contacted": "Contacted", "replied": "Replied",
 
 async def finders(session: AsyncSession) -> list[tuple[uuid.UUID, int]]:
     """Who found developers, and how many each, most first."""
+    return await _kept(session, "finders", lambda: _finders(session))
+
+
+async def _finders(session: AsyncSession) -> list[tuple[uuid.UUID, int]]:
     n = func.count(DevCandidate.id)
     rows = await session.execute(
         select(DevCandidate.found_by, n)

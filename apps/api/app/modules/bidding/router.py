@@ -7,6 +7,7 @@ other people's bidding profile names.
 
 import asyncio
 import uuid
+from collections.abc import Callable
 from datetime import date
 from typing import Annotated, Any, Literal
 
@@ -171,9 +172,7 @@ async def _bids(
     tab_keys, _, _ = await _scope(session, user, people, employee_id)
     tab_keys = _tab_scope(user, tab, tab_keys)
     snap = await cache.get()
-    rows = service.filter_bids(
-        snap,
-        tab_keys=tab_keys,
+    filters = dict(
         date_from=date_from,
         date_to=date_to,
         q=q,
@@ -182,7 +181,15 @@ async def _bids(
         duplicates_only=duplicates,
         outside_only=outside,
     )
-    return service.sort_bids(rows, people, sort, desc), people, snap
+    # The Employee sort goes by employees' names, which can change while a snapshot lasts.
+    names = tuple(sorted((k, p.name) for k, p in people.by_key.items())) if sort == "employee" else None
+    key = (tuple(sorted(filters.items())), None if tab_keys is None else frozenset(tab_keys), sort, desc, names)
+
+    def work() -> list[Any]:
+        rows = service.filter_bids(snap, tab_keys=tab_keys, **filters)  # type: ignore[arg-type]
+        return service.sort_bids(rows, people, sort, desc)
+
+    return _remembered(snap, "bid_results", key, work), people, snap
 
 
 @router.get("/bids", response_model=BidsPage)
@@ -313,16 +320,47 @@ class JobFilters:
         self.status, self.mine, self.sort, self.desc = status, mine, sort, desc
 
 
+# Filtered job and bid lists kept per snapshot, of each (paging, sorting back and the pages' refresh ask for the same
+# ones again).
+KEPT_RESULTS = 64
+
+
+def _remembered[T](snap: Any, kind: str, key: tuple[Any, ...], work: Callable[[], T]) -> T:
+    """`work()`'s result for `key`, worked out once per snapshot (it never changes); the oldest go past KEPT_RESULTS."""
+    results: dict[tuple[Any, ...], T] = snap.derived.setdefault(kind, {})
+    if key in results:
+        return results[key]
+    if len(results) >= KEPT_RESULTS:
+        del results[next(iter(results))]
+    results[key] = found = work()
+    return found
+
+
+def _results_key(f: JobFilters, tab_keys: set[str] | None) -> tuple[Any, ...]:
+    def plain(v: Any) -> Any:
+        return tuple(sorted(v)) if isinstance(v, list | set | frozenset | tuple) else v
+
+    common = tuple((k, plain(v)) for k, v in sorted(f.common.items()))
+    return (common, None if tab_keys is None else frozenset(tab_keys), f.status, f.sort, f.desc)
+
+
 async def _filtered_jobs(
     f: JobFilters, user: CurrentUser, session: AsyncSession, cache: SnapshotCache
-) -> tuple[Any, Any, list[Any], list[Any]]:
-    """(snapshot, people, every job the filters other than status keep, those with the status too, sorted)."""
+) -> tuple[Any, Any, list[Any], tuple[int, int]]:
+    """(snapshot, people, the jobs the filters keep (sorted), and how many of those the filters other than status
+    keep are not bid and applied). Worked out once per snapshot and set of filters, then reused."""
     people = await _people(session)
     tab_keys = await _mine_keys(session, user, f.mine)
     snap = await cache.get()
-    unfiltered = service.filter_jobs(snap, **f.common, tab_keys=tab_keys)
-    rows = [j for j in unfiltered if j.status == f.status] if f.status else unfiltered
-    return snap, people, unfiltered, service.sort_jobs(rows, f.sort, f.desc)
+
+    def work() -> tuple[list[Any], tuple[int, int]]:
+        unfiltered = service.filter_jobs(snap, **f.common, tab_keys=tab_keys)
+        applied = sum(1 for j in unfiltered if j.bids)
+        rows = [j for j in unfiltered if j.status == f.status] if f.status else unfiltered
+        return service.sort_jobs(rows, f.sort, f.desc), (len(unfiltered) - applied, applied)
+
+    rows, counts = _remembered(snap, "job_results", _results_key(f, tab_keys), work)
+    return snap, people, rows, counts
 
 
 @router.get("/jobs", response_model=JobsPage)
@@ -334,15 +372,15 @@ async def list_jobs(
     cache: SnapshotCache = Depends(get_cache),
 ) -> JobsPage:
     """Every scraped job with who bid on it. Visible to everyone with bidding.read."""
-    snap, people, unfiltered, rows = await _filtered_jobs(f, user, session, cache)
+    snap, people, rows, (not_bid, applied) = await _filtered_jobs(f, user, session, cache)
     page = rows[params.offset : params.offset + params.page_size]
     return JobsPage(
         items=[service.job_out(j, people) for j in page],
         total=len(rows),
         page=params.page,
         page_size=params.page_size,
-        not_bid=sum(1 for j in unfiltered if j.status == "not_bid"),
-        applied=sum(1 for j in unfiltered if j.status == "applied"),
+        not_bid=not_bid,
+        applied=applied,
         facets=service.facets(snap),
         data=service.data_state(snap),
     )
@@ -357,7 +395,7 @@ async def export_jobs(
     cache: SnapshotCache = Depends(get_cache),
 ) -> Any:
     """The job list with the page's filters, as a spreadsheet."""
-    _, people, _, rows = await _filtered_jobs(f, user, session, cache)
+    _, people, rows, _ = await _filtered_jobs(f, user, session, cache)
     header = [
         "Title",
         "Company",

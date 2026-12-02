@@ -320,13 +320,22 @@ async def test_a_scrape_a_deploy_interrupts_goes_on_where_it_was(
     shutdown = threading.Event()
     fetched: list[str] = []
 
+    returned: set[str] = set()
+
     def greenhouse(slug: str) -> fetchers.Result:
         fetched.append(slug)
         if slug == "slowco" and not shutdown.is_set():
-            time.sleep(0.3)  # the others are done meanwhile
+            # The others are done meanwhile: waited for, not guessed (a busy machine, e.g. running the whole suite,
+            # can take longer than any fixed pause), then a moment for the scrape to count them.
+            deadline = time.monotonic() + 10
+            while not {"acme", "gone"} <= returned and time.monotonic() < deadline:
+                time.sleep(0.02)
+            time.sleep(1)
             shutdown.set()  # the server shuts down (a deploy)
             time.sleep(0.3)  # long enough for the scrape to notice
-        return fake_greenhouse(slug)
+        result = fake_greenhouse(slug)
+        returned.add(slug)
+        return result
 
     monkeypatch.setitem(crawl.FETCHERS, "greenhouse", greenhouse)
     await _settings(admin, platforms=["greenhouse"], write_sheet=False)

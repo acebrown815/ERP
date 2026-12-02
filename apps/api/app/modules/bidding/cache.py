@@ -12,9 +12,11 @@ import functools
 import time
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
+from typing import Any
 
 import structlog
 
+from app.modules.bidding import service
 from app.modules.bidding import snapshot as snap
 from app.modules.bidding.config import SourceConfig
 from app.modules.bidding.sheets import BidsClient, BidTab, JobsClient, JobTab, SheetsError, WebApp
@@ -191,7 +193,7 @@ class SnapshotCache:
             self._jobs_state.tabs_read = [t.name for t in job_tabs]
         # Joining thousands of rows takes a moment; a worker thread keeps other requests moving meanwhile.
         self._snapshot = await asyncio.to_thread(
-            snap.build,
+            _build_ready,
             self._bid_tabs,
             self._job_tabs,
             now=self._now(),
@@ -224,3 +226,19 @@ def from_config(cfg: SourceConfig) -> SnapshotCache:
         tab_consumers=registered_tab_consumers(),
         jobs_sources=_jobs_sources,
     )
+
+
+def _build_ready(*args: Any, **kwargs: Any) -> snap.Snapshot:
+    """Builds the snapshot and, still in the worker thread, works out what every Jobs and All Bids request reads from
+    it (their default orders, the job filters' choices, each row's search text and listings): with 100,000 jobs that
+    is about half a second, which would otherwise hold up the first request after each refresh, and everyone else's
+    with it."""
+    built = snap.build(*args, **kwargs)
+    service.ordered_jobs(built)
+    service.ordered_bids(built)
+    service.facets(built)
+    for job in built.jobs:
+        _ = job.search_text
+    for bid in built.bids:
+        _ = bid.search_text
+    return built

@@ -112,10 +112,6 @@ def clamp_range(date_from: date | None, date_to: date | None, today: date, defau
     return start, end
 
 
-def _q_match(q: str, *fields: str) -> bool:
-    return any(q in f.lower() for f in fields if f)
-
-
 def _sorted[T](rows: list[T], key: Callable[[T], Any], desc: bool) -> list[T]:
     """Blanks (key None) stay last in both directions; rows that tie keep their order, so paging is stable."""
     present = [r for r in rows if key(r) is not None]
@@ -169,7 +165,7 @@ def filter_bids(
     """tab_keys None = every tab."""
     needle = (q or "").strip().lower()
     out = []
-    for b in snap.bids:
+    for b in ordered_bids(snap):
         if tab_keys is not None and b.tab_key not in tab_keys:
             continue
         if (date_from or date_to) and (
@@ -184,12 +180,22 @@ def filter_bids(
             continue
         if outside_only and b.job is not None:
             continue
-        if needle and not _q_match(needle, b.title, b.company, b.location, b.link, b.tab, b.resume):
+        if needle and needle not in b.search_text:
             continue
         out.append(b)
-    # Newest first; a bid with no date in the sheet goes last.
-    out.sort(key=lambda b: (b.date is None, -(b.date.toordinal() if b.date else 0), b.tab.lower(), -b.row))
     return out
+
+
+def ordered_bids(snap: Snapshot) -> list[Bid]:
+    """The snapshot's bids in the list's default order (newest first; a bid with no date in the sheet goes last):
+    sorted once."""
+    ordered: list[Bid] | None = snap.derived.get("ordered_bids")
+    if ordered is None:
+        ordered = sorted(
+            snap.bids, key=lambda b: (b.date is None, -(b.date.toordinal() if b.date else 0), b.tab.lower(), -b.row)
+        )
+        snap.derived["ordered_bids"] = ordered
+    return ordered
 
 
 BidSort = Literal["date", "employee", "profile", "job", "score", "resume", "list"]
@@ -425,7 +431,7 @@ def filter_jobs(
     a job in "US - Data" and "EU - Software" is not an EU Data job."""
     needle = (q or "").strip().lower()
     out = []
-    for j in snap.jobs:
+    for j in ordered_jobs(snap):
         if (region or role) and not any(
             (not region or listed_region in region) and (not role or listed_role in role)
             for listed_region, listed_role in j.listings
@@ -449,11 +455,22 @@ def filter_jobs(
             continue
         if tab_keys is not None and not any(b.tab_key in tab_keys for b in j.bids):
             continue
-        if needle and not _q_match(needle, j.title, j.company, j.location, j.url):
+        if needle and needle not in j.search_text:
             continue
         out.append(j)
-    out.sort(key=lambda j: (-(j.first_seen.toordinal() if j.first_seen else 0), j.company.lower(), j.title.lower()))
     return out
+
+
+def ordered_jobs(snap: Snapshot) -> list[ScrapedJob]:
+    """The snapshot's jobs in the list's default order (newest first, then company and title): sorted once."""
+    ordered: list[ScrapedJob] | None = snap.derived.get("ordered_jobs")
+    if ordered is None:
+        ordered = sorted(
+            snap.jobs,
+            key=lambda j: (-(j.first_seen.toordinal() if j.first_seen else 0), j.company.lower(), j.title.lower()),
+        )
+        snap.derived["ordered_jobs"] = ordered
+    return ordered
 
 
 JobSort = Literal["first_seen", "job", "type", "ats", "status"]
@@ -509,6 +526,14 @@ def job_out(j: ScrapedJob, people: People) -> BiddingJobOut:
 
 
 def facets(snap: Snapshot) -> Facets:
+    """The filters' choices, from every job: worked out once per snapshot."""
+    cached: Facets | None = snap.derived.get("facets")
+    if cached is None:
+        cached = snap.derived["facets"] = _facets(snap)
+    return cached
+
+
+def _facets(snap: Snapshot) -> Facets:
     def values(attr: str) -> list[str]:
         return sorted({getattr(j, attr) for j in snap.jobs if getattr(j, attr)}, key=str.lower)
 
