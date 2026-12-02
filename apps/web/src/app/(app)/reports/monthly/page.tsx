@@ -13,7 +13,7 @@ import { Basis, DrillAmount, shortLabel } from "@/components/reports/shared";
 import { periodRange } from "@/components/salary/shared";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/misc";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
-import { api } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
 import { formatAmount, sign, sum } from "@/lib/money";
 import { useCan } from "@/lib/session";
 import type { Employee, MonthlySummary } from "@/lib/types";
@@ -25,7 +25,7 @@ type Month = MonthlySummary["rows"][number];
 const costs = (r: Month, employee: boolean) => sum([r.expenses, employee ? r.salary_calculated : r.salary_paid]);
 
 function Margin({ value }: { value: string | null | undefined }) {
-  if (value === null || value === undefined) return <span className="text-muted-foreground">—</span>;
+  if (value === null || value === undefined) return <span className="text-muted-foreground">â€”</span>;
   return <span className={cn("tabular", sign(value) < 0 && "text-destructive")}>{value}%</span>;
 }
 
@@ -75,7 +75,7 @@ export default function MonthlySummaryPage() {
   const earlier = first > 0 ? all.slice(0, first).slice(-rows.length) : [];
   const prev = rows.length && earlier.length === rows.length ? totals(earlier) : null;
   const margin = num(total.income) > 0 ? (num(total.profit) / num(total.income)) * 100 : null;
-  const span = rows.length === 0 ? "" : rows.length === 1 ? rows[0]!.label : `${rows[0]!.label} – ${rows.at(-1)!.label}`;
+  const span = rows.length === 0 ? "" : rows.length === 1 ? rows[0]!.label : `${rows[0]!.label} â€“ ${rows.at(-1)!.label}`;
   const soFar = rows.at(-1)?.in_progress ? `Includes ${rows.at(-1)!.label} so far` : undefined;
   const trend = (f: (m: Month) => string) => rows.map((m) => num(f(m)));
   const vsPrev = rows.length === 1 ? "vs the month before" : `vs the ${rows.length} months before`;
@@ -98,7 +98,7 @@ export default function MonthlySummaryPage() {
   return (
     <>
       <PageHeader
-        title={emp ? `Monthly summary · ${picked.length > 3 ? `${picked.length} selected` : picked.join(", ")}` : "Monthly summary"}
+        title={emp ? `Monthly summary Â· ${picked.length > 3 ? `${picked.length} selected` : picked.join(", ")}` : "Monthly summary"}
         description={<>{
           emp
             ? "Per employee: revenue credited to them, expenses tagged to them plus their share of split expenses, and salary earned. Not assigned: company income and expenses nobody carries. Several selected are added together."
@@ -116,15 +116,17 @@ export default function MonthlySummaryPage() {
           </>
         }
       />
-      {me.isError ? (
+      {/* The ["employee", "me"] query is shared with other pages: a 404 cached there by a user who reads the
+          company view must not show here, and a failed request is not the same as an unlinked sign-in. */}
+      {!financial && me.isError && me.error instanceof ApiError && me.error.status === 404 ? (
         <EmptyState title="Your sign-in isn't linked to an employee" description="Ask an administrator to link your account to your employee record." />
-      ) : q.isError ? <ErrorState error={q.error} onRetry={() => q.refetch()} /> : !r ? <TableSkeleton /> : rows.length === 0 ? (
+      ) : !financial && me.isError ? <ErrorState error={me.error} onRetry={() => me.refetch()} /> : q.isError ? <ErrorState error={q.error} onRetry={() => q.refetch()} /> : !r ? <TableSkeleton /> : rows.length === 0 ? (
         <EmptyState title="No salary periods in these dates" description="Choose a longer range, or one that starts after the first salary period." />
       ) : (
         <>
           <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
             <StatTile
-              label={`${L.income} · ${span}`}
+              label={`${L.income} Â· ${span}`}
               value={formatAmount(total.income)}
               unit={base}
               hint={soFar}
@@ -132,7 +134,7 @@ export default function MonthlySummaryPage() {
               spark={<Sparkline values={trend((m) => m.income)} color={SERIES[0]} label={`${L.income} per month, ${span}`} />}
             />
             <StatTile
-              label={`Costs · ${span}`}
+              label={`Costs Â· ${span}`}
               value={formatAmount(total.costs)}
               unit={base}
               hint={L.costsHint}
@@ -140,7 +142,7 @@ export default function MonthlySummaryPage() {
               spark={<Sparkline values={trend(cost)} color={SERIES[1]} label={`Costs per month, ${span}`} />}
             />
             <StatTile
-              label={`${L.profit} · ${span}`}
+              label={`${L.profit} Â· ${span}`}
               value={formatAmount(total.profit)}
               unit={base}
               tone={sign(total.profit) < 0 ? "bad" : undefined}
@@ -149,7 +151,7 @@ export default function MonthlySummaryPage() {
               spark={<Sparkline values={trend((m) => m.profit)} color={SERIES[3]} label={`${L.profit} per month, ${span}`} />}
             />
             <StatTile
-              label={`Monthly average · ${span}`}
+              label={`Monthly average Â· ${span}`}
               value={formatAmount((num(total.profit) / rows.length).toFixed(2))}
               unit={base}
               tone={sign(total.profit) < 0 ? "bad" : undefined}
@@ -177,7 +179,7 @@ export default function MonthlySummaryPage() {
 
           {showHires && (
             <Card className="mb-6">
-              <CardHeader><CardTitle>Hired managers · {span}</CardTitle></CardHeader>
+              <CardHeader><CardTitle>Hired managers Â· {span}</CardTitle></CardHeader>
               <CardContent>
                 <ul className="flex flex-col gap-1 text-sm">
                   {hirePay.map((h) => (
@@ -201,7 +203,7 @@ export default function MonthlySummaryPage() {
                   <TH className="text-right" title={emp ? "Employees: expenses tagged to them plus their share of split expenses. Not assigned: expenses nobody carries" : undefined}>Expenses</TH>
                   {showHires && <TH className="text-right" title="Paid to hired managers. Already included in Expenses">Of which hired managers</TH>}
                   <TH className="text-right" title={emp ? "Paid toward this month's salary, whenever it was paid" : undefined}>Salary paid</TH>
-                  <TH className="text-right" title={emp ? "Revenue − expenses − salary earned: what they leave the company" : undefined}>{L.profit}</TH>
+                  <TH className="text-right" title={emp ? "Revenue âˆ’ expenses âˆ’ salary earned: what they leave the company" : undefined}>{L.profit}</TH>
                   <TH className="text-right">Margin</TH>
                   <TH className="text-right" title="Salary earned by employees in the month (paid or not)">Salary earned</TH>
                   {!emp && (
@@ -221,7 +223,7 @@ export default function MonthlySummaryPage() {
                     <TR key={row.label}>
                       <TD className="whitespace-nowrap">
                         <span className="font-medium">{row.label}</span>{" "}
-                        <span className="text-xs text-muted-foreground">{periodRange(row)}{row.in_progress ? " · so far" : row.status === "closed" ? " · closed" : ""}</span>
+                        <span className="text-xs text-muted-foreground">{periodRange(row)}{row.in_progress ? " Â· so far" : row.status === "closed" ? " Â· closed" : ""}</span>
                       </TD>
                       <TD className="tabular text-right">{drillable ? <DrillAmount value={row.income} drill={{ ...range, direction: "receive" }} /> : formatAmount(row.income)}</TD>
                       <TD className="tabular text-right">{drillable ? <DrillAmount value={row.expenses} drill={{ ...range, direction: "pay" }} /> : formatAmount(row.expenses)}</TD>
