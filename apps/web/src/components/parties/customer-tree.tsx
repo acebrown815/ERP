@@ -56,7 +56,7 @@ export function CustomerTree({ showInactive }: { showInactive: boolean }) {
       <div className="flex flex-wrap items-center gap-3 border-b px-3 py-2 text-sm text-muted-foreground">
         <span>
           {brokers.length} {brokers.length === 1 ? "customer has" : "customers have"} introduced others. Set who introduced a customer when you edit them.
-          {seesMoney && brokers.length > 0 && <> <Link href="/reports/brokers" className="text-primary hover:underline">Brokers report →</Link></>}
+          {seesMoney && brokers.length > 0 && <> <Link href="/reports/parties?view=brokers" className="text-primary hover:underline">Brokers report →</Link></>}
         </span>
         {brokers.length > 0 && (
           <span className="ml-auto flex gap-2">

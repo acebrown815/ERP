@@ -232,7 +232,6 @@ export const NAV: NavSection[] = [
       { label: "Overview", href: "/reports/overview", icon: Lightbulb, anyOf: ["reports.financial"] },
       // Finance: the whole company. Others: what concerns them (reports.my_performance).
       { label: "Watchlist", href: "/reports/watchlist", icon: Radar, anyOf: ["reports.financial", "reports.my_performance"], hideForHire: true },
-      { label: "Brokers", href: "/reports/brokers", icon: Network, anyOf: ["reports.financial"] },
       { label: "Monthly Summary", href: "/reports/monthly", icon: FileChartColumn, anyOf: ["reports.financial", "salary.read"] },
       // Finance: the whole company. Employees (reports.my_performance): their own share.
       { label: "Customer & Supplier Analysis", href: "/reports/parties", icon: ChartColumnBig, anyOf: ["reports.financial", "reports.my_performance"], hideForHire: true },

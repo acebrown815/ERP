@@ -9,6 +9,7 @@ import { ALL_TIME_FROM, DateRange, usePreviousRange, useReportRange } from "@/co
 import { ExportMenu } from "@/components/erp/export-menu";
 import { PageHeader } from "@/components/erp/page-header";
 import { EmptyState, ErrorState, TableSkeleton } from "@/components/erp/states";
+import { BrokersView } from "@/components/reports/brokers-view";
 import { CustomerAnalysisView } from "@/components/reports/customer-analysis";
 import { Basis, ChangeText, DrillAmount } from "@/components/reports/shared";
 import { Checkbox } from "@/components/ui/input";
@@ -20,10 +21,12 @@ import { formatAmount, subtract } from "@/lib/money";
 import type { PartyReport } from "@/lib/types";
 import { cn, formatDate } from "@/lib/utils";
 
-type View = "customers" | "suppliers";
-const VIEWS: { key: View; label: string }[] = [
+type View = "customers" | "suppliers" | "brokers";
+const VIEWS: { key: View; label: string; financeOnly?: boolean }[] = [
   { key: "customers", label: "Customers (received)" },
   { key: "suppliers", label: "Suppliers (paid)" },
+  // Whole networks of customers: the company's figures only, so not in an employee's own-share view.
+  { key: "brokers", label: "Brokers", financeOnly: true },
 ];
 
 /** Money paid out per supplier or payee, with the same range before it for comparison. */
@@ -107,19 +110,20 @@ function CustomerSupplierAnalysis() {
   const params = useSearchParams();
   const router = useRouter();
   const pathname = usePathname();
-  // In the address (?view=suppliers), so the old Customer Analysis link and bookmarks open the right view.
-  const view: View = params.get("view") === "suppliers" ? "suppliers" : "customers";
   // Without reports.financial the API returns the employee's own share (reporting/own.py).
   const own = !useCan()("reports.financial");
+  const views = VIEWS.filter((v) => !(own && v.financeOnly));
+  // In the address (?view=suppliers), so the old Customer Analysis and Brokers links and bookmarks open the right view.
+  const view: View = views.find((v) => v.key === params.get("view"))?.key ?? "customers";
   const show = (v: View) => router.replace(v === "customers" ? pathname : `${pathname}?view=${v}`, { scroll: false });
   return (
     <>
       <PageHeader
         title="Customer & supplier analysis"
-        description={own ? "Your own share: the revenue credited to you per customer, and the expenses tagged to you per supplier." : "Who pays you and how dependable they are; who you pay and how that changes."}
+        description={own ? "Your own share: the revenue credited to you per customer, and the expenses tagged to you per supplier." : "Who pays you and how dependable they are; who you pay and how that changes; and who brings you customers."}
         actions={
           <div className="flex gap-1 rounded-md border p-0.5 text-sm" role="radiogroup" aria-label="Show">
-            {VIEWS.map((v) => (
+            {views.map((v) => (
               <button key={v.key} type="button" role="radio" aria-checked={view === v.key} onClick={() => show(v.key)}
                 className={cn("rounded px-3 py-1", view === v.key ? "bg-accent font-medium text-accent-foreground" : "text-muted-foreground")}>
                 {v.label}
@@ -128,7 +132,7 @@ function CustomerSupplierAnalysis() {
           </div>
         }
       />
-      {view === "customers" ? <CustomerAnalysisView /> : <SupplierPayments />}
+      {view === "customers" ? <CustomerAnalysisView /> : view === "suppliers" ? <SupplierPayments /> : <BrokersView />}
     </>
   );
 }
