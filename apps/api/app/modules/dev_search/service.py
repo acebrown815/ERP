@@ -123,9 +123,10 @@ async def add_token(session: AsyncSession, *, user: CurrentUser, label: str, tok
 
 
 async def check_token(session: AsyncSession, *, user: CurrentUser, token_id: uuid.UUID) -> GithubToken:
-    """Asks GitHub about the token again (e.g. after renewing it there): working again, or why not."""
+    """Asks GitHub about the token again (e.g. after renewing it there): working again, or why not. Anyone who uses
+    the searches may check any token (searches share them all); only its owner removes it."""
     row = await session.get(GithubToken, token_id)
-    if row is None or row.user_id != user.id:
+    if row is None:
         raise NotFound("Token not found")
     try:
         secret = secrets.decrypt(row.token_encrypted)

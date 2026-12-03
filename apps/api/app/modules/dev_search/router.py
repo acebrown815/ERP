@@ -3,7 +3,7 @@ status for each (seen, contacted, replied, not a fit; each person sets their own
 
 Shared with everyone who has dev_search.use: every developer found, every search (with its progress), and every
 token's details (never its value). Only the person who started a search stops or resumes it (or an administrator,
-with dev_search.use at scope all); only a token's owner checks or removes it. Searches share every token (a
+with dev_search.use at scope all); anyone checks a token, only its owner removes it. Searches share every token (a
 random working one per request).
 """
 

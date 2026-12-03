@@ -62,7 +62,7 @@ function proxyCell(t: SharedGithubToken) {
 }
 
 /** Sourcing → Keys & Proxies: everyone's tokens in one list (never the token itself). Every search uses any working one;
- * only the owner can check or remove theirs. */
+ * anyone can check one, only the owner can remove theirs. */
 export default function GithubTokensPage() {
   const qc = useQueryClient();
   // All of them for the count and the notice; the table shows a page at a time (yours first), searchable.
@@ -148,7 +148,7 @@ export default function GithubTokensPage() {
         <Card>
           <CardHeader>
             <CardTitle>Tokens{all.data ? ` (${all.data.length.toLocaleString()})` : ""}</CardTitle>
-            <CardDescription>Stored encrypted; only the last 4 characters are ever shown. You can check or remove your own.</CardDescription>
+            <CardDescription>Stored encrypted; only the last 4 characters are ever shown. You can check any of them, and remove your own.</CardDescription>
             {(all.data?.length ?? 0) > PAGE_SIZES[0]! || term ? (
               <div className="relative mt-2 max-w-sm">
                 <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
@@ -199,15 +199,13 @@ export default function GithubTokensPage() {
                       <TD className="text-muted-foreground">{t.expires_at ? formatDateTime(t.expires_at) : "No expiry date"}</TD>
                       <TD className="text-muted-foreground">{t.last_used_at ? formatDateTime(t.last_used_at) : "Not yet"}</TD>
                       <TD className="whitespace-nowrap text-right">
+                        <Button size="sm" variant="ghost" title="Ask GitHub about it again" aria-label={`Check ${t.label} again`} disabled={check.isPending} onClick={() => check.mutate(t.id)}>
+                          <RefreshCw />
+                        </Button>
                         {t.mine && (
-                          <>
-                            <Button size="sm" variant="ghost" title="Ask GitHub about it again" aria-label={`Check ${t.label} again`} disabled={check.isPending} onClick={() => check.mutate(t.id)}>
-                              <RefreshCw />
-                            </Button>
-                            <Button size="sm" variant="ghost" title="Remove" aria-label={`Remove ${t.label}`} onClick={() => setRemoving(t)}>
-                              <Trash2 />
-                            </Button>
-                          </>
+                          <Button size="sm" variant="ghost" title="Remove" aria-label={`Remove ${t.label}`} onClick={() => setRemoving(t)}>
+                            <Trash2 />
+                          </Button>
                         )}
                       </TD>
                     </TR>

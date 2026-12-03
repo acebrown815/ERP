@@ -669,7 +669,10 @@ async def test_developers_searches_and_tokens_are_shared_and_only_owners_act_on_
     assert GOOD not in shared_tokens.text and "token_encrypted" not in shared_tokens.text
     [t] = shared_tokens.json()
     assert (t["owner_name"], t["hint"], t["mine"], t["user_id"]) == (run["user_name"], GOOD[-4:], False, run["user_id"])
-    assert (await other.post(f"{DS}/tokens/{t['id']}/check")).status_code == 404
+    # Anyone checks any token (searches share them); only its owner removes it.
+    checked = await other.post(f"{DS}/tokens/{t['id']}/check")
+    assert checked.status_code == 200, checked.text
+    assert checked.json()["status"] == "ok" and GOOD not in checked.text
     assert (await other.delete(f"{DS}/tokens/{t['id']}")).status_code == 404
     assert (await me.get(f"{DS}/tokens/everyone")).json()[0]["mine"] is True
     for viewer in (other, employee):
