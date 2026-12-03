@@ -38,6 +38,7 @@ from app.modules.imports.router import router as imports_router
 from app.modules.job_scrape import setup as job_scrape_setup
 from app.modules.job_scrape.router import router as job_scrape_router
 from app.modules.mail import setup as mail_setup
+from app.modules.mail.alerts_router import router as mail_alerts_router
 from app.modules.mail.router import router as mail_router
 from app.modules.parties import setup as parties_setup
 from app.modules.parties.router import router as parties_router
@@ -127,6 +128,7 @@ ROUTERS = (
     dev_search_router,
     job_scrape_router,
     mail_router,
+    mail_alerts_router,
 )
 
 

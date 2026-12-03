@@ -54,6 +54,9 @@ class Settings(BaseSettings):
     # server, and their mailbox connects by itself. Empty: off (set it once everyone's mailbox exists).
     mail_login_domain: str = ""
 
+    # The site's own address (https://chonryong.com), for links in the emails it sends. Empty: no links.
+    public_url: str = ""
+
     log_json: bool = False
     log_level: str = "INFO"
 

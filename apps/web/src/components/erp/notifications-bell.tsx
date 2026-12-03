@@ -1,8 +1,11 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Bell } from "lucide-react";
+import { Bell, Mail } from "lucide-react";
 import Link from "next/link";
+import { useState } from "react";
+
+import { NotificationEmailDialog } from "@/components/erp/notification-email-dialog";
 
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -10,7 +13,8 @@ import { api } from "@/lib/api";
 import type { Notifications } from "@/lib/types";
 import { cn, formatDateTime } from "@/lib/utils";
 
-/** Reminders, leave decisions and failed system checks. Polls every minute. */
+/** Reminders, leave decisions and failed system checks. Polls every minute. Email settings: which of them also come by
+ * email (components/erp/notification-email-dialog.tsx). */
 export function NotificationsBell() {
   const qc = useQueryClient();
   const q = useQuery({
@@ -23,7 +27,9 @@ export function NotificationsBell() {
     onSuccess: () => qc.invalidateQueries({ queryKey: ["notifications"] }),
   });
   const unread = q.data?.unread ?? 0;
+  const [emailOpen, setEmailOpen] = useState(false);
   return (
+    <>
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button variant="ghost" size="icon" aria-label={unread ? `Notifications, ${unread} unread` : "Notifications"} className="relative">
@@ -56,7 +62,13 @@ export function NotificationsBell() {
             </DropdownMenuItem>
           ))
         )}
+        <DropdownMenuSeparator />
+        <DropdownMenuItem onSelect={() => setEmailOpen(true)} className="text-sm text-muted-foreground">
+          <Mail className="size-4" aria-hidden /> Email settings
+        </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
+    <NotificationEmailDialog open={emailOpen} onOpenChange={setEmailOpen} />
+    </>
   );
 }

@@ -116,6 +116,9 @@ export type BidSheetTab = S["SheetTabOut"];
 // Settings → AI
 export type AiSettings = S["AiSettingsOut"];
 export type AiTest = S["AiTestOut"];
+export type NotificationSender = S["NotificationSenderOut"];
+export type NotificationSenderTest = S["NotificationSenderTestOut"];
+export type EmailPrefs = S["EmailPrefsOut"];
 export type WeeklyInsightState = S["InsightState"];
 export type GithubToken = S["TokenOut"];
 export type SharedGithubToken = S["SharedTokenOut"];

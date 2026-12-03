@@ -53,6 +53,7 @@ import {
   ShieldCheck,
   SlidersHorizontal,
   Sparkles,
+  BellRing,
   SquareFunction,
   Tags,
   Target,
@@ -256,6 +257,7 @@ export const NAV: NavSection[] = [
       // One entry for the three; the screen shows them as tabs (settings/(money)/layout.tsx).
       { label: "Finance Setup", href: "/settings/currencies", icon: Coins, hideForHire: true, tabs: MONEY_TABS },
       { label: "AI", href: "/settings/ai", icon: Sparkles, anyOf: ["settings.manage"] },
+      { label: "Notifications", href: "/settings/notifications", icon: BellRing, anyOf: ["settings.manage"] },
       // One entry for both; the screen shows them as tabs (settings/(data)/layout.tsx).
       { label: "Data & Backups", href: "/settings/imports", icon: DatabaseBackup, anyOf: ["imports.manage", "backups.manage"], tabs: DATA_TABS },
       { label: "Audit Log", href: "/settings/audit-logs", icon: History, anyOf: ["audit.read"] },

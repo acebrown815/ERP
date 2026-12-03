@@ -13,7 +13,7 @@ from sqlalchemy import BigInteger, CheckConstraint, ForeignKey, Index, Integer, 
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.core.db import Base, Timestamps, UUIDPk
+from app.core.db import Authored, Base, Timestamps, UUIDPk
 
 ACCOUNT_STATUSES = ("syncing", "ok", "error")
 FOLDER_ROLES = ("inbox", "sent", "drafts", "trash", "junk", "archive")
@@ -87,3 +87,33 @@ class MailMessage(UUIDPk, Base):
     body_text: Mapped[str] = mapped_column(Text, default="")
     body_html: Mapped[str] = mapped_column(Text, default="")  # already cleaned (parse.py)
     attachments: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list)
+
+
+class MailSender(UUIDPk, Authored, Base):
+    """The mailbox notification emails are sent from (Settings -> Notifications). Single row. It signs in as
+    `username` (e.g. admin@chonryong.com) and sends as `from_address`, which may be an alias of it
+    (notifications@chonryong.com). The password is stored encrypted (crypto.py) and never returned."""
+
+    __tablename__ = "mail_sender"
+    __table_args__ = (CheckConstraint("singleton", name="singleton_true"),)
+
+    singleton: Mapped[bool] = mapped_column(default=True, unique=True)
+    enabled: Mapped[bool] = mapped_column(default=False)
+    from_address: Mapped[str] = mapped_column(String(254))
+    from_name: Mapped[str] = mapped_column(String(200), default="")
+    username: Mapped[str] = mapped_column(String(254))
+    password_encrypted: Mapped[bytes | None] = mapped_column(LargeBinary)
+    last_sent_at: Mapped[datetime | None]
+    last_error: Mapped[str | None] = mapped_column(Text)
+    last_error_at: Mapped[datetime | None]
+    version: Mapped[int] = mapped_column(default=1)
+
+
+class NotificationEmailPrefs(Base):
+    """Which notifications one person gets by email too: {kind group: on/off}, only the ones they changed; the
+    rest follow alerts.GROUPS' defaults."""
+
+    __tablename__ = "notification_email_prefs"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    groups: Mapped[dict[str, bool]] = mapped_column(JSONB, default=dict)

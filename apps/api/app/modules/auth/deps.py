@@ -26,6 +26,7 @@ RESTRICTED_ROUTES: tuple[tuple[str, re.Pattern[str]], ...] = tuple(
         ("GET", "/employees/me"),
         ("GET", "/notifications"),
         ("POST", "/notifications/read"),
+        ("GET,PUT", "/notifications/email"),  # which notifications they get by email too
         ("GET", "/calendar/feed"),
         # What their screens need to display things; cut down further by those routes.
         ("GET", "/settings/company"),

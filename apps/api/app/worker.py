@@ -6,7 +6,8 @@
 - alongside, in its own loop: each connected mailbox's Inbox is watched (IMAP IDLE), so new mail is copied the
   moment it arrives
 - every minute: calendar reminders, "due today" task notices, and weekly reports (Friday's reminder, Monday's
-  missing reports to their managers)
+  missing reports to their managers); then notifications still unread after 10 minutes go out by email too
+  (Settings -> Notifications)
 - nightly (after 02:00 company time): consistency checks, the Watchlist (new serious findings notify finance and
   administrators), customers with no payment, open project or edit for the set period marked inactive (Settings →
   Company), then an automatic backup (Settings → Backups), removing
@@ -79,6 +80,16 @@ async def reminders_job() -> int:
         now = datetime.now(UTC)
         sent = await calendar.send_reminders(session, now)
         sent += await work_reports.send_reminders(session, now)
+        await session.commit()
+    return sent
+
+
+async def notification_email_job() -> int:
+    """Notifications still unread after 10 minutes, by email too (Settings -> Notifications)."""
+    from app.modules.mail import api as mail
+
+    async with SessionLocal() as session:
+        sent = await mail.email_due(session)
         await session.commit()
     return sent
 
@@ -232,6 +243,10 @@ async def run() -> None:
                 await reminders_job()
             except Exception:
                 log.exception("worker.reminders_failed")
+            try:
+                await notification_email_job()
+            except Exception:
+                log.exception("worker.notification_email_failed")
             try:
                 local_now = datetime.now(await company_timezone())
                 if nightly_due(local_now, last_nightly):

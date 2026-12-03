@@ -831,6 +831,19 @@ async def unread_count(session: AsyncSession, user_id: uuid.UUID) -> int:
     ).scalar_one()
 
 
+async def to_email(session: AsyncSession, *, created_before: datetime, limit: int = 500) -> list[Notification]:
+    """Notifications not yet decided on for email (Notification.email_state), created before `created_before`,
+    oldest first and locked, so two workers never send the same one. The caller sets email_state on each."""
+    stmt = (
+        select(Notification)
+        .where(Notification.email_state.is_(None), Notification.created_at <= created_before)
+        .order_by(Notification.created_at)
+        .limit(limit)
+        .with_for_update(skip_locked=True)
+    )
+    return list((await session.execute(stmt)).scalars())
+
+
 async def mark_read(session: AsyncSession, user_id: uuid.UUID, ids: list[uuid.UUID] | None) -> None:
     stmt = sql_update(Notification).where(Notification.user_id == user_id, Notification.read_at.is_(None))
     if ids is not None:

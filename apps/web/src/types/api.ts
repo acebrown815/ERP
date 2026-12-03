@@ -4396,6 +4396,62 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/settings/notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Sender */
+        get: operations["get_sender_api_v1_settings_notifications_get"];
+        /** Save Sender */
+        put: operations["save_sender_api_v1_settings_notifications_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/settings/notifications/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Test Sender
+         * @description Sends a sample notification email to the administrator's own address.
+         */
+        post: operations["test_sender_api_v1_settings_notifications_test_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/notifications/email": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Email Prefs */
+        get: operations["get_email_prefs_api_v1_notifications_email_get"];
+        /** Save Email Prefs */
+        put: operations["save_email_prefs_api_v1_notifications_email_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/health": {
         parameters: {
             query?: never;
@@ -6308,6 +6364,33 @@ export interface components {
             reports: number;
             /** Rows */
             rows: components["schemas"]["ProjectRow"][];
+        };
+        /** EmailGroupOut */
+        EmailGroupOut: {
+            /** Key */
+            key: string;
+            /** Label */
+            label: string;
+            /** Description */
+            description: string;
+            /** On */
+            on: boolean;
+        };
+        /** EmailPrefsIn */
+        EmailPrefsIn: {
+            /** Groups */
+            groups: {
+                [key: string]: boolean;
+            };
+        };
+        /** EmailPrefsOut */
+        EmailPrefsOut: {
+            /** Email */
+            email: string;
+            /** Sender On */
+            sender_on: boolean;
+            /** Groups */
+            groups: components["schemas"]["EmailGroupOut"][];
         };
         /** EmailSourcesOut */
         EmailSourcesOut: {
@@ -9086,6 +9169,54 @@ export interface components {
             created_at: string;
             /** Read At */
             read_at: string | null;
+        };
+        /** NotificationSenderIn */
+        NotificationSenderIn: {
+            /** Version */
+            version?: number | null;
+            /** Enabled */
+            enabled: boolean;
+            /** From Address */
+            from_address: string;
+            /**
+             * From Name
+             * @default
+             */
+            from_name: string;
+            /** Username */
+            username: string;
+            /** Password */
+            password?: string | null;
+        };
+        /** NotificationSenderOut */
+        NotificationSenderOut: {
+            /** Enabled */
+            enabled: boolean;
+            /** From Address */
+            from_address: string;
+            /** From Name */
+            from_name: string;
+            /** Username */
+            username: string;
+            /** Has Password */
+            has_password: boolean;
+            /** Last Sent At */
+            last_sent_at: string | null;
+            /** Last Error */
+            last_error: string | null;
+            /** Last Error At */
+            last_error_at: string | null;
+            /** Links To */
+            links_to: string | null;
+            /** Version */
+            version: number | null;
+        };
+        /** NotificationSenderTestOut */
+        NotificationSenderTestOut: {
+            /** Ok */
+            ok: boolean;
+            /** Message */
+            message: string;
         };
         /** NotificationsOut */
         NotificationsOut: {
@@ -21824,6 +21955,132 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MailAddressOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_sender_api_v1_settings_notifications_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationSenderOut"];
+                };
+            };
+        };
+    };
+    save_sender_api_v1_settings_notifications_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NotificationSenderIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationSenderOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    test_sender_api_v1_settings_notifications_test_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationSenderTestOut"];
+                };
+            };
+        };
+    };
+    get_email_prefs_api_v1_notifications_email_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmailPrefsOut"];
+                };
+            };
+        };
+    };
+    save_email_prefs_api_v1_notifications_email_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmailPrefsIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmailPrefsOut"];
                 };
             };
             /** @description Validation Error */

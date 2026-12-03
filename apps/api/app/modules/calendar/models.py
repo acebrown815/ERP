@@ -2,7 +2,7 @@ import uuid
 from datetime import date, datetime
 from typing import Any
 
-from sqlalchemy import CheckConstraint, ForeignKey, Index, String, Text, UniqueConstraint, func
+from sqlalchemy import CheckConstraint, ForeignKey, Index, String, Text, UniqueConstraint, func, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -91,6 +91,7 @@ class Notification(UUIDPk, Base):
     __table_args__ = (
         UniqueConstraint("dedupe_key"),
         Index("ix_notifications_user_unread", "user_id", "read_at"),
+        Index("ix_notifications_to_email", "created_at", postgresql_where=text("email_state IS NULL")),
     )
 
     user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
@@ -102,3 +103,7 @@ class Notification(UUIDPk, Base):
     data: Mapped[dict[str, Any]] = mapped_column(default=dict)
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
     read_at: Mapped[datetime | None]
+    # Emailed too (the mail module decides, Settings -> Notifications): None while not yet decided, then "sent" or
+    # "skipped" (read in the app first, not wanted by email, too old, no sender set up).
+    email_state: Mapped[str | None] = mapped_column(String(10))
+    emailed_at: Mapped[datetime | None]

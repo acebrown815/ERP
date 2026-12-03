@@ -34,6 +34,7 @@ services:
       ERP_MAIL_LOGIN_DOMAIN: ${ERP_MAIL_LOGIN_DOMAIN-${ERP_DOMAIN:-}}
       ERP_MAIL_IMAP_HOST: ${ERP_MAIL_IMAP_HOST:-mail.privateemail.com}
       ERP_MAIL_SMTP_HOST: ${ERP_MAIL_SMTP_HOST:-mail.privateemail.com}
+      ERP_PUBLIC_URL: https://${ERP_DOMAIN:-localhost}  # links in notification emails
     depends_on:
       postgres:
         condition: service_healthy
