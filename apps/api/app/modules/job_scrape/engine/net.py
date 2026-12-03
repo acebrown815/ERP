@@ -10,6 +10,7 @@ per platform, not per company. Thread-safe: the crawl calls it from many threads
 """
 
 import itertools
+import random
 import threading
 import time
 from collections.abc import Callable
@@ -102,7 +103,8 @@ class Pool:
         now = time.monotonic()
         n = len(self.exits)
         with self._lock:
-            turn = self._turns.setdefault(site, itertools.count())
+            # From a random place, so the many sites with only a few requests don't all start on the first proxies.
+            turn = self._turns.setdefault(site, itertools.count(random.randrange(n)))
         start = next(turn)
         for i in range(n):
             exit = self.exits[(start + i) % n]

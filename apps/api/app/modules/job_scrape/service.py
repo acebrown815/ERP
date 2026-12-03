@@ -179,6 +179,34 @@ async def active_run(session: AsyncSession) -> JobScrapeRun | None:
     ).scalar_one_or_none()
 
 
+@dataclass
+class ProxyTraffic:
+    requests: int = 0
+    blocked: int = 0  # a job site refused it (403 / 429)
+    failed: int = 0  # the proxy itself didn't carry the request
+
+
+async def proxy_traffic(session: AsyncSession, since: datetime) -> dict[str, ProxyTraffic]:
+    """Requests each proxy carried for the scrapes running since `since` (one still running, or that finished
+    after it), by proxy id. A scrape counts whole, even the part before `since`: runs keep only their totals."""
+    rows = await session.execute(
+        select(JobScrapeRun.proxies).where(
+            JobScrapeRun.started_at.is_not(None),
+            (JobScrapeRun.finished_at.is_(None)) | (JobScrapeRun.finished_at >= since),
+        )
+    )
+    out: dict[str, ProxyTraffic] = {}
+    for (exits,) in rows:
+        for e in exits or []:
+            if not isinstance(e, dict) or not e.get("id"):
+                continue  # the server's own address
+            t = out.setdefault(str(e["id"]), ProxyTraffic())
+            t.requests += int(e.get("requests") or 0)
+            t.blocked += int(e.get("blocked") or 0)
+            t.failed += int(e.get("failed") or 0)
+    return out
+
+
 async def start_run(
     session: AsyncSession, *, user_id: uuid.UUID | None, trigger: Literal["manual", "schedule"] = "manual"
 ) -> JobScrapeRun:

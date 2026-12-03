@@ -10583,6 +10583,7 @@ export interface components {
              */
             tokens: number;
             usage?: components["schemas"]["ProxyUsageOut"] | null;
+            scraper?: components["schemas"]["ScraperUsageOut"] | null;
         };
         /**
          * ProxyUsageOut
@@ -11268,6 +11269,18 @@ export interface components {
             paid: string;
             /** Balance */
             balance: string;
+        };
+        /**
+         * ScraperUsageOut
+         * @description What the job scraper sent through the proxy, in the scrapes of the last 24 hours.
+         */
+        ScraperUsageOut: {
+            /** Requests */
+            requests: number;
+            /** Blocked */
+            blocked: number;
+            /** Failed */
+            failed: number;
         };
         /** SearchesTodayOut */
         SearchesTodayOut: {

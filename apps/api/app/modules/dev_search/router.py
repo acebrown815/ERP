@@ -26,6 +26,7 @@ from app.modules.auth.api import CurrentUser, active_user_ids, get_user, require
 from app.modules.dev_search import contactout, proxies, service, sheets
 from app.modules.dev_search.audit_log import record
 from app.modules.dev_search.models import DevSearchRun, DevSheetExport
+from app.modules.job_scrape import api as job_scrape
 from app.modules.settings import api as settings
 
 router = APIRouter(prefix="/dev-search", tags=["dev-search"])
@@ -1000,6 +1001,14 @@ class ProxyUsageOut(BaseModel):
     state: Literal["unused", "healthy", "often_limited", "blocked", "failing"]
 
 
+class ScraperUsageOut(BaseModel):
+    """What the job scraper sent through the proxy, in the scrapes of the last 24 hours."""
+
+    requests: int
+    blocked: int  # a job site refused it (403 / 429)
+    failed: int  # the proxy itself couldn't carry the request
+
+
 class ProxyOut(BaseModel):
     """A proxy, as everyone sees it: never its password or full address."""
 
@@ -1016,6 +1025,7 @@ class ProxyOut(BaseModel):
     resting_until: datetime | None = None  # given to no token until then, after problems (last_error says which)
     tokens: int = 0  # GitHub tokens whose requests go through it
     usage: ProxyUsageOut | None = None
+    scraper: ScraperUsageOut | None = None
 
 
 class ProxiesOut(BaseModel):
@@ -1027,6 +1037,7 @@ async def _proxies_out(session: AsyncSession, user: CurrentUser) -> ProxiesOut:
     rows = await proxies.all_proxies(session)
     usage = await proxies.health(session)
     tokens = await proxies.token_counts(session)
+    scraped = await job_scrape.proxy_traffic(session, datetime.now(UTC) - proxies.STATS_WINDOW)
     items = []
     for p in rows:
         h = usage.get(p.id, proxies.Health())
@@ -1035,6 +1046,8 @@ async def _proxies_out(session: AsyncSession, user: CurrentUser) -> ProxiesOut:
         out.usage = ProxyUsageOut(
             requests=h.requests, limited=h.limited, blocked=h.blocked, failed=h.failed, state=h.state
         )
+        s = scraped.get(str(p.id), job_scrape.ProxyTraffic())
+        out.scraper = ScraperUsageOut(requests=s.requests, blocked=s.blocked, failed=s.failed)
         items.append(out)
     return ProxiesOut(items=items, can_manage=proxies.can_manage(user))
 

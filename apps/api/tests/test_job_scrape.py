@@ -43,7 +43,8 @@ def test_a_proxy_a_site_refuses_rests_for_that_site_and_the_request_goes_through
     rested: list[tuple[str, str, str]] = []
     a, b = _exit("a", refuses_workday), _exit("b", fine)
     pool = net.Pool([a, b], on_rest=lambda *x: rested.append(x))
-    assert pool.get("https://acme.wd1.myworkdayjobs.com/jobs").status_code == 200
+    for _ in range(2):  # each site starts its turns at a random proxy: one of two in a row goes to a
+        assert pool.get("https://acme.wd1.myworkdayjobs.com/jobs").status_code == 200
     assert rested == [("a", "myworkdayjobs.com", "refused it (HTTP 429)")]
     # Resting for Workday only: Workday goes to b every time, Greenhouse is still shared by both.
     seen.clear()
@@ -67,6 +68,47 @@ def test_a_proxy_that_cant_be_reached_rests_and_when_all_refuse_the_last_answer_
     assert answer.status_code == 403  # the fetcher's own handling of 403 still applies
     assert (a.failed, b.blocked) == (1, 1)
     assert a.resting("lever.co", 1e18) is False and a.rest_until["lever.co"] > 0
+
+
+def test_many_small_sites_are_spread_over_all_the_proxies() -> None:
+    # Each site takes its turns from a random proxy: sites with one request each don't all go to the first one.
+    exits = [_exit(str(i), lambda r: httpx.Response(200, json={})) for i in range(10)]
+    pool = net.Pool(exits)
+    for i in range(300):
+        pool.get(f"https://careers.company{i}.com/jobs")
+    counts = [e.requests for e in exits]
+    assert sum(counts) == 300 and min(counts) > 0 and max(counts) < 100, counts
+
+
+async def test_the_proxies_page_shows_what_the_job_scraper_sent_through_each(admin: httpx.AsyncClient) -> None:
+    now = datetime.now(UTC)
+    async with SessionLocal() as s:
+        admin_id = admin.user_id  # type: ignore[attr-defined]
+        used = await dev_search.create_proxy(s, actor_id=admin_id, label="Used", url="http://u:p@10.0.0.1:3128")
+        idle = await dev_search.create_proxy(s, actor_id=admin_id, label="Idle", url="http://u:p@10.0.0.2:3128")
+
+        def run(started: datetime, finished: datetime | None, requests: int) -> JobScrapeRun:
+            exits = [
+                {"id": str(used.id), "label": "Used", "requests": requests, "blocked": 1, "failed": 2},
+                {"id": None, "label": "Direct", "requests": 50, "blocked": 0, "failed": 0},
+            ]
+            status = "done" if finished else "running"
+            return JobScrapeRun(
+                status=status, platforms=["lever"], started_at=started, finished_at=finished, proxies=exits
+            )
+
+        s.add_all(
+            [
+                run(now - timedelta(hours=3), now - timedelta(hours=2), 100),
+                run(now - timedelta(minutes=5), None, 20),  # still running
+                run(now - timedelta(days=3), now - timedelta(days=3), 999),  # too long ago
+            ]
+        )
+        await s.commit()
+    items = {p["label"]: p for p in (await admin.get("/api/v1/dev-search/proxies")).json()["items"]}
+    assert items["Used"]["scraper"] == {"requests": 120, "blocked": 2, "failed": 4}
+    assert items["Idle"]["scraper"] == {"requests": 0, "blocked": 0, "failed": 0}
+    assert idle.id != used.id
 
 
 # ---- a run, end to end -------------------------------------------------------------------------------------------

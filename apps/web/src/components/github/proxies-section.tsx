@@ -54,7 +54,7 @@ function lastCheck(p: GithubProxy) {
 type Usage = NonNullable<GithubProxy["usage"]>;
 
 const HEALTH: Record<Usage["state"], { label: string; variant: "success" | "warning" | "destructive" | "muted"; tip: string }> = {
-  unused: { label: "Not used", variant: "muted", tip: "No GitHub requests went through it in the last 24 hours" },
+  unused: { label: "No GitHub use", variant: "muted", tip: "No GitHub requests went through it in the last 24 hours (the job scraper may still use it: see the next column)" },
   healthy: { label: "Healthy", variant: "success", tip: "GitHub answered normally" },
   often_limited: { label: "Often limited", variant: "warning", tip: "GitHub's rate limits hit often: searches slow down by themselves; consider fewer searches at once" },
   blocked: { label: "Blocked", variant: "destructive", tip: "GitHub refused this address (HTTP 451, or 403 without a limit): consider another proxy" },
@@ -78,6 +78,18 @@ function usageCell(u: GithubProxy["usage"]) {
           {u.failed > 0 && <> · <span className="text-destructive">{n(u.failed)} failed</span></>}
         </span>
       )}
+    </span>
+  );
+}
+
+/** What the job scraper sent through it, in the scrapes of the last 24 hours. */
+function scraperCell(s: GithubProxy["scraper"]) {
+  if (!s || !s.requests) return <span className="text-muted-foreground">—</span>;
+  return (
+    <span className="text-xs text-muted-foreground">
+      <span className="tabular-nums text-sm text-foreground">{s.requests.toLocaleString()}</span> requests
+      {s.blocked > 0 && <> · <span className="text-amber-600 dark:text-amber-500" title="A job site refused it (403 / 429); it rested for that site">{s.blocked.toLocaleString()} refused</span></>}
+      {s.failed > 0 && <> · <span className="text-destructive" title="The proxy itself couldn't carry the request">{s.failed.toLocaleString()} failed</span></>}
     </span>
   );
 }
@@ -172,6 +184,7 @@ export function ProxiesSection() {
             <CardDescription>
               Each GitHub token is given its own proxy (the one carrying the fewest tokens) and keeps it, so GitHub always sees an account at the same address. A token moves to another proxy by itself when its proxy can&apos;t carry requests, GitHub refuses its address, its last check failed, or it carried too much in the last 10 minutes. A proxy with problems rests for a while (longer each time); a check that works ends its rest.
               {" "}A token at GitHub&apos;s rate limit keeps its proxy and waits: the limits are per account, so another address can&apos;t help, and an account hopping addresses is what GitHub&apos;s abuse detection looks for.
+              {" "}The job scraper (Bidding → Job scraper) uses all of them in turn, whatever tokens they carry.
               {" "}Only scheme, host and port are shown; the password is stored encrypted.
               {!manage && " Anyone with GitHub access can check them; only an administrator can add or remove one."}
             </CardDescription>
@@ -204,7 +217,8 @@ export function ProxiesSection() {
                   <TR>
                     <TH style={{ width: 180 }}>Name</TH>
                     <TH>Address</TH>
-                    <TH style={{ width: 250 }} title="How GitHub answered through it">Last 24 hours</TH>
+                    <TH style={{ width: 250 }} title="How GitHub answered through it">GitHub, last 24 hours</TH>
+                    <TH style={{ width: 190 }} title="Requests the job scraper sent through it, in the scrapes of the last 24 hours">Job scraper, 24 hours</TH>
                     <TH style={{ width: 230 }}>Status</TH>
                     <TH style={{ width: 90 }} title="GitHub tokens whose requests go through it">Tokens</TH>
                     <TH style={{ width: manage ? 96 : 56 }} />
@@ -216,6 +230,7 @@ export function ProxiesSection() {
                       <TD className="overflow-hidden"><p className="truncate font-medium" title={p.label}>{p.label}</p></TD>
                       <TD className="overflow-hidden"><p className="truncate font-mono text-xs" title={p.address}>{p.address}</p></TD>
                       <TD className="overflow-hidden">{usageCell(p.usage)}</TD>
+                      <TD className="overflow-hidden">{scraperCell(p.scraper)}</TD>
                       <TD className="overflow-hidden">{lastCheck(p)}</TD>
                       <TD className="tabular-nums">{p.tokens ? p.tokens.toLocaleString() : <span className="text-muted-foreground">—</span>}</TD>
                       <TD className="whitespace-nowrap text-right">
