@@ -95,3 +95,45 @@ async def test_time_against_income_per_project(client_as: ClientFactory) -> None
 
     # Without an employee record (or either permission), nothing.
     assert (await (await client_as("employee")).get(f"{API}/reports/project-effectiveness")).status_code == 403
+
+
+async def test_an_employee_compares_their_projects_with_everyones_without_names(client_as: ClientFactory) -> None:
+    """Ana earns 4,000 a person-week on Alpha and 500 on Beta. Ben, Cy and Di each earn 1,000, 2,000 and 3,000 a
+    person-week on a project of their own. Ana sees where hers rank among all five, and no one's names."""
+    finance = await client_as("finance_manager")
+    ana_user = await client_as("employee")
+    ana = await employee("Ana", user_id=ana_user.user_id)  # type: ignore[attr-defined]
+    ben, cy, di = await employee("Ben"), await employee("Cy"), await employee("Di")
+    acme = await customer("Acme")
+    alpha, beta = await project("Alpha", acme, [(ana, D(100))]), await project("Beta", acme, [(ana, D(100))])
+    theirs = [(ben, await project("Gamma", acme, [(ben, D(100))]), "4000.00")]
+    theirs.append((cy, await project("Eps", acme, [(cy, D(100))]), "8000.00"))
+    theirs.append((di, await project("Zeta", acme, [(di, D(100))]), "12000.00"))
+    for proj, amount in ((alpha, "8000.00"), (beta, "1000.00"), *((p, a) for _e, p, a in theirs)):
+        body = await receipt_body(party_id=acme, project_id=proj, posting_date="2026-10-20", amount=amount)
+        await create_and_submit(finance, body)
+    params = {"from": "2026-10-01", "to": "2026-11-10", "compare": "true"}
+    for week in WEEKS:
+        await report(ana, week, "Work.", (alpha, beta), shares=(50, 50))
+        await report(ben, week, "Work.", (theirs[0][1],), shares=(100,))
+
+    # Only Ben besides her: still compared, however few.
+    few = (await ana_user.get(f"{API}/reports/project-effectiveness", params=params)).json()
+    assert (few["benchmark"]["count"], few["benchmark"]["people"]) == (3, 2)
+    assert {x["name"]: x["rank_pct"] for x in few["rows"]} == {"Alpha": 67, "Beta": 0}
+
+    for week in WEEKS:
+        for emp, proj, _a in theirs[1:]:
+            await report(emp, week, "Work.", (proj,), shares=(100,))
+    r = (await ana_user.get(f"{API}/reports/project-effectiveness", params=params)).json()
+    b = r["benchmark"]
+    assert (b["count"], b["people"]) == (5, 4)
+    assert (D(b["bottom_quarter"]), D(b["median"]), D(b["top_quarter"])) == (D(750), D(2000), D(3500))
+    assert {x["name"]: x["rank_pct"] for x in r["rows"]} == {"Alpha": 80, "Beta": 0}
+    # Still only her own projects, and no names but hers.
+    assert {x["name"] for x in r["rows"]} == {"Alpha", "Beta"}
+    assert "Ben" not in str(r) and "Gamma" not in str(r)
+    # Not asked: nothing extra. Finance sees every project already: no yardstick there.
+    plain = (await ana_user.get(f"{API}/reports/project-effectiveness", params={"from": "2026-10-01"})).json()
+    assert plain["benchmark"] is None
+    assert (await finance.get(f"{API}/reports/project-effectiveness", params=params)).json()["benchmark"] is None

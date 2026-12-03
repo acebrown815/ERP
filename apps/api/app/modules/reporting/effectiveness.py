@@ -7,6 +7,10 @@ without one split what the others leave (work_reports.split_week). Hours are an 
 Each project with enough time is judged by its income per person-week against the middle (median) of the projects
 that earn: strong at 1.5 times it or more, weak under half of it; no income when it took time and brought nothing in.
 Projects without a customer are internal and not judged; income with no time reported is shown as such.
+
+An employee sees their own projects only. Asked to compare (compare=true), they also get the company's yardstick,
+without names: every person's revenue credited from a project over their own time on it, for each person and project
+with enough time; its middle and quarters, and where each of their projects ranks. None when no project qualifies.
 """
 
 import statistics
@@ -73,9 +77,22 @@ class ProjectRow(BaseModel):
     income_per_week: Decimal | None  # per person-week
     time_pct: Decimal  # of all the time reported
     income_pct: Decimal  # of all the income
+    # compare=true, own view: the share (0-100) of everyone's projects this one earns more per person-week than
+    rank_pct: int | None = None
     verdict: Verdict
     people: list[PersonTime]
     months: list[MonthPoint]
+
+
+class Benchmark(BaseModel):
+    """Everyone's projects, without names: each person's credited revenue from a project per person-week of their own
+    time on it."""
+
+    count: int  # person-and-project pairs in it
+    people: int
+    bottom_quarter: Decimal
+    median: Decimal
+    top_quarter: Decimal
 
 
 class EffectivenessOut(BaseModel):
@@ -92,6 +109,8 @@ class EffectivenessOut(BaseModel):
     median_per_week: Decimal | None  # the middle project's, the yardstick for the verdicts
     reports: int
     rows: list[ProjectRow]
+    # compare=true in the own view: the company's yardstick (None: no project in the range to compare with)
+    benchmark: Benchmark | None = None
 
 
 def verdict(
@@ -146,6 +165,50 @@ async def _credited(
     return out
 
 
+async def _everyones(
+    session: AsyncSession, date_from: date, date_to: date, time: list[Any]
+) -> list[tuple[uuid.UUID, Decimal]]:
+    """(employee, credited revenue per person-week) for each person and customer project with enough of their time
+    and some revenue credited to them from it in the range."""
+    weeks: dict[tuple[uuid.UUID, uuid.UUID], Decimal] = defaultdict(lambda: ZERO)
+    for t in time:
+        weeks[(t.employee_id, t.project_id)] += t.weeks
+    credited = {
+        (emp, pid): amount
+        for emp, pid, amount, _n in await attribution.employee_project_totals(
+            session, date_from=date_from, date_to=date_to
+        )
+        if pid is not None and amount
+    }
+    pairs = [k for k, w in weeks.items() if w >= MIN_WEEKS and credited.get(k, ZERO) > 0]
+    ids = {pid for _e, pid in pairs}
+    stmt = projects.list_stmt(q=None, status=None, customer_party_id=None, only_ids=ids)
+    with_customer = {p.id for p in (await session.execute(stmt)).scalars() if p.customer_party_id} if ids else set()
+    return [(emp, credited[(emp, pid)] / weeks[(emp, pid)]) for emp, pid in pairs if pid in with_customer]
+
+
+def _benchmark(values: list[tuple[uuid.UUID, Decimal]]) -> Benchmark | None:
+    people = {e for e, _v in values}
+    if not values:
+        return None
+    figures = sorted(v for _e, v in values)
+    q1, q2, q3 = statistics.quantiles(figures, n=4) if len(figures) > 1 else (figures[0],) * 3
+    cent = Decimal("0.01")
+    return Benchmark(
+        count=len(figures),
+        people=len(people),
+        bottom_quarter=Decimal(q1).quantize(cent),
+        median=Decimal(q2).quantize(cent),
+        top_quarter=Decimal(q3).quantize(cent),
+    )
+
+
+def _rank(value: Decimal | None, figures: list[Decimal]) -> int | None:
+    if value is None or not figures:
+        return None
+    return round(100 * sum(1 for f in figures if f < value) / len(figures))
+
+
 def _pct(part: Decimal, whole: Decimal) -> Decimal:
     return (part * 100 / whole).quantize(Decimal("0.1")) if whole > 0 else ZERO
 
@@ -155,13 +218,15 @@ async def project_effectiveness(
     date_from: FromDate = None,
     date_to: ToDate = None,
     format: Format = "json",
+    compare: bool = False,
     user: CurrentUser = Depends(require_any("projects.read_financials", "reports.my_performance")),
     session: AsyncSession = Depends(get_session),
 ) -> Any:
     """Per project: time from weekly reports against income, in the range (weeks starting in it; default: the last
     six months). With project financials (finance): every project, everyone's time, all its income. Otherwise
     (reports.my_performance, an employee): the projects they worked on or earned from, their own time, and the
-    revenue credited to them, as in their other reports; the verdicts compare their own projects."""
+    revenue credited to them, as in their other reports; the verdicts compare their own projects. compare=true adds,
+    for them, the company's yardstick without names (see the module's docstring)."""
     today = await settings.today(session)
     date_to = date_to or today
     date_from = date_from or _month(date_to - timedelta(days=30 * (DEFAULT_MONTHS - 1)))
@@ -170,6 +235,12 @@ async def project_effectiveness(
 
     time = await work_reports.time_by_project(session, date_from, date_to)
     hours = await tasks.hours_by_employee_project(session, date_from=date_from, date_to=date_to)
+    benchmark: Benchmark | None = None
+    figures: list[Decimal] = []
+    if me is not None and compare:
+        everyone = await _everyones(session, date_from, date_to, time)
+        benchmark = _benchmark(everyone)
+        figures = sorted(v for _e, v in everyone) if benchmark else []
     if me is None:
         income_days = await payments.project_daily_income(session, date_from=date_from, date_to=date_to)
     else:
@@ -243,6 +314,7 @@ async def project_effectiveness(
                 income_per_week=pw,
                 time_pct=_pct(weeks[p.id], total_weeks),
                 income_pct=_pct(income[p.id], total_income),
+                rank_pct=_rank(pw, figures) if p.customer_party_id and weeks[p.id] >= MIN_WEEKS else None,
                 verdict=verdict(
                     customer=p.customer_party_id is not None,
                     person_weeks=weeks[p.id],
@@ -285,4 +357,5 @@ async def project_effectiveness(
         median_per_week=median,
         reports=len({(t.employee_id, t.week_start) for t in time}),
         rows=out,
+        benchmark=benchmark,
     )

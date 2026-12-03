@@ -2264,7 +2264,8 @@ export interface paths {
          * @description Per project: time from weekly reports against income, in the range (weeks starting in it; default: the last
          *     six months). With project financials (finance): every project, everyone's time, all its income. Otherwise
          *     (reports.my_performance, an employee): the projects they worked on or earned from, their own time, and the
-         *     revenue credited to them, as in their other reports; the verdicts compare their own projects.
+         *     revenue credited to them, as in their other reports; the verdicts compare their own projects. compare=true adds,
+         *     for them, the company's yardstick without names (see the module's docstring).
          */
         get: operations["project_effectiveness_api_v1_reports_project_effectiveness_get"];
         put?: never;
@@ -4921,6 +4922,23 @@ export interface components {
             /** Balanced */
             balanced: boolean;
         };
+        /**
+         * Benchmark
+         * @description Everyone's projects, without names: each person's credited revenue from a project per person-week of their own
+         *     time on it.
+         */
+        Benchmark: {
+            /** Count */
+            count: number;
+            /** People */
+            people: number;
+            /** Bottom Quarter */
+            bottom_quarter: string;
+            /** Median */
+            median: string;
+            /** Top Quarter */
+            top_quarter: string;
+        };
         /** BidIn */
         BidIn: {
             /**
@@ -6364,6 +6382,7 @@ export interface components {
             reports: number;
             /** Rows */
             rows: components["schemas"]["ProjectRow"][];
+            benchmark?: components["schemas"]["Benchmark"] | null;
         };
         /** EmailGroupOut */
         EmailGroupOut: {
@@ -10586,6 +10605,8 @@ export interface components {
             time_pct: string;
             /** Income Pct */
             income_pct: string;
+            /** Rank Pct */
+            rank_pct?: number | null;
             /**
              * Verdict
              * @enum {string}
@@ -17870,6 +17891,7 @@ export interface operations {
                 from?: string | null;
                 to?: string | null;
                 format?: "json" | "csv" | "xlsx" | "pdf";
+                compare?: boolean;
             };
             header?: never;
             path?: never;

@@ -32,6 +32,14 @@ const VERDICT: Record<Verdict, { label: string; variant: "success" | "outline" |
 };
 const NEEDS_A_LOOK: Verdict[] = ["no_income", "weak"];
 
+// Where one of their projects stands among everyone's (compare): the share of all projects it earns more than.
+function rankLabel(pct: number): string {
+  if (pct >= 75) return "top quarter";
+  if (pct >= 50) return "above the middle";
+  if (pct >= 25) return "below the middle";
+  return "bottom quarter";
+}
+
 const weeks = (v: string | number) => {
   const n = num(v);
   return n === 0 ? "0" : n < 10 ? n.toFixed(1) : Math.round(n).toString();
@@ -43,9 +51,11 @@ export default function ProjectEffectivenessPage() {
   const [only, setOnly] = useState<"all" | "attention">("all");
   // Projects nobody reported time on can't be judged, so they're left out unless asked for.
   const [showUntimed, setShowUntimed] = useState(false);
+  // An employee: their projects against everyone's, without names (the API leaves out whose and which).
+  const [compare, setCompare] = useState(false);
   const q = useQuery({
-    queryKey: ["report-project-effectiveness", range],
-    queryFn: () => api.get<Effectiveness>("/reports/project-effectiveness", range),
+    queryKey: ["report-project-effectiveness", range, compare],
+    queryFn: () => api.get<Effectiveness>("/reports/project-effectiveness", { ...range, ...(compare ? { compare: "true" } : {}) }),
     placeholderData: keepPreviousData,
     enabled: ready,
   });
@@ -59,6 +69,7 @@ export default function ProjectEffectivenessPage() {
   // An employee sees their own projects: their own time, and the revenue credited to them (as in My Performance).
   const own = r?.scope === "own";
   const incomeLabel = own ? "Credited to you" : "Income";
+  const bench = compare && own ? r?.benchmark ?? null : null;
 
   return (
     <>
@@ -109,11 +120,19 @@ export default function ProjectEffectivenessPage() {
           </div>
 
           <Card className="mb-6">
-            <CardHeader>
-              <CardTitle>Where the time goes, and where the money comes from</CardTitle>
-              <CardDescription>
-                {own ? "Each project's share of your time, against its share of the revenue credited to you." : "Each project's share of all the time reported, against its share of all the income."}
-              </CardDescription>
+            <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-3">
+              <div className="flex flex-col gap-1.5">
+                <CardTitle>Where the time goes, and where the money comes from</CardTitle>
+                <CardDescription>
+                  {own ? "Each project's share of your time, against its share of the revenue credited to you." : "Each project's share of all the time reported, against its share of all the income."}
+                </CardDescription>
+              </div>
+              {own && (
+                <div className="flex items-center gap-2 text-sm">
+                  <Checkbox id="compare_all" checked={compare} onChange={(e) => setCompare(e.target.checked)} />
+                  <Label htmlFor="compare_all" className="font-normal" title="Against everyone's projects in the company, without names">Compare with everyone&apos;s projects</Label>
+                </div>
+              )}
             </CardHeader>
             <ul className="flex flex-col gap-3 px-6 pb-6">
               {timed.slice(0, 12).map((x) => (
@@ -122,6 +141,16 @@ export default function ProjectEffectivenessPage() {
                   <div className="flex flex-col gap-1">
                     <Bar pct={num(x.time_pct)} color={SERIES[0]} label={`Time ${x.time_pct}%`} />
                     <Bar pct={num(x.income_pct)} color={SERIES[1]} label={`Income ${x.income_pct}%`} />
+                    {bench && (
+                      <span className="text-xs text-muted-foreground">
+                        {x.income_per_week ? `${formatAmount(x.income_per_week)} ${base} per person-week` : "Nothing per person-week"}
+                        {x.rank_pct != null ? (
+                          <> · <span className={cn("font-medium", x.rank_pct >= 50 ? "text-success" : "text-warning")}>{rankLabel(x.rank_pct)}</span>: more than {x.rank_pct}% of everyone&apos;s projects</>
+                        ) : (
+                          " · not ranked (under a person-week of your time)"
+                        )}
+                      </span>
+                    )}
                   </div>
                 </li>
               ))}
@@ -149,6 +178,7 @@ export default function ProjectEffectivenessPage() {
                   <TH className="text-right" title="Hours logged on the project's tasks in this range, for comparison">Hours logged</TH>
                   <TH className="text-right">{incomeLabel}</TH>
                   <TH className="text-right" title={`${incomeLabel} divided by person-weeks`}>Per person-week</TH>
+                  {bench && <TH title="Against everyone's projects in the company, without names">Against everyone</TH>}
                   {!own && <TH>Who</TH>}
                   <TH title="Per month: time (first) and income">Months</TH>
                 </TR>
@@ -172,6 +202,11 @@ export default function ProjectEffectivenessPage() {
                       <TD className={cn("tabular text-right font-medium", x.verdict === "weak" && "text-warning", x.verdict === "no_income" && "text-destructive")}>
                         {x.income_per_week ? formatAmount(x.income_per_week) : "—"}
                       </TD>
+                      {bench && (
+                        <TD className="whitespace-nowrap text-sm">
+                          {x.rank_pct != null ? <span title={`More than ${x.rank_pct}% of everyone's projects`}>{rankLabel(x.rank_pct)}</span> : <span className="text-muted-foreground">—</span>}
+                        </TD>
+                      )}
                       {!own && (
                         <TD className="max-w-56 text-sm">
                           {x.people.length ? x.people.map((p) => `${p.name} (${weeks(p.person_weeks)})`).join(", ") : <span className="text-muted-foreground">—</span>}
