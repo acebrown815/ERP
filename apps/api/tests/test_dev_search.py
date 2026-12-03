@@ -36,6 +36,7 @@ class FakeGitHub:
         self.secondary: set[str] = set()  # tokens getting a secondary-limit 403 with retry-after
         self.commit_emails: dict[str, str] = {}  # login -> the email on their latest commit in their own repo
         self.blocked: set[str] = set()  # logins whose repository GitHub blocks for legal reasons (HTTP 451)
+        self.tos_blocked: set[str] = set()  # logins whose repository GitHub blocks for its terms (HTTP 403)
         self.commits_failing: dict[str, int] = {}  # login -> how many more times their commit list answers HTTP 500
 
     def handler(self, request: httpx.Request) -> httpx.Response:
@@ -82,6 +83,9 @@ class FakeGitHub:
             login = path.split("/")[2]
             if login in self.blocked:
                 return httpx.Response(451, json={"message": "Repository access blocked"})
+            if login in self.tos_blocked:
+                block = {"reason": "tos", "created_at": "2025-03-28T09:24:59Z", "html_url": "https://github.com/tos"}
+                return httpx.Response(403, json={"message": "Repository access blocked", "block": block})
             if self.commits_failing.get(login, 0) > 0:
                 self.commits_failing[login] -= 1
                 return httpx.Response(500, text="Server Error", headers={"x-github-request-id": "ABCD:1234"})
@@ -784,6 +788,30 @@ async def test_a_repository_blocked_for_legal_reasons_is_skipped_rather_than_ret
     assert [c["login"] for c in (await admin.get(f"{DS}/candidates")).json()["items"]] == ["ann"]
     done = (await admin.get(f"{DS}/runs/{run['id']}")).json()
     assert done["status"] == "done", done
+
+
+async def test_a_repository_blocked_for_its_terms_is_skipped_and_no_token_is_blamed(
+    admin: httpx.AsyncClient, client_as: ClientFactory, gh: FakeGitHub
+) -> None:
+    """GitHub answers HTTP 403 "Repository access blocked" for a repository it took down for its terms (e.g. malware).
+    That is about the repository, not the token: the developer is passed over and every token stays working. (It used
+    to mark each token invalid in turn, as the developer was retried with the next one.)"""
+    await admin.post(f"{DS}/tokens", json={"label": "one", "token": GOOD})
+    me = await sourcer(admin, client_as)
+    await me.post(f"{DS}/tokens", json={"label": "two", "token": SPARE})
+    gh.results = {("Texas", "python"): ["kai", "ann"]}
+    gh.profiles = {"kai": profile("kai"), "ann": profile("ann", "ann@example.com")}
+    gh.commit_emails, gh.tos_blocked = {"kai": "kai@example.com"}, {"kai"}
+    run = (await admin.post(f"{DS}/runs", json={"locations": ["Texas"], "keywords": ["python"]})).json()
+    await steps()
+
+    assert [c["login"] for c in (await admin.get(f"{DS}/candidates")).json()["items"]] == ["ann"]
+    assert (await admin.get(f"{DS}/runs/{run['id']}")).json()["status"] == "done"
+    tokens = (await admin.get(f"{DS}/tokens/everyone")).json()
+    assert {t["label"]: (t["status"], t["last_error"]) for t in tokens} == {"one": ("ok", None), "two": ("ok", None)}
+    blocked = httpx.Response(403, json={"message": "Repository access blocked", "block": {"reason": "tos"}})
+    assert github._reply(blocked, datetime.now(UTC)).kind == "not_found"
+    assert github._reply(httpx.Response(403, json={"message": "Forbidden"}), datetime.now(UTC)).kind == "bad_token"
 
 
 async def test_a_commit_list_github_keeps_failing_on_is_given_up_on_and_shown_in_the_activity_log(

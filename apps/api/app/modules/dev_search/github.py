@@ -275,8 +275,9 @@ def _github_message(response: httpx.Response) -> str:
 
 
 def _repository_blocked(response: httpx.Response) -> bool:
-    """One repository blocked for everyone (e.g. a DMCA takedown): {"message": "Repository access blocked",
-    "block": {...}}. Skipped like a missing one: retrying, or a proxy, can't help."""
+    """One repository blocked for everyone: {"message": "Repository access blocked", "block": {...}}, as HTTP 451 (a
+    DMCA takedown) or HTTP 403 (a terms-of-service block, e.g. malware). Skipped like a missing one: retrying, another
+    token or a proxy can't help, and it says nothing about the token."""
     try:
         body = response.json()
     except ValueError:
@@ -309,7 +310,7 @@ def _reply(response: httpx.Response, now: datetime) -> Reply:
             message="rate limit reached",
             secondary=response.headers.get("x-ratelimit-remaining") != "0",
         )
-    if status in (404, 410, 422) or (status == 451 and _repository_blocked(response)):
+    if status in (404, 410, 422) or (status in (403, 451) and _repository_blocked(response)):
         return Reply("not_found", message=f"HTTP {status}")
     if status == 451:
         # Not one blocked repository: GitHub refuses this server (its address or location, e.g. trade controls).
