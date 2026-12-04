@@ -35,7 +35,7 @@ test("the watchlist names a regular customer who went quiet", async ({ page, pla
   await ctx.dispose();
 
   await signIn(page, "finance@example.com");
-  await page.getByRole("button", { name: "Reports" }).click();
+  await page.getByRole("button", { name: "Performance", exact: true }).click();
   await page.getByRole("link", { name: "Watchlist" }).click();
   await expect(page).toHaveURL(/\/reports\/watchlist$/);
   const card = page.getByRole("listitem").filter({ hasText: "Quiet Client" });

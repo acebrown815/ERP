@@ -18,6 +18,7 @@ test("an employee submits a weekly report; their manager is told, rates it and c
   // Employee A writes this week's report and submits it.
   const alice = await browser.newPage();
   await signIn(alice, "alice@example.com");
+  await alice.getByRole("button", { name: "Performance", exact: true }).click();
   await alice.getByRole("link", { name: "Weekly Report" }).click();
   await expect(alice).toHaveURL(/\/weekly-report$/);
   // The overview first: this week's state and the one thing to do.
@@ -93,7 +94,7 @@ test("an employee submits a weekly report; their manager is told, rates it and c
   // A manager has their own report and their team's, as two tabs.
   await expect(bob.getByText("Your team this week")).toBeVisible();
   await bob.getByRole("navigation", { name: "Weekly report views" }).getByRole("link", { name: "My team" }).click();
-  await expect(bob).toHaveURL(/\/weekly-report\?view=team$/);
+  await expect(bob).toHaveURL(/\/weekly-report\/team$/);
   await expect(bob.getByText("Needs your attention")).toBeVisible();
   await expect(bob.locator("li").filter({ hasText: "Waiting for your rating" })).toContainText("Employee A");
   const row = bob.locator("li").filter({ hasText: "ABC Web Platform" }); // "Everyone this week": projects are listed
@@ -114,9 +115,9 @@ test("an employee submits a weekly report; their manager is told, rates it and c
   await bob.getByLabel("Write a comment").fill("Great week. Flag the payment provider early if it slips.");
   await bob.getByRole("button", { name: "Send" }).click();
   await expect(bob.getByText("Great week. Flag the payment provider early")).toBeVisible();
-  // The old team page's address still works: it opens the team view.
-  await bob.goto("/weekly-report/team");
-  await expect(bob).toHaveURL(/\/weekly-report\?view=team$/);
+  // The old address of the team view still works: it opens the team page.
+  await bob.goto("/weekly-report?view=team");
+  await expect(bob).toHaveURL(/\/weekly-report\/team$/);
   await expect(bob.getByText("Nothing waiting. Everyone's reports are in hand.")).toBeVisible();
   await bob.close();
 

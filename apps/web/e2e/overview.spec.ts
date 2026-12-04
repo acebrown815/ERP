@@ -5,7 +5,7 @@ import { signIn } from "./helpers";
 // Runs first (files run in name order), on the demo data: this month has a 10,000 receipt and a 420.50 expense.
 test("finance sees the overview: headline numbers and findings that link to the detail", async ({ page }) => {
   await signIn(page, "finance@example.com");
-  await page.getByRole("button", { name: "Reports" }).click(); // the sidebar group
+  await page.getByRole("button", { name: "Finance Reports", exact: true }).click(); // the sidebar group
   await page.getByRole("link", { name: "Overview" }).click();
   await expect(page).toHaveURL(/\/reports\/overview$/);
   await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
@@ -25,7 +25,7 @@ test("finance sees the overview: headline numbers and findings that link to the 
 
 test("employees don't get the company overview", async ({ page }) => {
   await signIn(page, "bob@example.com");
-  await page.getByRole("button", { name: "Reports" }).click();
+  await page.getByRole("button", { name: "Finance Reports", exact: true }).click();
   await expect(page.getByRole("link", { name: "Monthly Summary" })).toBeVisible(); // their own months
   await expect(page.getByRole("link", { name: "Overview" })).toHaveCount(0);
 });

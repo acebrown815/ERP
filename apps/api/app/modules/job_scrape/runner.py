@@ -218,9 +218,16 @@ async def execute(
     progress = Progress()
     tabs = [Tab(name, filters) for name, filters in service.tab_filters()]
 
+    # Ended by a signal, not cancelled: a cancel in the middle of a save lost the log lines it had taken.
+    reporting_done = asyncio.Event()
+
     async def report_forever() -> None:
         while True:
-            await asyncio.sleep(REPORT_SECONDS)
+            try:
+                await asyncio.wait_for(reporting_done.wait(), REPORT_SECONDS)
+                return
+            except TimeoutError:
+                pass
             try:
                 await _save_state(session_factory, run_id, progress, tabs, pool, events, extra_tabs, stop)
             except Exception:
@@ -268,7 +275,8 @@ async def execute(
         status, error = "failed", f"{type(e).__name__}: {e}"[:1000]
         log.exception("job_scrape.run_failed", run_id=str(run_id))
     finally:
-        reporter.cancel()
+        reporting_done.set()
+        await reporter
         if sheet is not None:
             try:
                 await asyncio.to_thread(sheet.finish)

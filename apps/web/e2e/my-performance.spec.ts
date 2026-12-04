@@ -5,7 +5,7 @@ import { signIn } from "./helpers";
 test("an employee sees their own performance, and Settings → Roles decides who may", async ({ browser }) => {
   const alice = await browser.newPage();
   await signIn(alice, "alice@example.com");
-  await alice.getByRole("button", { name: "Reports" }).click();
+  await alice.getByRole("button", { name: "Performance", exact: true }).click();
   await alice.getByRole("link", { name: "My Performance" }).click();
   await expect(alice.getByRole("heading", { name: "My performance" })).toBeVisible();
   await expect(alice.getByText("Your revenue, last 90 days")).toBeVisible();
@@ -39,7 +39,8 @@ test("an employee sees their own performance, and Settings → Roles decides who
 
   await alice.goto("/dashboard");
   await alice.reload();
-  await alice.getByRole("button", { name: "Reports" }).click().catch(() => {});
+  // With nothing left in it for them, the Performance group isn't shown at all.
+  await alice.getByRole("button", { name: "Performance", exact: true }).click({ timeout: 2_000 }).catch(() => {});
   await expect(alice.getByRole("link", { name: "My Performance" })).toHaveCount(0);
   await expect(alice.getByRole("link", { name: "Watchlist" })).toHaveCount(0);
   expect((await alice.request.get("/api/v1/reports/me/performance")).status()).toBe(403);
