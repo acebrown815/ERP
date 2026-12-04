@@ -19,13 +19,14 @@ from app.core import rich_text
 from app.modules.ai import api as ai
 from app.modules.employees import api as employees
 from app.modules.projects import api as projects
-from app.modules.work_reports import service
+from app.modules.work_reports import carryover, service
 from app.modules.work_reports.models import WorkReport, WorkReportInsight
 
 log = structlog.get_logger()
 
 WEEKS = 8
 TEXT_LIMIT = 2500  # per "What I did", so one long week can't crowd out the others
+CARRIED_LIMIT = 12
 OUTCOME = {"done": "done", "partly": "partly done", "not_done": "not done"}
 STATUS = {"on_track": "on track", "at_risk": "at risk", "blocked": "blocked"}
 
@@ -41,7 +42,8 @@ Write:
 - summary: 2-4 sentences on the last weeks: what moved forward, what didn't.
 - still_open: tasks they planned that aren't done yet (not done, partly done, or carried from week to week), most \
 important first, with the week they were first planned and how many weeks they appeared in a plan. Leave out tasks \
-their later reports show as finished. At most 8.
+their later reports show as finished. At most 8. "Tasks planned several weeks running" is counted from the plans: \
+for a task in it, take its first week and number of weeks from there, and include the ones still open.
 - suggested_focus: up to 5 tasks for next week, most important first, each with a short reason taken from the \
 reports (a deadline, a blocker, a task carried for weeks, a project at risk).
 - prioritisation: 1-3 sentences on how they spend their time against what they plan: what gets done first, what \
@@ -140,6 +142,13 @@ async def history(session: AsyncSession, employee_id: uuid.UUID, today: date) ->
             out.append("They asked their manager for help this week.")
         if (r.need_help or r.blockers.strip()) and r.help_resolved_at:
             out.append("They have since marked these blockers / this help request resolved.")
+    found = carryover.carried(
+        [carryover.Item(r.week_start, p.text, p.outcome) for r in reports for p in plans.get(r.id, [])],
+        reports[-1].week_start,
+    )
+    if found:
+        out.append("\n## Tasks planned several weeks running (counted from the plans above)")
+        out += [f"- {carryover.describe(c)}" for c in found[:CARRIED_LIMIT]]
     return "\n".join(out)
 
 

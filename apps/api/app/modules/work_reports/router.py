@@ -15,8 +15,9 @@ from app.modules.auth import api as auth
 from app.modules.auth.api import CurrentUser, current_user
 from app.modules.employees import api as employees
 from app.modules.projects import api as projects
+from app.modules.rbac.api import Scope
 from app.modules.settings import api as settings
-from app.modules.work_reports import insights, mentions, service
+from app.modules.work_reports import company, insights, mentions, service
 from app.modules.work_reports.models import WorkReport
 
 router = APIRouter(tags=["work-reports"])
@@ -499,6 +500,302 @@ async def team_week(
     return TeamOut(
         week_start=start, this_week=this_week, due_at=due, due_text=_due_text(due), deadline_passed=passed, rows=rows
     )
+
+
+# ---- the company's progress (company.py) -----------------------------------------------------------
+
+
+class ProgressFigures(BaseModel):
+    people: int  # with a report owed or written in the period
+    owed: int
+    submitted: int
+    on_time: int
+    missing: int
+    submitted_rate: Decimal | None
+    on_time_rate: Decimal | None
+    completion: Decimal | None  # plan done, average of the marked weeks
+    week_rating_avg: Decimal | None
+    manager_rating_avg: Decimal | None
+    help: int  # weeks someone asked for help
+    at_risk: int  # project-weeks marked at risk
+    blocked: int
+    person_weeks: Decimal  # time on projects
+
+
+class ProgressWeek(ProgressFigures):
+    week_start: date
+    current: bool  # in the period; else the period before
+    in_progress: bool  # this week
+    income: Decimal | None  # with money
+    expenses: Decimal | None  # with money, for the whole company
+
+
+class ProgressProject(BaseModel):
+    project_id: uuid.UUID
+    project_name: str
+    people: int
+    person_weeks: Decimal
+    on_track: int
+    at_risk: int
+    blocked: int
+    customer: bool
+    income: Decimal | None  # with money
+    income_per_week: Decimal | None
+    verdict: str | None  # strong, fair, weak, no_income: against the middle customer project
+
+
+class ProgressCarried(BaseModel):
+    text: str
+    first_week: date
+    weeks: int
+    state: str  # open, done, dropped
+
+
+class ProgressPerson(BaseModel):
+    employee_id: uuid.UUID
+    name: str
+    owed: int
+    submitted: int
+    on_time: int
+    missing: int
+    completion: Decimal | None
+    completion_before: Decimal | None
+    help: int
+    blocked: int
+    carried: list[ProgressCarried]  # tasks planned two weeks or more in the period
+    revenue: Decimal | None  # credited to them, with money
+    revenue_before: Decimal | None
+    headline: str | None  # their own AI summary's line
+
+
+class ProgressUnreported(BaseModel):
+    project_name: str
+    income: Decimal
+
+
+class ProgressMoney(BaseModel):
+    currency: str
+    whole_company: bool  # income and expenses are the company's; else revenue credited to the department's people
+    income: Decimal
+    income_before: Decimal
+    expenses: Decimal | None
+    expenses_before: Decimal | None
+    middle_per_week: Decimal | None
+    unreported: list[ProgressUnreported]  # income from projects nobody reported time on
+
+
+class ProgressArea(BaseModel):
+    area: str
+    note: str
+
+
+class ProgressRisk(BaseModel):
+    project: str
+    why: str
+
+
+class ProgressAttention(BaseModel):
+    employee_id: uuid.UUID | None
+    name: str
+    why: str
+
+
+class ProgressAnalysis(BaseModel):
+    headline: str
+    summary: str
+    moving_forward: list[ProgressArea]
+    stalled: list[ProgressArea]
+    projects_at_risk: list[ProgressRisk]
+    recurring_blockers: list[str]
+    time: str
+    attention: list[ProgressAttention]
+    trend: str
+    recommendations: list[str]
+    model: str
+    generated_at: datetime
+
+
+class CompanyProgressOut(BaseModel):
+    weeks: int
+    department_id: uuid.UUID | None
+    first_week: date
+    last_week: date
+    current: ProgressFigures
+    previous: ProgressFigures
+    series: list[ProgressWeek]  # both periods, oldest first
+    projects: list[ProgressProject]  # this period, most time first
+    people: list[ProgressPerson]
+    money: ProgressMoney | None  # for those who see the company's finances
+    available: bool  # AI is set up
+    running: bool  # the analysis is being made
+    stale: bool  # the reports changed since it was made (or there's none yet)
+    error: str | None  # why the last attempt failed
+    analysis: ProgressAnalysis | None
+
+
+def _everyone(user: CurrentUser) -> bool:
+    """Whether they may see the company's progress; raises when not. Returns whether they see its money too."""
+    if not user.can("work_reports.review", Scope.ALL):
+        raise Forbidden("Only those who review everyone's reports see the company's progress")
+    return user.can("reports.financial", Scope.ALL) or user.can("projects.read_financials", Scope.ALL)
+
+
+def _period(weeks: int) -> int:
+    if weeks not in company.PERIODS:
+        raise ValidationFailed("Pick 4, 8 or 12 weeks", errors=[field_error("weeks", "4, 8 or 12")])
+    return weeks
+
+
+def _figures(t: company.Totals) -> dict[str, Any]:
+    return {
+        "people": len(t.people),
+        "owed": t.owed,
+        "submitted": t.submitted,
+        "on_time": t.on_time,
+        "missing": t.missing,
+        "submitted_rate": company.rate(t.submitted, t.owed),
+        "on_time_rate": company.rate(t.on_time, t.owed),
+        "completion": company.avg(t.completion),
+        "week_rating_avg": company.avg(t.week_ratings),
+        "manager_rating_avg": company.avg(t.manager_ratings),
+        "help": t.help,
+        "at_risk": t.at_risk,
+        "blocked": t.blocked,
+        "person_weeks": t.person_weeks.quantize(Decimal("0.1")),
+    }
+
+
+def _money(v: Decimal | None) -> Decimal | None:
+    return None if v is None else v.quantize(Decimal("0.01"))
+
+
+async def _company_out(
+    session: AsyncSession, weeks: int, department_id: uuid.UUID | None, money: bool
+) -> CompanyProgressOut:
+    o = await company.overview(session, weeks, department_id, money=money)
+    row = await company.stored(session, weeks, department_id, money)
+    heads = await insights.headlines(session, [p.employee.id for p in o.people])
+    running = company.running(row, datetime.now(UTC))
+    error = row.error if row and row.status == "failed" else None
+    if row and row.status == "running" and not running:
+        error = "The last analysis stopped before it finished: make it again"
+    m = o.money
+    return CompanyProgressOut(
+        weeks=weeks,
+        department_id=department_id,
+        first_week=o.first_week,
+        last_week=o.last_week,
+        current=ProgressFigures(**_figures(o.current)),
+        previous=ProgressFigures(**_figures(o.previous)),
+        series=[
+            ProgressWeek(
+                **_figures(w.totals),
+                week_start=w.week,
+                current=w.current,
+                in_progress=w.in_progress,
+                income=_money(w.income),
+                expenses=_money(w.expenses),
+            )
+            for w in o.series
+        ],
+        projects=[
+            ProgressProject(
+                project_id=t.project_id,
+                project_name=t.name,
+                people=len(t.people),
+                person_weeks=t.person_weeks.quantize(Decimal("0.1")),
+                on_track=t.on_track,
+                at_risk=t.at_risk,
+                blocked=t.blocked,
+                customer=t.customer,
+                income=_money(t.income),
+                income_per_week=t.per_week,
+                verdict=t.verdict,
+            )
+            for t in o.projects
+        ],
+        people=[
+            ProgressPerson(
+                employee_id=p.employee.id,
+                name=p.employee.full_name,
+                owed=p.current.owed,
+                submitted=p.current.submitted,
+                on_time=p.current.on_time,
+                missing=p.current.missing,
+                completion=company.avg(p.current.completion),
+                completion_before=company.avg(p.previous.completion),
+                help=p.current.help,
+                blocked=p.current.blocked,
+                carried=[
+                    ProgressCarried(text=c.text, first_week=c.first_week, weeks=c.weeks, state=c.state)
+                    for c in p.carried
+                ],
+                revenue=_money(p.revenue),
+                revenue_before=_money(p.revenue_before),
+                headline=heads.get(p.employee.id),
+            )
+            for p in o.people
+        ],
+        money=(
+            ProgressMoney(
+                currency=m.currency,
+                whole_company=m.whole_company,
+                income=m.income.quantize(Decimal("0.01")),
+                income_before=m.income_before.quantize(Decimal("0.01")),
+                expenses=_money(m.expenses),
+                expenses_before=_money(m.expenses_before),
+                middle_per_week=_money(m.middle_per_week),
+                unreported=[
+                    ProgressUnreported(project_name=n, income=v.quantize(Decimal("0.01"))) for n, v in m.unreported
+                ],
+            )
+            if m
+            else None
+        ),
+        available=await ai.config(session) is not None,
+        running=running,
+        stale=company.is_stale(row, o),
+        error=error,
+        analysis=(
+            ProgressAnalysis(**row.content, model=row.model, generated_at=row.generated_at)
+            if row and row.content and row.generated_at
+            else None
+        ),
+    )
+
+
+@router.get("/work-reports/company", response_model=CompanyProgressOut)
+async def company_progress(
+    weeks: int = 8,
+    department_id: uuid.UUID | None = None,
+    user: CurrentUser = Depends(current_user),
+    session: AsyncSession = Depends(get_session),
+) -> CompanyProgressOut:
+    """Everyone's weekly reports for a period, counted (with money for those who see the company's finances), and the
+    AI analysis of them as last made."""
+    money = _everyone(user)
+    return await _company_out(session, _period(weeks), department_id, money)
+
+
+@router.post("/work-reports/company/analysis", response_model=CompanyProgressOut)
+async def make_company_analysis(
+    background: BackgroundTasks,
+    weeks: int = 8,
+    department_id: uuid.UUID | None = None,
+    user: CurrentUser = Depends(current_user),
+    session: AsyncSession = Depends(get_session),
+) -> CompanyProgressOut:
+    """Makes the AI analysis again, in the background (`running` until it is done)."""
+    money = _everyone(user)
+    weeks = _period(weeks)
+    if await ai.config(session) is None:
+        raise ValidationFailed(
+            "AI isn't set up", errors=[field_error("ai", "An administrator sets it up under Settings → AI")]
+        )
+    if await company.start(session, weeks, department_id, money):
+        await session.commit()
+        background.add_task(company.run, weeks, department_id, money)
+    return await _company_out(session, weeks, department_id, money)
 
 
 class BrowseWeek(BaseModel):

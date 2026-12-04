@@ -11,6 +11,7 @@ import {
   MessageSquare,
   Pencil,
   Plus,
+  Rocket,
   Send,
   Trash2,
   UserRound,
@@ -29,6 +30,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox, Input, Select, Textarea } from "@/components/ui/input";
 import { Badge, Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/misc";
 import { RichInline, RichTextEditor } from "@/components/ui/rich-text";
+import { CompanyProgressView } from "@/components/weekly/company-progress";
 import { InlinePlan, taskOnly } from "@/components/weekly/inline-plan";
 import { TeamOverview, teamHref, TeamStrip } from "@/components/weekly/team-overview";
 import {
@@ -584,17 +586,26 @@ function WeekEditor({ d }: { d: WeeklyMine }) {
 }
 
 
-/** "My report | My team", for people who write reports and also review others'. */
-function ViewTabs({ team }: { team: boolean }) {
+type View = "mine" | "team" | "company";
+
+/** "My report | My team | Company": My report for those who write reports, Company for those who review everyone's
+ * (work_reports/company.py). Not shown when there's only one view. */
+function ViewTabs({ view, mine, company }: { view: View; mine: boolean; company: boolean }) {
+  if (!mine && !company) return null;
   const tab = (active: boolean) =>
     cn("inline-flex items-center gap-2 rounded-md px-3 py-1.5 text-sm font-medium transition-colors", active ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted hover:text-foreground");
+  const current = (v: View) => (view === v ? "page" : undefined);
   return (
     <nav aria-label="Weekly report views" className="mb-6 flex w-fit gap-1 rounded-lg border bg-card p-1">
-      <Link href="/weekly-report" aria-current={team ? undefined : "page"} className={tab(!team)}><UserRound className="size-4" aria-hidden /> My report</Link>
-      <Link href={teamHref()} aria-current={team ? "page" : undefined} className={tab(team)}><UsersRound className="size-4" aria-hidden /> My team</Link>
+      {mine && <Link href="/weekly-report" aria-current={current("mine")} className={tab(view === "mine")}><UserRound className="size-4" aria-hidden /> My report</Link>}
+      <Link href={teamHref()} aria-current={current("team")} className={tab(view === "team")}><UsersRound className="size-4" aria-hidden /> My team</Link>
+      {company && <Link href="/weekly-report?view=company" aria-current={current("company")} className={tab(view === "company")}><Rocket className="size-4" aria-hidden /> Company</Link>}
     </nav>
   );
 }
+
+const COMPANY_TITLE = "Company progress";
+const COMPANY_TEXT = "Everyone's weekly reports, counted and read by AI: is the company moving forward, what stalled, and who needs attention.";
 
 function TeamView({ week }: { week?: string }) {
   const router = useRouter();
@@ -609,18 +620,28 @@ function WeeklyReport() {
   const can = useCan();
   // ?view=team: the team's reports (with ?week= for another week). Otherwise your own: without a week the overview,
   // with one (?week=, a Monday) that week's report, to write or change.
-  const team = params.get("view") === "team";
+  // ?view=company: everyone's reports, for those who review everyone's.
+  const company = can("work_reports.review", "all");
+  const view: View = params.get("view") === "company" && company ? "company" : params.get("view") === "team" ? "team" : "mine";
+  const team = view === "team";
   const week = params.get("week") ?? undefined;
-  const own = team ? undefined : week;
+  const own = view === "mine" ? week : undefined;
   const q = useQuery({ retry: false, queryKey: ["weekly", "mine", own ?? "current"], queryFn: () => api.get<WeeklyMine>("/work-reports/mine", { week: own }) });
   if (q.isError) {
     if (q.error instanceof ApiError && (q.error.status === 404 || q.error.status === 403)) {
       // No reports of their own (an administrator without an employee record, or someone whose role doesn't write
       // them but who has people reporting to them): the team's reports are the page.
       if (can("work_reports.review") || q.error.code === "reviews_only") {
-        return (
+        return view === "company" ? (
+          <>
+            <PageHeader title={COMPANY_TITLE} description={COMPANY_TEXT} />
+            <ViewTabs view="company" mine={false} company />
+            <CompanyProgressView />
+          </>
+        ) : (
           <>
             <PageHeader title={TEAM_TITLE} description={TEAM_TEXT} />
+            <ViewTabs view="team" mine={false} company={company} />
             <TeamView week={team ? week : undefined} />
           </>
         );
@@ -639,11 +660,20 @@ function WeeklyReport() {
   }
   const d = q.data;
   if (!d) return <TableSkeleton />;
+  if (view === "company") {
+    return (
+      <>
+        <PageHeader title={COMPANY_TITLE} description={COMPANY_TEXT} />
+        <ViewTabs view="company" mine company />
+        <CompanyProgressView />
+      </>
+    );
+  }
   if (team && d.reviews_others) {
     return (
       <>
         <PageHeader title={TEAM_TITLE} description={TEAM_TEXT} />
-        <ViewTabs team />
+        <ViewTabs view="team" mine company={company} />
         <TeamView week={week} />
       </>
     );
@@ -662,7 +692,7 @@ function WeeklyReport() {
           </>
         }
       />
-      {d.reviews_others && !own && <ViewTabs team={false} />}
+      {d.reviews_others && !own && <ViewTabs view="mine" mine company={company} />}
       {own ? <WeekEditor d={d} /> : <Overview d={d} />}
     </>
   );

@@ -3253,6 +3253,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/work-reports/company": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Company Progress
+         * @description Everyone's weekly reports for a period, counted (with money for those who see the company's finances), and the
+         *     AI analysis of them as last made.
+         */
+        get: operations["company_progress_api_v1_work_reports_company_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/work-reports/company/analysis": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Make Company Analysis
+         * @description Makes the AI analysis again, in the background (`running` until it is done).
+         */
+        post: operations["make_company_analysis_api_v1_work_reports_company_analysis_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/work-reports/browse": {
         parameters: {
             query?: never;
@@ -5771,6 +5812,41 @@ export interface components {
             };
             /** Version */
             version: number;
+        };
+        /** CompanyProgressOut */
+        CompanyProgressOut: {
+            /** Weeks */
+            weeks: number;
+            /** Department Id */
+            department_id: string | null;
+            /**
+             * First Week
+             * Format: date
+             */
+            first_week: string;
+            /**
+             * Last Week
+             * Format: date
+             */
+            last_week: string;
+            current: components["schemas"]["ProgressFigures"];
+            previous: components["schemas"]["ProgressFigures"];
+            /** Series */
+            series: components["schemas"]["ProgressWeek"][];
+            /** Projects */
+            projects: components["schemas"]["ProgressProject"][];
+            /** People */
+            people: components["schemas"]["ProgressPerson"][];
+            money: components["schemas"]["ProgressMoney"] | null;
+            /** Available */
+            available: boolean;
+            /** Running */
+            running: boolean;
+            /** Stale */
+            stale: boolean;
+            /** Error */
+            error: string | null;
+            analysis: components["schemas"]["ProgressAnalysis"] | null;
         };
         /** CompanyUpdateIn */
         CompanyUpdateIn: {
@@ -10370,6 +10446,116 @@ export interface components {
             /** Net Profit */
             net_profit: string;
         };
+        /** ProgressAnalysis */
+        ProgressAnalysis: {
+            /** Headline */
+            headline: string;
+            /** Summary */
+            summary: string;
+            /** Moving Forward */
+            moving_forward: components["schemas"]["ProgressArea"][];
+            /** Stalled */
+            stalled: components["schemas"]["ProgressArea"][];
+            /** Projects At Risk */
+            projects_at_risk: components["schemas"]["ProgressRisk"][];
+            /** Recurring Blockers */
+            recurring_blockers: string[];
+            /** Time */
+            time: string;
+            /** Attention */
+            attention: components["schemas"]["ProgressAttention"][];
+            /** Trend */
+            trend: string;
+            /** Recommendations */
+            recommendations: string[];
+            /** Model */
+            model: string;
+            /**
+             * Generated At
+             * Format: date-time
+             */
+            generated_at: string;
+        };
+        /** ProgressArea */
+        ProgressArea: {
+            /** Area */
+            area: string;
+            /** Note */
+            note: string;
+        };
+        /** ProgressAttention */
+        ProgressAttention: {
+            /** Employee Id */
+            employee_id: string | null;
+            /** Name */
+            name: string;
+            /** Why */
+            why: string;
+        };
+        /** ProgressCarried */
+        ProgressCarried: {
+            /** Text */
+            text: string;
+            /**
+             * First Week
+             * Format: date
+             */
+            first_week: string;
+            /** Weeks */
+            weeks: number;
+            /** State */
+            state: string;
+        };
+        /** ProgressFigures */
+        ProgressFigures: {
+            /** People */
+            people: number;
+            /** Owed */
+            owed: number;
+            /** Submitted */
+            submitted: number;
+            /** On Time */
+            on_time: number;
+            /** Missing */
+            missing: number;
+            /** Submitted Rate */
+            submitted_rate: string | null;
+            /** On Time Rate */
+            on_time_rate: string | null;
+            /** Completion */
+            completion: string | null;
+            /** Week Rating Avg */
+            week_rating_avg: string | null;
+            /** Manager Rating Avg */
+            manager_rating_avg: string | null;
+            /** Help */
+            help: number;
+            /** At Risk */
+            at_risk: number;
+            /** Blocked */
+            blocked: number;
+            /** Person Weeks */
+            person_weeks: string;
+        };
+        /** ProgressMoney */
+        ProgressMoney: {
+            /** Currency */
+            currency: string;
+            /** Whole Company */
+            whole_company: boolean;
+            /** Income */
+            income: string;
+            /** Income Before */
+            income_before: string;
+            /** Expenses */
+            expenses: string | null;
+            /** Expenses Before */
+            expenses_before: string | null;
+            /** Middle Per Week */
+            middle_per_week: string | null;
+            /** Unreported */
+            unreported: components["schemas"]["ProgressUnreported"][];
+        };
         /** ProgressOut */
         ProgressOut: {
             /**
@@ -10389,6 +10575,126 @@ export interface components {
             logged_hours: string;
             /** Overdue */
             overdue: number;
+        };
+        /** ProgressPerson */
+        ProgressPerson: {
+            /**
+             * Employee Id
+             * Format: uuid
+             */
+            employee_id: string;
+            /** Name */
+            name: string;
+            /** Owed */
+            owed: number;
+            /** Submitted */
+            submitted: number;
+            /** On Time */
+            on_time: number;
+            /** Missing */
+            missing: number;
+            /** Completion */
+            completion: string | null;
+            /** Completion Before */
+            completion_before: string | null;
+            /** Help */
+            help: number;
+            /** Blocked */
+            blocked: number;
+            /** Carried */
+            carried: components["schemas"]["ProgressCarried"][];
+            /** Revenue */
+            revenue: string | null;
+            /** Revenue Before */
+            revenue_before: string | null;
+            /** Headline */
+            headline: string | null;
+        };
+        /** ProgressProject */
+        ProgressProject: {
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
+            /** Project Name */
+            project_name: string;
+            /** People */
+            people: number;
+            /** Person Weeks */
+            person_weeks: string;
+            /** On Track */
+            on_track: number;
+            /** At Risk */
+            at_risk: number;
+            /** Blocked */
+            blocked: number;
+            /** Customer */
+            customer: boolean;
+            /** Income */
+            income: string | null;
+            /** Income Per Week */
+            income_per_week: string | null;
+            /** Verdict */
+            verdict: string | null;
+        };
+        /** ProgressRisk */
+        ProgressRisk: {
+            /** Project */
+            project: string;
+            /** Why */
+            why: string;
+        };
+        /** ProgressUnreported */
+        ProgressUnreported: {
+            /** Project Name */
+            project_name: string;
+            /** Income */
+            income: string;
+        };
+        /** ProgressWeek */
+        ProgressWeek: {
+            /** People */
+            people: number;
+            /** Owed */
+            owed: number;
+            /** Submitted */
+            submitted: number;
+            /** On Time */
+            on_time: number;
+            /** Missing */
+            missing: number;
+            /** Submitted Rate */
+            submitted_rate: string | null;
+            /** On Time Rate */
+            on_time_rate: string | null;
+            /** Completion */
+            completion: string | null;
+            /** Week Rating Avg */
+            week_rating_avg: string | null;
+            /** Manager Rating Avg */
+            manager_rating_avg: string | null;
+            /** Help */
+            help: number;
+            /** At Risk */
+            at_risk: number;
+            /** Blocked */
+            blocked: number;
+            /** Person Weeks */
+            person_weeks: string;
+            /**
+             * Week Start
+             * Format: date
+             */
+            week_start: string;
+            /** Current */
+            current: boolean;
+            /** In Progress */
+            in_progress: boolean;
+            /** Income */
+            income: string | null;
+            /** Expenses */
+            expenses: string | null;
         };
         /** ProjectCreateIn */
         ProjectCreateIn: {
@@ -19793,6 +20099,70 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TeamOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    company_progress_api_v1_work_reports_company_get: {
+        parameters: {
+            query?: {
+                weeks?: number;
+                department_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CompanyProgressOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    make_company_analysis_api_v1_work_reports_company_analysis_post: {
+        parameters: {
+            query?: {
+                weeks?: number;
+                department_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CompanyProgressOut"];
                 };
             };
             /** @description Validation Error */

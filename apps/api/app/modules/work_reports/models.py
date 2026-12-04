@@ -144,3 +144,21 @@ class WorkReportInsight(UUIDPk, Base):
     content: Mapped[dict[str, Any]]
     model: Mapped[str] = mapped_column(String(100))
     generated_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+
+class CompanyInsight(UUIDPk, Base):
+    """An AI analysis of everyone's weekly reports for one period (company.py): is the company moving forward, what
+    stalled, projects at risk, recurring blockers, who needs attention. One per period and department ("8:all",
+    "8:<department id>"), kept until the reports change (input_hash). Made in the background: `status` running,
+    then ready or failed."""
+
+    __tablename__ = "work_report_company_insights"
+
+    scope_key: Mapped[str] = mapped_column(String(60), unique=True)
+    status: Mapped[str] = mapped_column(String(10), default="running")
+    input_hash: Mapped[str] = mapped_column(String(64), default="")  # of the reports it was made from
+    content: Mapped[dict[str, Any] | None]
+    model: Mapped[str] = mapped_column(String(100), default="")
+    error: Mapped[str | None] = mapped_column(Text)
+    started_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    generated_at: Mapped[datetime | None]
