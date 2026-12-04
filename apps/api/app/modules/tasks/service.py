@@ -141,6 +141,48 @@ async def ids_in_projects(session: AsyncSession, project_ids: set[uuid.UUID]) ->
     return list((await session.execute(select(Task.id).where(Task.project_id.in_(project_ids)))).scalars())
 
 
+@dataclass(frozen=True)
+class TaskRef:
+    id: uuid.UUID
+    project_id: uuid.UUID
+    number: str
+    title: str
+    status: str
+    mine: bool = False  # assigned to the employee asked about
+
+
+PICK_LIMIT = 500
+
+
+async def pick_list(
+    session: AsyncSession, project_id: uuid.UUID, *, employee_id: uuid.UUID, done_since: datetime
+) -> list[TaskRef]:
+    """A project's tasks someone may say they worked on: all not done, and those done since `done_since`.
+    Their own (assigned) first, then open before done, then by number."""
+    mine = (
+        select(TaskAssignee.task_id)
+        .where(TaskAssignee.task_id == Task.id, TaskAssignee.employee_id == employee_id)
+        .exists()
+    )
+    rows = await session.execute(
+        select(Task.id, Task.project_id, Task.number, Task.title, Task.status, mine)
+        .where(Task.project_id == project_id, (Task.status != "done") | (Task.completed_at >= done_since))
+        .order_by(Task.number)
+        .limit(PICK_LIMIT)
+    )
+    out = [TaskRef(i, p, n, t, s, bool(m)) for i, p, n, t, s, m in rows.all()]
+    return sorted(out, key=lambda r: (not r.mine, r.status == "done"))
+
+
+async def refs(session: AsyncSession, task_ids: set[uuid.UUID]) -> dict[uuid.UUID, TaskRef]:
+    if not task_ids:
+        return {}
+    rows = await session.execute(
+        select(Task.id, Task.project_id, Task.number, Task.title, Task.status).where(Task.id.in_(task_ids))
+    )
+    return {i: TaskRef(i, p, n, t, s) for i, p, n, t, s in rows.all()}
+
+
 async def hours_by_employee_project(
     session: AsyncSession, *, date_from: date, date_to: date
 ) -> list[tuple[uuid.UUID, uuid.UUID, date, Decimal]]:

@@ -38,6 +38,25 @@ export function ProjectStatusBadge({ status }: { status: string }) {
 const day = (iso: string) => new Date(`${iso}T00:00:00Z`);
 const fmt = (d: Date, opts: Intl.DateTimeFormatOptions) => d.toLocaleDateString(undefined, { timeZone: "UTC", ...opts });
 
+export const TASK_STATUS: Record<string, string> = { backlog: "Backlog", todo: "To do", in_progress: "In progress", review: "Review", done: "Done" };
+
+/** The project's tasks picked on a report, each with its state now. */
+export function TaskChips({ tasks, label }: { tasks: { id: string; number: string; title: string; status: string }[]; label: string }) {
+  if (tasks.length === 0) return null;
+  return (
+    <ul className="flex flex-wrap gap-1.5" aria-label={label}>
+      {tasks.map((t) => (
+        <li key={t.id}>
+          <Badge variant="outline" className="gap-1 font-normal text-foreground">
+            <span className="text-muted-foreground tabular">{t.number}</span> {t.title}
+            <span className="text-muted-foreground">· {TASK_STATUS[t.status] ?? t.status}</span>
+          </Badge>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 export function addDays(iso: string, n: number): string {
   const d = day(iso);
   d.setUTCDate(d.getUTCDate() + n);

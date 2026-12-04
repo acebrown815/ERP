@@ -3196,6 +3196,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/work-reports/mine/tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Task Choices
+         * @description A project's tasks to pick on your weekly report: open ones, and those done since the week before; yours
+         *     first.
+         */
+        get: operations["task_choices_api_v1_work_reports_mine_tasks_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/work-reports/mine/history": {
         parameters: {
             query?: never;
@@ -10829,6 +10850,11 @@ export interface components {
             share?: number | null;
             /** Note */
             note?: string | null;
+            /**
+             * Task Ids
+             * @default []
+             */
+            task_ids: string[];
         };
         /** ProjectLineOut */
         ProjectLineOut: {
@@ -10845,6 +10871,11 @@ export interface components {
             share: number | null;
             /** Note */
             note: string | null;
+            /**
+             * Tasks
+             * @default []
+             */
+            tasks: components["schemas"]["TaskPick"][];
         };
         /** ProjectOut */
         ProjectOut: {
@@ -12442,6 +12473,25 @@ export interface components {
              */
             can_move: boolean;
         };
+        /** TaskPick */
+        TaskPick: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Number */
+            number: string;
+            /** Title */
+            title: string;
+            /** Status */
+            status: string;
+            /**
+             * Mine
+             * @default false
+             */
+            mine: boolean;
+        };
         /** TaskUpdateIn */
         TaskUpdateIn: {
             /** Version */
@@ -13043,6 +13093,21 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+            /**
+             * Exports
+             * @default 0
+             */
+            exports: number;
+            /**
+             * Total Added
+             * @default 0
+             */
+            total_added: number;
+            /**
+             * Total Skipped
+             * @default 0
+             */
+            total_skipped: number;
         };
         /** WebhookPatch */
         WebhookPatch: {
@@ -20013,6 +20078,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ReportOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    task_choices_api_v1_work_reports_mine_tasks_get: {
+        parameters: {
+            query: {
+                project_id: string;
+                week_start?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskPick"][];
                 };
             };
             /** @description Validation Error */

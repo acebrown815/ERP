@@ -19,6 +19,7 @@ from app.core import rich_text
 from app.modules.ai import api as ai
 from app.modules.employees import api as employees
 from app.modules.projects import api as projects
+from app.modules.tasks import api as tasks
 from app.modules.work_reports import carryover, service
 from app.modules.work_reports.models import WorkReport, WorkReportInsight
 
@@ -29,6 +30,8 @@ TEXT_LIMIT = 2500  # per "What I did", so one long week can't crowd out the othe
 CARRIED_LIMIT = 12
 OUTCOME = {"done": "done", "partly": "partly done", "not_done": "not done"}
 STATUS = {"on_track": "on track", "at_risk": "at risk", "blocked": "blocked"}
+TASKS_LIMIT = 15  # tasks named per project per week
+TASK_STATE = {"backlog": "backlog", "todo": "to do", "in_progress": "in progress", "review": "review", "done": "done"}
 
 SYSTEM = """You help a manager and an employee see where the employee's work stands, from the employee's own weekly \
 reports. Be concrete, fair and brief: you summarise their reports, you don't grade the person.
@@ -93,6 +96,16 @@ def _week_label(d: date) -> str:
     return f"week of {d.isoformat()}"
 
 
+def _tasks_text(picked: list[tasks.TaskRef]) -> str:
+    """The project's tasks they picked as worked on, with each task's state now."""
+    if not picked:
+        return ""
+    shown = picked[:TASKS_LIMIT]
+    more = f", and {len(picked) - len(shown)} more" if len(picked) > len(shown) else ""
+    named = ", ".join(f"{t.title[:120]} ({TASK_STATE.get(t.status, t.status)})" for t in shown)
+    return f" [tasks: {named}{more}]"
+
+
 async def history(session: AsyncSession, employee_id: uuid.UUID, today: date) -> str:
     """Their last WEEKS weeks of reports as plain text, oldest first ("" when there are none)."""
     since = service.week_of(today) - timedelta(weeks=WEEKS - 1)
@@ -109,6 +122,7 @@ async def history(session: AsyncSession, employee_id: uuid.UUID, today: date) ->
         return ""
     ids = [r.id for r in reports]
     plans, lines = await service.plans_of(session, ids), await service.projects_of(session, ids)
+    picked = await service.tasks_of(session, ids)
     names = await projects.names(session, list({x.project_id for v in lines.values() for x in v}))
     out = [f"Today: {today.isoformat()} ({_week_label(service.week_of(today))})"]
     for r in reports:
@@ -126,6 +140,7 @@ async def history(session: AsyncSession, employee_id: uuid.UUID, today: date) ->
                     + (f", {x.share}% of the week" if x.share is not None else "")
                     + (f": {x.note}" if x.note else "")
                     + ")"
+                    + _tasks_text(picked.get((r.id, x.project_id), []))
                     for x in lines[r.id]
                 )
             )

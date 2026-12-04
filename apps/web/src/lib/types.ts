@@ -96,6 +96,7 @@ export type ProjectTrend = S["ProjectTrendOut"];
 // Weekly work reports
 export type WeeklyMine = S["MyWeekOut"];
 export type WeeklyReport = S["ReportOut"];
+export type TaskPick = S["TaskPick"];
 export type WeeklyPlan = S["PlanOut"];
 export type WeeklyHistoryRow = S["HistoryRow"];
 export type WeeklyTeam = S["TeamOut"];

@@ -24,6 +24,7 @@ import { toast } from "sonner";
 
 import { Delta, StatTile } from "@/components/charts/charts";
 import { FormField } from "@/components/erp/form-field";
+import { MultiSelect } from "@/components/erp/multi-select";
 import { PageHeader } from "@/components/erp/page-header";
 import { EmptyState, ErrorState, TableSkeleton } from "@/components/erp/states";
 import { Button } from "@/components/ui/button";
@@ -45,6 +46,8 @@ import {
   RatingPicker,
   ShareBar,
   StateBadge,
+  TASK_STATUS,
+  TaskChips,
   WeekNav,
   weekday,
   weekLabel,
@@ -52,11 +55,11 @@ import {
 import { api, ApiError } from "@/lib/api";
 import { itemsToList, listToItems, textOf } from "@/lib/rich-text";
 import { useCan } from "@/lib/session";
-import type { WeeklyHistoryRow, WeeklyMine, WeeklyTrend } from "@/lib/types";
+import type { TaskPick, WeeklyHistoryRow, WeeklyMine, WeeklyTrend } from "@/lib/types";
 import { matchPlans } from "@/lib/weekly-plans";
 import { cn, formatDateTime } from "@/lib/utils";
 
-type ProjectLine = { project_id: string; status: ProjectStatus; share: string; note: string };
+type ProjectLine = { project_id: string; status: ProjectStatus; share: string; note: string; tasks: TaskPick[] };
 
 function toastError(err: unknown) {
   toast.error(err instanceof ApiError ? [err.message, ...err.errors.map((e) => e.message)].join(" · ") : "Could not save");
@@ -89,11 +92,49 @@ function OpenBlocker({ report }: { report: NonNullable<WeeklyMine["previous_help
   );
 }
 
+/** The project's tasks worked on this week (optional): picked from its open tasks and those done lately, yours first. */
+function ProjectTasks({ projectId, projectName, week, value, disabled, onChange }: {
+  projectId: string;
+  projectName: string;
+  week: string;
+  value: TaskPick[];
+  disabled: boolean;
+  onChange: (v: TaskPick[]) => void;
+}) {
+  const q = useQuery({
+    queryKey: ["weekly", "task-choices", projectId, week],
+    queryFn: () => api.get<TaskPick[]>("/work-reports/mine/tasks", { project_id: projectId, week_start: week }),
+    enabled: !disabled,
+    retry: false,
+  });
+  // Those already picked stay listed even when no longer offered (done long ago, or the project closed).
+  const all = [...(q.data ?? []), ...value.filter((v) => !q.data?.some((c) => c.id === v.id))];
+  const byId = new Map(all.map((t) => [t.id, t]));
+  return (
+    <div className="flex flex-col gap-2 sm:col-span-4">
+      {!disabled && (
+        <div className="flex flex-wrap items-center gap-2">
+          <MultiSelect
+            className="w-full sm:w-72"
+            ariaLabel={`Tasks on ${projectName}`}
+            placeholder={q.isLoading ? "Loading tasks…" : all.length ? "Tasks worked on (optional)" : "No tasks on this project"}
+            noun="tasks"
+            options={all.map((t) => ({ value: t.id, label: t.title, hint: `${t.number} · ${TASK_STATUS[t.status] ?? t.status}${t.mine ? " · yours" : ""}` }))}
+            value={value.map((t) => t.id)}
+            onChange={(ids) => onChange(ids.map((id) => byId.get(id)).filter((t): t is TaskPick => !!t))}
+          />
+        </div>
+      )}
+      <TaskChips tasks={value} label={`Tasks picked on ${projectName}`} />
+    </div>
+  );
+}
+
 function ReportForm({ data, week }: { data: WeeklyMine; week: string }) {
   const qc = useQueryClient();
   const r = data.report;
   const [projects, setProjects] = useState<ProjectLine[]>(
-    r?.projects.map((p) => ({ project_id: p.project_id, status: p.status as ProjectStatus, share: p.share?.toString() ?? "", note: p.note ?? "" })) ?? [],
+    r?.projects.map((p) => ({ project_id: p.project_id, status: p.status as ProjectStatus, share: p.share?.toString() ?? "", note: p.note ?? "", tasks: p.tasks ?? [] })) ?? [],
   );
   const [done, setDone] = useState(r?.done ?? "");
   // The plan is a bulleted list in a rich-text editor; each item is still saved on its own, and marked next week.
@@ -114,7 +155,7 @@ function ReportForm({ data, week }: { data: WeeklyMine; week: string }) {
     mutationFn: (submit: boolean) =>
       api.put(`/work-reports/mine/${week}`, {
         version: r?.version ?? null,
-        projects: projects.map((p) => ({ project_id: p.project_id, status: p.status, share: p.share === "" ? null : Number(p.share), note: p.note || null })),
+        projects: projects.map((p) => ({ project_id: p.project_id, status: p.status, share: p.share === "" ? null : Number(p.share), note: p.note || null, task_ids: p.tasks.map((t) => t.id) })),
         done,
         plans: matchPlans(planLines, r?.plans ?? []),
         plan_html: planHtml,
@@ -236,13 +277,14 @@ function ReportForm({ data, week }: { data: WeeklyMine; week: string }) {
                 <Input id={`wp_share_${i}`} type="number" min={0} max={100} inputMode="numeric" value={p.share} disabled={locked} onChange={(e) => setProject(i, { share: e.target.value })} />
               </FormField>
               <Button variant="ghost" size="icon" aria-label={`Remove ${nameOf(p.project_id)}`} disabled={locked} onClick={() => setProjects((rows) => rows.filter((_, j) => j !== i))}><Trash2 /></Button>
+              <ProjectTasks projectId={p.project_id} projectName={nameOf(p.project_id)} week={week} value={p.tasks} disabled={locked} onChange={(tasks) => setProject(i, { tasks })} />
               <Textarea aria-label={`Note on ${nameOf(p.project_id)}`} placeholder="A short note (optional)" rows={2} className="sm:col-span-4" value={p.note} maxLength={500} disabled={locked} onChange={(e) => setProject(i, { note: e.target.value })} />
             </div>
           ))}
           {errors.projects && <p role="alert" className="text-xs text-destructive">{errors.projects}</p>}
           <div className="flex flex-wrap items-center justify-between gap-2">
             {free.length > 0 && !locked ? (
-              <Select aria-label="Add a project" className="w-auto" value="" onChange={(e) => e.target.value && setProjects((rows) => [...rows, { project_id: e.target.value, status: "on_track", share: "", note: "" }])}>
+              <Select aria-label="Add a project" className="w-auto" value="" onChange={(e) => e.target.value && setProjects((rows) => [...rows, { project_id: e.target.value, status: "on_track", share: "", note: "", tasks: [] }])}>
                 <option value="">+ Add a project…</option>
                 {free.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
               </Select>

@@ -8,7 +8,7 @@ import uuid
 from datetime import date, datetime
 from typing import Any
 
-from sqlalchemy import CheckConstraint, ForeignKey, Index, SmallInteger, String, Text, func, text
+from sqlalchemy import CheckConstraint, ForeignKey, ForeignKeyConstraint, Index, SmallInteger, String, Text, func, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.db import Authored, Base, Timestamps, UUIDPk
@@ -67,6 +67,24 @@ class WorkReportProject(Base):
     status: Mapped[str] = mapped_column(String(10), default="on_track")
     share: Mapped[int | None] = mapped_column(SmallInteger)  # percent of the week
     note: Mapped[str | None] = mapped_column(String(500))
+
+
+class WorkReportTask(Base):
+    """A task of a project on the report, picked as worked on that week (optional)."""
+
+    __tablename__ = "work_report_tasks"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["report_id", "project_id"],
+            ["work_report_projects.report_id", "work_report_projects.project_id"],
+            ondelete="CASCADE",
+        ),
+        Index("ix_work_report_tasks_task", "task_id"),
+    )
+
+    report_id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    task_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tasks.id", ondelete="CASCADE"), primary_key=True)
+    project_id: Mapped[uuid.UUID]
 
 
 class WorkReportPlan(UUIDPk, Base):

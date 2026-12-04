@@ -10,7 +10,7 @@ work_reports.review (administrators). Reviewers see submitted reports, rate them
 import hashlib
 import uuid
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 from zoneinfo import ZoneInfo
@@ -29,12 +29,14 @@ from app.modules.projects import api as projects
 from app.modules.rbac import api as rbac
 from app.modules.rbac.api import Scope
 from app.modules.settings import api as settings
+from app.modules.tasks import api as tasks
 from app.modules.work_reports.models import (
     DailyNote,
     WorkReport,
     WorkReportComment,
     WorkReportPlan,
     WorkReportProject,
+    WorkReportTask,
 )
 
 log = structlog.get_logger()
@@ -195,6 +197,27 @@ async def projects_of(session: AsyncSession, report_ids: list[uuid.UUID]) -> dic
     return out
 
 
+async def tasks_of(
+    session: AsyncSession, report_ids: list[uuid.UUID]
+) -> dict[tuple[uuid.UUID, uuid.UUID], list[tasks.TaskRef]]:
+    """The tasks picked on these reports, by (report, project), in number order."""
+    if not report_ids:
+        return {}
+    rows = (
+        await session.execute(
+            select(WorkReportTask.report_id, WorkReportTask.task_id).where(WorkReportTask.report_id.in_(report_ids))
+        )
+    ).all()
+    refs = await tasks.refs(session, {t for _, t in rows})
+    out: dict[tuple[uuid.UUID, uuid.UUID], list[tasks.TaskRef]] = defaultdict(list)
+    for report_id, task_id in rows:
+        if ref := refs.get(task_id):
+            out[(report_id, ref.project_id)].append(ref)
+    for v in out.values():
+        v.sort(key=lambda r: r.number)
+    return out
+
+
 async def plans_of(session: AsyncSession, report_ids: list[uuid.UUID]) -> dict[uuid.UUID, list[WorkReportPlan]]:
     out: dict[uuid.UUID, list[WorkReportPlan]] = defaultdict(list)
     if report_ids:
@@ -248,6 +271,7 @@ class ProjectLine:
     status: str
     share: int | None
     note: str | None
+    task_ids: list[uuid.UUID] = field(default_factory=list)  # tasks of the project worked on (optional)
 
 
 @dataclass
@@ -268,15 +292,25 @@ class Draft:
     plan_html: str = ""  # the plan as written in the editor
 
 
-def _validate(draft: Draft, allowed_projects: set[uuid.UUID], submit: bool) -> None:
+def _validate(
+    draft: Draft, allowed_projects: set[uuid.UUID], submit: bool, task_refs: dict[uuid.UUID, tasks.TaskRef]
+) -> None:
     errors = []
     seen: set[uuid.UUID] = set()
+    picked: set[uuid.UUID] = set()
     for i, line in enumerate(draft.projects):
         if line.project_id not in allowed_projects:
             errors.append(field_error(f"projects.{i}.project_id", "Not one of your projects"))
         if line.project_id in seen:
             errors.append(field_error(f"projects.{i}.project_id", "Listed twice"))
         seen.add(line.project_id)
+        for t in line.task_ids:
+            ref = task_refs.get(t)
+            if ref is None or ref.project_id != line.project_id:
+                errors.append(field_error(f"projects.{i}.task_ids", "A task that isn't on this project"))
+            elif t in picked:
+                errors.append(field_error(f"projects.{i}.task_ids", "A task listed twice"))
+            picked.add(t)
     if sum(line.share or 0 for line in draft.projects) > 100:
         errors.append(field_error("projects", "The shares of time add up to more than 100%"))
     if submit and not rich_text.text_of(draft.done):
@@ -316,7 +350,8 @@ async def save(
     existing = (
         {p.project_id for p in (await projects_of(session, [report.id])).get(report.id, [])} if report.id else set()
     )
-    _validate(draft, allowed_projects | existing, submit or report.status == "submitted")
+    task_refs = await tasks.refs(session, {t for p in draft.projects for t in p.task_ids})
+    _validate(draft, allowed_projects | existing, submit or report.status == "submitted", task_refs)
 
     was_asking = report.need_help
     report.done = rich_text.clean(draft.done)  # rich text from the editor, cleaned (app/core/rich_text.py)
@@ -344,6 +379,12 @@ async def save(
             note=(p.note or "").strip() or None,
         )
         for p in draft.projects
+    )
+    await session.flush()  # the tasks point at their project line
+    session.add_all(
+        WorkReportTask(report_id=report.id, project_id=p.project_id, task_id=t)
+        for p in draft.projects
+        for t in p.task_ids
     )
     await _store_plan(session, report, draft.plans)
     await _save_previous_outcomes(session, employee, week, draft.previous_outcomes)

@@ -19,6 +19,7 @@ export function MultiSelect({
   placeholder,
   noun = "selected",
   className,
+  ariaLabel,
 }: {
   options: MultiOption[];
   value: string[];
@@ -26,6 +27,8 @@ export function MultiSelect({
   placeholder: string;
   noun?: string;
   className?: string;
+  /** What is picked, for screen readers: read as "<ariaLabel>: <what the button shows>". */
+  ariaLabel?: string;
 }) {
   const [q, setQ] = useState("");
   const needle = q.trim().toLowerCase();
@@ -37,7 +40,7 @@ export function MultiSelect({
   return (
     <DropdownMenu onOpenChange={(open) => !open && setQ("")}>
       <DropdownMenuTrigger asChild>
-        <Button variant="outline" className={cn("w-full justify-between font-normal", value.length === 0 && "text-muted-foreground", className)}>
+        <Button variant="outline" aria-label={ariaLabel ? `${ariaLabel}: ${label}` : undefined} className={cn("w-full justify-between font-normal", value.length === 0 && "text-muted-foreground", className)}>
           <span className="truncate">{label}</span>
           <ChevronDown className="opacity-60" />
         </Button>

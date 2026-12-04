@@ -23,6 +23,7 @@ import {
   RatingPicker,
   ShareBar,
   StateBadge,
+  TaskChips,
   weekday,
   weekLabel,
 } from "@/components/weekly/shared";
@@ -265,6 +266,7 @@ export default function WeeklyReportDetailPage() {
                         <ProjectStatusBadge status={p.status} />
                         {p.share !== null && p.share !== undefined && <ShareBar share={p.share} />}
                       </span>
+                      <TaskChips tasks={p.tasks ?? []} label={`Tasks on ${p.project_name}`} />
                       {p.note && <span className="whitespace-pre-wrap text-sm text-muted-foreground">{p.note}</span>}
                     </li>
                   ))}

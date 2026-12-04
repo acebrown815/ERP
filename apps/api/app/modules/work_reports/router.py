@@ -17,6 +17,7 @@ from app.modules.employees import api as employees
 from app.modules.projects import api as projects
 from app.modules.rbac.api import Scope
 from app.modules.settings import api as settings
+from app.modules.tasks import api as tasks
 from app.modules.work_reports import company, insights, mentions, service
 from app.modules.work_reports.models import WorkReport
 
@@ -40,6 +41,7 @@ class ProjectLineIn(BaseModel):
     status: ProjectStatus = "on_track"
     share: int | None = Field(default=None, ge=0, le=100)
     note: str | None = Field(default=None, max_length=500)
+    task_ids: list[uuid.UUID] = Field(default=[], max_length=100)  # the project's tasks worked on (optional)
 
 
 class PlanLineIn(BaseModel):
@@ -66,12 +68,25 @@ class ReportIn(BaseModel):
     submit: bool = False
 
 
+class TaskPick(BaseModel):
+    id: uuid.UUID
+    number: str
+    title: str
+    status: str
+    mine: bool = False  # assigned to you
+
+
 class ProjectLineOut(BaseModel):
     project_id: uuid.UUID
     project_name: str
     status: str
     share: int | None
     note: str | None
+    tasks: list[TaskPick] = []
+
+
+def _task_pick(t: tasks.TaskRef) -> TaskPick:
+    return TaskPick(id=t.id, number=t.number, title=t.title, status=t.status, mine=t.mine)
 
 
 class PlanOut(BaseModel):
@@ -242,6 +257,7 @@ async def _report_out(session: AsyncSession, report: WorkReport) -> ReportOut:
     previous = await service.find(session, report.employee_id, report.week_start - timedelta(days=7))
     ids = [report.id, *([previous.id] if previous else [])]
     plans, lines = await service.plans_of(session, ids), await service.projects_of(session, [report.id])
+    picked = await service.tasks_of(session, [report.id])
     names = await projects.names(session, [x.project_id for x in lines.get(report.id, [])])
     prev_plans = plans.get(previous.id, []) if previous else []
     reviewer = (await auth.get_user(session, report.reviewed_by)).full_name if report.reviewed_by else None
@@ -273,6 +289,7 @@ async def _report_out(session: AsyncSession, report: WorkReport) -> ReportOut:
                 status=x.status,
                 share=x.share,
                 note=x.note,
+                tasks=[_task_pick(t) for t in picked.get((report.id, x.project_id), [])],
             )
             for x in sorted(lines.get(report.id, []), key=lambda x: -(x.share or 0))
         ],
@@ -365,7 +382,7 @@ async def save_my_report(
     """Save a draft, or submit (`submit: true`). A submitted report can still be edited until it is reviewed."""
     employee = await service.own_employee(session, user)
     draft = service.Draft(
-        projects=[service.ProjectLine(p.project_id, p.status, p.share, p.note) for p in body.projects],
+        projects=[service.ProjectLine(p.project_id, p.status, p.share, p.note, p.task_ids) for p in body.projects],
         done=body.done,
         plans=[service.PlanLine(p.id, p.text) for p in body.plans],
         plan_html=body.plan_html,
@@ -390,6 +407,25 @@ async def save_my_report(
         # Who the work was for, for the Watchlist (mentions.py): read now, after the response, not at night.
         background.add_task(mentions.read_report, report.id)
     return await _report_out(session, report)
+
+
+@router.get("/work-reports/mine/tasks", response_model=list[TaskPick])
+async def task_choices(
+    project_id: uuid.UUID,
+    week_start: date | None = None,
+    user: CurrentUser = Depends(current_user),
+    session: AsyncSession = Depends(get_session),
+) -> list[TaskPick]:
+    """A project's tasks to pick on your weekly report: open ones, and those done since the week before; yours
+    first."""
+    employee = await service.own_employee(session, user)
+    if project_id not in {r.id for r in await _project_options(session, user)}:
+        raise Forbidden("Not one of your projects")
+    tz = await service.zone(session)
+    week = _parse_week(week_start, datetime.now(tz).date())
+    since = datetime.combine(week - timedelta(days=7), datetime.min.time(), tz)
+    rows = await tasks.pick_list(session, project_id, employee_id=employee.id, done_since=since)
+    return [_task_pick(t) for t in rows]
 
 
 @router.get("/work-reports/mine/history", response_model=list[HistoryRow])

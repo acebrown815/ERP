@@ -101,7 +101,14 @@ async def test_an_employee_writes_a_draft_then_submits_and_their_manager_is_told
     report = sent.json()
     assert report["status"] == "submitted" and report["submitted_at"]
     assert report["projects"] == [
-        {"project_id": team.project, "project_name": "Portal", "status": "on_track", "share": 80, "note": "Login page"}
+        {
+            "project_id": team.project,
+            "project_name": "Portal",
+            "status": "on_track",
+            "share": 80,
+            "note": "Login page",
+            "tasks": [],
+        }
     ]
     assert [p["text"] for p in report["plans"]] == ["Finish sign-up", "Write tests"]
     assert "work_report_submitted" in await kinds(team.manager)
@@ -529,3 +536,51 @@ async def test_only_roles_that_write_weekly_reports_owe_them(
     writer = await client_as("writer")
     await factories.employee("Wes Writer", user_id=writer.user_id)  # type: ignore[attr-defined]
     assert (await writer.get(f"{WR}/mine")).status_code == 200
+
+
+async def test_tasks_of_a_project_are_picked_under_it(team: Team, admin: httpx.AsyncClient) -> None:
+    async def task(project: str, title: str, **kw: object) -> str:
+        res = await admin.post(f"{API}/tasks", json={"project_id": project, "title": title, **kw})
+        assert res.status_code == 201, res.text
+        return str(res.json()["id"])
+
+    other = await task(team.project, "Write the docs", status="in_progress")
+    mine = await task(team.project, "Build the login page", assignee_ids=[team.me_id])
+    old = await task(team.project, "Set up the server", status="done")
+    elsewhere = await task(team.other_project, "Not on Portal")
+    async with SessionLocal() as s:
+        await s.execute(
+            text("UPDATE tasks SET completed_at = now() - interval '30 days' WHERE id = :id"), {"id": uuid.UUID(old)}
+        )
+        await s.commit()
+    week = await this_week(team.me)
+
+    # Theirs first; open ones, and none done long ago.
+    choices = await team.me.get(f"{WR}/mine/tasks", params={"project_id": team.project, "week_start": str(week)})
+    assert choices.status_code == 200, choices.text
+    assert [(c["title"], c["mine"]) for c in choices.json()] == [
+        ("Build the login page", True),
+        ("Write the docs", False),
+    ]
+    assert (await team.me.get(f"{WR}/mine/tasks", params={"project_id": team.other_project})).status_code == 403
+
+    line = {"project_id": team.project, "status": "on_track", "share": 80, "task_ids": [mine, other]}
+    saved = await team.me.put(f"{WR}/mine/{week}", json=body(team.project, projects=[line]))
+    assert saved.status_code == 200, saved.text
+    assert [t["title"] for t in saved.json()["projects"][0]["tasks"]] == ["Write the docs", "Build the login page"]
+    version = saved.json()["version"]
+
+    # Only the project's own tasks.
+    wrong = await team.me.put(
+        f"{WR}/mine/{week}", json=body(team.project, version=version, projects=[{**line, "task_ids": [elsewhere]}])
+    )
+    assert wrong.status_code == 422
+    assert "projects.0.task_ids" in {e["field"] for e in wrong.json()["errors"]}
+
+    # Saved again without them, they're gone.
+    cleared = await team.me.put(
+        f"{WR}/mine/{week}", json=body(team.project, version=version, projects=[{**line, "task_ids": [mine]}])
+    )
+    assert [t["title"] for t in cleared.json()["projects"][0]["tasks"]] == ["Build the login page"]
+    mine_now = (await team.me.get(f"{WR}/mine")).json()
+    assert [t["id"] for t in mine_now["report"]["projects"][0]["tasks"]] == [mine]

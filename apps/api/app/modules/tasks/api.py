@@ -2,6 +2,7 @@
 
 from app.modules.tasks.models import Task
 from app.modules.tasks.service import (
+    TaskRef,
     activity,
     assignees,
     counts,
@@ -9,12 +10,15 @@ from app.modules.tasks.service import (
     hours_by_employee_project,
     hours_logged,
     ids_in_projects,
+    pick_list,
     progress,
+    refs,
     scheduled,
 )
 
 __all__ = [
     "Task",
+    "TaskRef",
     "activity",
     "assignees",
     "counts",
@@ -22,6 +26,8 @@ __all__ = [
     "hours_by_employee_project",
     "hours_logged",
     "ids_in_projects",
+    "pick_list",
     "progress",
+    "refs",
     "scheduled",
 ]
