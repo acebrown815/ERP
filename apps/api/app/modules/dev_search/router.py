@@ -25,7 +25,7 @@ from app.core.pagination import Page, PageParams, page_params, paginate
 from app.modules.auth.api import CurrentUser, active_user_ids, get_user, require
 from app.modules.dev_search import contactout, proxies, service, sheets
 from app.modules.dev_search.audit_log import record
-from app.modules.dev_search.models import DevSearchRun, DevSheetExport
+from app.modules.dev_search.models import DevSearchRun, DevSheetExport, SheetWebhook
 from app.modules.job_scrape import api as job_scrape
 from app.modules.settings import api as settings
 
@@ -678,9 +678,13 @@ class WebhookOut(BaseModel):
     url: str
     has_secret: bool = False
     last_used_at: datetime | None
-    last_result: str | None
+    last_result: str | None  # the last export's, kept for the record
     last_error: str | None
     created_at: datetime
+    # Every export to it so far: developers added, and those already in the sheet.
+    exports: int = 0
+    total_added: int = 0
+    total_skipped: int = 0
 
 
 class WebhookIn(BaseModel):
@@ -695,10 +699,16 @@ class WebhookPatch(BaseModel):
     secret: str | None = Field(default=None, max_length=200)  # null: keep it; "": remove it
 
 
-def _webhook_out(hook: object) -> WebhookOut:
+def _webhook_out(hook: SheetWebhook, totals: sheets.Totals | None = None) -> WebhookOut:
     out = WebhookOut.model_validate(hook)
-    out.has_secret = bool(getattr(hook, "secret_encrypted", None))
+    out.has_secret = bool(hook.secret_encrypted)
+    t = totals or sheets.Totals()
+    out.exports, out.total_added, out.total_skipped = t.exports, t.added, t.skipped
     return out
+
+
+async def _one_out(session: AsyncSession, hook: SheetWebhook) -> WebhookOut:
+    return _webhook_out(hook, (await sheets.totals(session, [hook.id])).get(hook.id))
 
 
 SHEET_SCRIPT = Path(__file__).parent / "assets" / "AI-Collaboration-Email_Invitation_Sender.gs"
@@ -718,7 +728,9 @@ async def sheet_script(_: CurrentUser = User) -> Response:
 @router.get("/webhooks", response_model=list[WebhookOut])
 async def list_webhooks(user: CurrentUser = User, session: AsyncSession = Depends(get_session)) -> list[WebhookOut]:
     """Your own sheets (no one else sees them)."""
-    return [_webhook_out(h) for h in await sheets.webhooks_of(session, user.id)]
+    hooks = await sheets.webhooks_of(session, user.id)
+    totals = await sheets.totals(session, [h.id for h in hooks])
+    return [_webhook_out(h, totals.get(h.id)) for h in hooks]
 
 
 @router.post("/webhooks", response_model=WebhookOut, status_code=201)
@@ -727,7 +739,7 @@ async def add_webhook(
 ) -> WebhookOut:
     hook = await sheets.add_webhook(session, user=user, label=body.label, url=body.url, secret=body.secret)
     await session.commit()
-    return _webhook_out(hook)
+    return await _one_out(session, hook)
 
 
 @router.patch("/webhooks/{webhook_id}", response_model=WebhookOut)
@@ -738,7 +750,7 @@ async def update_webhook(
         session, user=user, webhook_id=webhook_id, label=body.label, url=body.url, secret=body.secret
     )
     await session.commit()
-    return _webhook_out(hook)
+    return await _one_out(session, hook)
 
 
 @router.delete("/webhooks/{webhook_id}", status_code=204)
@@ -757,7 +769,7 @@ async def test_webhook(
     """Calls the sheet with no developers: is it reachable, does it take the secret, is its script up to date."""
     hook = await sheets.test_webhook(session, user=user, webhook_id=webhook_id)
     await session.commit()
-    return _webhook_out(hook)
+    return await _one_out(session, hook)
 
 
 class ExportIn(BaseModel):

@@ -109,7 +109,7 @@ async def test_webhooks_are_private_checked_and_their_secret_never_returned(
 
     sheet.secret = "s3cret"
     tested = (await admin.post(f"{DS}/webhooks/{hook['id']}/test")).json()
-    assert (tested["last_result"], tested["last_error"]) == ("Connected", None)
+    assert (tested["last_used_at"] is not None, tested["last_error"]) == (True, None)
     assert sheet.bodies[-1] == {"target": "github", "users": [], "secret": "s3cret"}
     sheet.secret = "changed"
     tested = (await admin.post(f"{DS}/webhooks/{hook['id']}/test")).json()
@@ -166,7 +166,10 @@ async def test_an_export_goes_in_batches_and_shows_where_each_developer_went(
     assert bob["repository"] == "https://github.com/bob/p"
     assert sheet.rows["ann@example.com"]["repository"] == "https://github.com/ann?tab=repositories"
     assert sheet.rows["eve@example.com"]["name"] == "'=HYPERLINK(evil)"  # never run as a formula
-    assert (await admin.get(f"{DS}/webhooks")).json()[0]["last_result"] == "3 added, 1 already in the sheet"
+    hook = (await admin.get(f"{DS}/webhooks")).json()[0]
+    assert hook["last_result"] == "3 added, 1 already in the sheet"
+    # All its exports so far, for the list of sheets.
+    assert (hook["exports"], hook["total_added"], hook["total_skipped"]) == (1, 3, 1)
 
     # Everyone sees where developers went; filters by exported (by anyone, or me).
     employee = await client_as("employee")

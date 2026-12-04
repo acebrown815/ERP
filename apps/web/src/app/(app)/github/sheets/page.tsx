@@ -47,6 +47,20 @@ async function copyScript() {
 }
 
 /** Sourcing → My Sheets (private to each person): your Google Sheets (their Apps Script web app URL) to export developers to, and your exports. */
+/** Whether the sheet answered the last time it was used or tested. */
+function Connection({ hook }: { hook: SheetWebhook }) {
+  if (hook.last_error) {
+    return (
+      <span className="flex min-w-0 flex-col items-start gap-1">
+        <Badge variant="destructive" className="gap-1.5"><span className="size-1.5 rounded-full bg-current" aria-hidden />Not working</Badge>
+        <span className="line-clamp-2 text-xs text-destructive" title={hook.last_error}>{hook.last_error}</span>
+      </span>
+    );
+  }
+  if (hook.last_used_at) return <Badge variant="success" className="gap-1.5"><span className="size-1.5 rounded-full bg-current" aria-hidden />Connected</Badge>;
+  return <Badge variant="muted" className="gap-1.5"><span className="size-1.5 rounded-full bg-current" aria-hidden />Not checked yet</Badge>;
+}
+
 export default function SheetsPage() {
   const qc = useQueryClient();
   const hooks = useQuery({ queryKey: ["dev-search", "webhooks"], queryFn: () => api.get<SheetWebhook[]>("/dev-search/webhooks") });
@@ -122,7 +136,8 @@ export default function SheetsPage() {
                   <TR>
                     <TH style={{ width: 200 }}>Name</TH>
                     <TH>Web app URL</TH>
-                    <TH style={{ width: 240 }}>Last result</TH>
+                    <TH style={{ width: 200 }}>Connection</TH>
+                    <TH style={{ width: 170 }} className="text-right" title="Every export to this sheet so far">Developers added</TH>
                     <TH style={{ width: 150 }}>Last used</TH>
                     <TH style={{ width: 96 }} />
                   </TR>
@@ -135,13 +150,16 @@ export default function SheetsPage() {
                         {h.has_secret && <p className="text-xs text-muted-foreground">With a secret</p>}
                       </TD>
                       <TD className="overflow-hidden"><p className="truncate font-mono text-xs" title={h.url}>{h.url}</p></TD>
-                      <TD className="overflow-hidden">
-                        {h.last_error ? (
-                          <span className="flex min-w-0 flex-col items-start gap-1"><Badge variant="destructive">Not working</Badge><span className="line-clamp-2 text-xs text-destructive" title={h.last_error}>{h.last_error}</span></span>
-                        ) : h.last_result ? (
-                          <span className="truncate text-sm" title={h.last_result}>{h.last_result}</span>
-                        ) : (
-                          <span className="text-muted-foreground">Not used yet</span>
+                      <TD className="overflow-hidden"><Connection hook={h} /></TD>
+                      <TD className="text-right">
+                        {h.exports === 0 ? <span className="text-muted-foreground">—</span> : (
+                          <span className="flex flex-col items-end" title={h.last_result && h.last_result !== "Connected" ? `Last export: ${h.last_result}` : undefined}>
+                            <span className="font-medium tabular">{h.total_added.toLocaleString()}</span>
+                            <span className="text-xs text-muted-foreground tabular">
+                              {h.total_skipped > 0 && `${h.total_skipped.toLocaleString()} already there · `}
+                              {h.exports.toLocaleString()} {h.exports === 1 ? "export" : "exports"}
+                            </span>
+                          </span>
                         )}
                       </TD>
                       <TD className="text-muted-foreground">{h.last_used_at ? formatDateTime(h.last_used_at) : "—"}</TD>

@@ -18,7 +18,7 @@ from typing import Any
 
 import httpx
 import structlog
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -176,6 +176,31 @@ async def webhooks_of(session: AsyncSession, user_id: uuid.UUID) -> list[SheetWe
     return list(rows.scalars())
 
 
+@dataclass(frozen=True)
+class Totals:
+    """All a sheet's exports so far (running ones too, as far as they got)."""
+
+    exports: int = 0
+    added: int = 0  # new rows in the sheet
+    skipped: int = 0  # already in the sheet (or no valid email)
+
+
+async def totals(session: AsyncSession, webhook_ids: list[uuid.UUID]) -> dict[uuid.UUID, Totals]:
+    if not webhook_ids:
+        return {}
+    rows = await session.execute(
+        select(
+            DevSheetExport.webhook_id,
+            func.count(),
+            func.coalesce(func.sum(DevSheetExport.added), 0),
+            func.coalesce(func.sum(DevSheetExport.skipped), 0),
+        )
+        .where(DevSheetExport.webhook_id.in_(webhook_ids))
+        .group_by(DevSheetExport.webhook_id)
+    )
+    return {w: Totals(int(n), int(a), int(s)) for w, n, a, s in rows.all() if w is not None}
+
+
 async def _own(session: AsyncSession, user: CurrentUser, webhook_id: uuid.UUID) -> SheetWebhook:
     hook = await session.get(SheetWebhook, webhook_id)
     if hook is None or hook.user_id != user.id:  # someone else's: as if it didn't exist
@@ -227,9 +252,7 @@ async def test_webhook(session: AsyncSession, *, user: CurrentUser, webhook_id: 
     hook = await _own(session, user, webhook_id)
     reply = await _post(hook.url, _body(hook, []))
     hook.last_used_at = datetime.now(UTC)
-    hook.last_error = None if reply.ok else reply.error
-    if reply.ok:
-        hook.last_result = "Connected"
+    hook.last_error = None if reply.ok else reply.error  # shown as its connection; last_result stays the last export's
     await session.flush()
     return hook
 
