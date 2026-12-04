@@ -15,6 +15,7 @@ import { Badge, Card, CardDescription, CardHeader, CardTitle, Label } from "@/co
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { api } from "@/lib/api";
 import { formatAmount } from "@/lib/money";
+import { useCan } from "@/lib/session";
 import type { Effectiveness } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -47,6 +48,7 @@ const weeks = (v: string | number) => {
 
 /** Time from weekly reports against each project's income: which projects pay for the time they take. */
 export default function ProjectEffectivenessPage() {
+  const weekly = useCan()("work_reports.review", "all");
   const { range, setRange, ready } = useReportRange("last_6");
   const [only, setOnly] = useState<"all" | "attention">("all");
   // Projects nobody reported time on can't be judged, so they're left out unless asked for.
@@ -209,7 +211,14 @@ export default function ProjectEffectivenessPage() {
                       )}
                       {!own && (
                         <TD className="max-w-56 text-sm">
-                          {x.people.length ? x.people.map((p) => `${p.name} (${weeks(p.person_weeks)})`).join(", ") : <span className="text-muted-foreground">—</span>}
+                          {x.people.length ? x.people.map((p, i) => (
+                            <span key={p.employee_id}>
+                              {i > 0 && ", "}
+                              {/* Their weekly reports say what the time went on: for those who review everyone's. */}
+                              {weekly ? <Link href={`/weekly-report/people/${p.employee_id}`} className="hover:underline" title="Weekly report progress">{p.name}</Link> : p.name}
+                              {` (${weeks(p.person_weeks)})`}
+                            </span>
+                          )) : <span className="text-muted-foreground">—</span>}
                         </TD>
                       )}
                       <TD>

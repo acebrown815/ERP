@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { ArrowLeft } from "lucide-react";
+import { Activity, ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useState } from "react";
@@ -16,6 +16,7 @@ import { HelpBadge, pct, Rating, ShareBar, shortWeek, StateBadge } from "@/compo
 import { api } from "@/lib/api";
 import { EmployeeSelect } from "@/components/weekly/employee-select";
 import { InsightCard } from "@/components/weekly/insight-card";
+import { useCan } from "@/lib/session";
 import type { WeeklyMine, WeeklyTrend } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -28,6 +29,8 @@ export default function WeeklyProgressPage() {
   const q = useQuery({ queryKey: ["weekly", "trend", id, weeks], queryFn: () => api.get<WeeklyTrend>(`/work-reports/people/${id}/trend`, { weeks }) });
   // Whether this is their own page ("your" or "their" in the summary): the weekly report they write names them.
   const mine = useQuery({ retry: false, queryKey: ["weekly", "mine", "current"], queryFn: () => api.get<WeeklyMine>("/work-reports/mine") });
+  const can = useCan();
+  const own = mine.data?.employee_id === id;
   if (q.isError) return <ErrorState error={q.error} onRetry={() => q.refetch()} />;
   const t = q.data;
   if (!t) return <TableSkeleton />;
@@ -48,7 +51,13 @@ export default function WeeklyProgressPage() {
       <PageHeader
         title={`${t.employee_name}: progress`}
         description="From their weekly reports: whether they report on time, how much of their plan gets done, ratings, and where their time goes."
-        actions={<Button variant="outline" asChild><Link href="/weekly-report"><ArrowLeft /> Weekly report</Link></Button>}
+        actions={
+          <>
+            {/* Their own page: the money side of the same weeks (reports/me links back here). */}
+            {own && can("reports.my_performance") && <Button variant="outline" asChild><Link href="/reports/me"><Activity /> My performance</Link></Button>}
+            <Button variant="outline" asChild><Link href="/weekly-report"><ArrowLeft /> Weekly report</Link></Button>
+          </>
+        }
       />
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <EmployeeSelect employeeId={id} onPick={(e) => router.push(`/weekly-report/people/${e}`)} />
@@ -61,7 +70,7 @@ export default function WeeklyProgressPage() {
           ))}
         </div>
       </div>
-      <InsightCard employeeId={id} own={mine.data?.employee_id === id} />
+      <InsightCard employeeId={id} own={own} />
       <div className="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <StatTile label="On time" value={pct(t.on_time_rate)} hint={`Submitted at all: ${pct(t.submitted_rate)}`} tone={n(t.on_time_rate) !== null && n(t.on_time_rate)! < 0.5 ? "bad" : undefined} />
         <StatTile label="Plan done (last 4 weeks)" value={pct(t.completion_recent)}

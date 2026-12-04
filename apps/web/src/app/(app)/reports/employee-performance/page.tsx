@@ -1,7 +1,7 @@
 "use client";
 
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { Receipt } from "lucide-react";
+import { ClipboardList, Receipt } from "lucide-react";
 import Link from "next/link";
 
 import { DateRange, useReportRange } from "@/components/accounting/report-controls";
@@ -15,6 +15,7 @@ import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { api } from "@/lib/api";
 import { formatAmount, sign } from "@/lib/money";
 import { useCompany } from "@/lib/queries";
+import { useCan } from "@/lib/session";
 import type { Performance } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -22,6 +23,8 @@ import { cn } from "@/lib/utils";
 const HIGH_SALARY_PCT = 50;
 
 export default function EmployeePerformancePage() {
+  // Those who review everyone's weekly reports also get each person's weekly progress, beside their figures.
+  const weekly = useCan()("work_reports.review", "all");
   const base = useCompany().data?.base_currency ?? "USD";
   const { range, setRange, ready } = useReportRange("last_6");
   const q = useQuery({
@@ -115,7 +118,14 @@ export default function EmployeePerformancePage() {
                   const high = x.salary_pct !== null && x.salary_pct !== undefined && Number(x.salary_pct) > HIGH_SALARY_PCT;
                   return (
                     <TR key={x.employee_id}>
-                      <TD><Link href={`/employees/${x.employee_id}`} className="font-medium hover:underline">{x.employee_name}</Link></TD>
+                      <TD className="whitespace-nowrap">
+                        <Link href={`/employees/${x.employee_id}`} className="font-medium hover:underline">{x.employee_name}</Link>
+                        {weekly && (
+                          <Link href={`/weekly-report/people/${x.employee_id}`} className="ml-1.5 inline-flex align-middle text-muted-foreground hover:text-foreground" title="Weekly report progress" aria-label={`${x.employee_name}: weekly report progress`}>
+                            <ClipboardList className="size-3.5" aria-hidden />
+                          </Link>
+                        )}
+                      </TD>
                       <TD className="tabular text-right">{formatAmount(x.gross_revenue)}</TD>
                       <TD className="tabular text-right text-muted-foreground">{formatAmount(x.expenses)}</TD>
                       <TD className={cn("tabular text-right", sign(x.net_revenue) < 0 && "text-destructive")}>{formatAmount(x.net_revenue)}</TD>

@@ -12,8 +12,8 @@ import { addDays, Rating, StateBadge, WeekNav, weekLabel } from "@/components/we
 import { api } from "@/lib/api";
 import type { WeeklyTeam, WeeklyTeamRow } from "@/lib/types";
 
-/** The team view lives at /weekly-report?view=team (the old /weekly-report/team redirects there). */
-export const teamHref = (week?: string) => `/weekly-report?view=team${week ? `&week=${week}` : ""}`;
+/** The team view: /weekly-report/team (?week= for another week). */
+export const teamHref = (week?: string) => `/weekly-report/team${week ? `?week=${week}` : ""}`;
 
 const useTeam = (week?: string) =>
   useQuery({

@@ -239,7 +239,7 @@ export default function WeeklyReportDetailPage() {
               <Button variant="outline" asChild><Link href={`/weekly-report?week=${r.week_start}`}><Pencil /> Edit</Link></Button>
             )}
             <Button variant="outline" asChild><Link href={`/weekly-report/people/${r.employee_id}`}><ChartLine /> Progress</Link></Button>
-            <Button variant="outline" asChild><Link href={d.is_author ? "/weekly-report" : `/weekly-report?view=team&week=${r.week_start}`}><ArrowLeft /> Back</Link></Button>
+            <Button variant="outline" asChild><Link href={d.is_author ? "/weekly-report" : `/weekly-report/team?week=${r.week_start}`}><ArrowLeft /> Back</Link></Button>
           </>
         }
       />

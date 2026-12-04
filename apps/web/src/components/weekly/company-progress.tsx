@@ -1,7 +1,7 @@
 "use client";
 
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, ArrowDownRight, ArrowUpRight, CircleSlash, Lightbulb, Minus, RefreshCw, Sparkles, TrendingUp, UserRoundSearch } from "lucide-react";
+import { AlertTriangle, ArrowDownRight, ArrowUpRight, CircleSlash, Lightbulb, Minus, RefreshCw, Sparkles, Timer, TrendingUp, UserRoundSearch } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 
@@ -230,6 +230,7 @@ function AnalysisCard({ d, params }: { d: CompanyProgress; params: Record<string
 /** Everyone's weekly reports, counted and read by AI (apps/api/app/modules/work_reports/company.py): the "Company"
  * view of the weekly report, for those who review everyone's reports. */
 export function CompanyProgressView() {
+  const financials = useCan()("projects.read_financials", "all");
   const [weeks, setWeeks] = useState<(typeof PERIODS)[number]>(8);
   const [department, setDepartment] = useState("");
   const departments = useDepartments();
@@ -291,12 +292,16 @@ export function CompanyProgressView() {
 
           <div className="flex flex-col gap-6">
             <Card>
-              <CardHeader>
-                <CardTitle>Where the time went</CardTitle>
-                <CardDescription>
-                  Projects in the reports, most time first. Person-weeks: one person&apos;s whole week is 1.
-                  {d.money && <> Income {d.money.whole_company ? "received for the project" : "credited to this department's people"} in these weeks, per person-week against the middle project{d.money.middle_per_week ? ` (${formatMoney(d.money.middle_per_week, d.money.currency, 0)})` : ""}.</>}
-                </CardDescription>
+              <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <CardTitle>Where the time went</CardTitle>
+                  <CardDescription>
+                    Projects in the reports, most time first. Person-weeks: one person&apos;s whole week is 1.
+                    {d.money && <> Income {d.money.whole_company ? "received for the project" : "credited to this department's people"} in these weeks, per person-week against the middle project{d.money.middle_per_week ? ` (${formatMoney(d.money.middle_per_week, d.money.currency, 0)})` : ""}.</>}
+                  </CardDescription>
+                </div>
+                {/* The same time against income over months, where payment timing evens out. */}
+                {financials && <Button variant="outline" size="sm" asChild><Link href="/reports/project-effectiveness"><Timer /> Project Effectiveness</Link></Button>}
               </CardHeader>
               <CardContent className="overflow-x-auto p-0">
                 <Table>

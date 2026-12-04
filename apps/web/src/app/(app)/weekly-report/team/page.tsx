@@ -1,7 +1,6 @@
-import { redirect } from "next/navigation";
+import { WeeklyReportView } from "@/components/weekly/weekly-report";
 
-/** The team's reports moved to /weekly-report (the "My team" view); old links and notifications still land there. */
-export default async function TeamReportsPage({ searchParams }: { searchParams: Promise<{ week?: string }> }) {
-  const { week } = await searchParams;
-  redirect(`/weekly-report?view=team${week ? `&week=${encodeURIComponent(week)}` : ""}`);
+/** The team's weekly reports, for one week (?week=, a Monday; this week without it). */
+export default function TeamReportsPage() {
+  return <WeeklyReportView view="team" />;
 }

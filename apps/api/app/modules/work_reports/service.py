@@ -681,7 +681,7 @@ async def send_reminders(session: AsyncSession, now: datetime) -> int:
                 kind="work_report_missed",
                 title=f"{e.full_name} didn't submit last week's report",
                 body=_week_label(last).capitalize(),
-                link="/weekly-report?view=team&week=" + last.isoformat(),
+                link="/weekly-report/team?week=" + last.isoformat(),
                 key=f"work_report_missed:{last}:{e.id}",
             )
             await _notify(

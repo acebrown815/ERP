@@ -140,8 +140,6 @@ export const NAV: NavSection[] = [
       { label: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
       { label: "Mail", href: "/mail", icon: Mail, hideForHire: true },
       { label: "My Salary", href: "/me", icon: Wallet, anyOf: ["salary.read"], hideForAdmin: true },
-      // Those whose role writes weekly reports (Project Manager by default), and reviewers.
-      { label: "Weekly Report", href: "/weekly-report", icon: ClipboardList, hideForHire: true, anyOf: ["work_reports.submit", "work_reports.review"] },
     ],
   },
   {
@@ -224,25 +222,35 @@ export const NAV: NavSection[] = [
     ],
   },
   {
-    label: "Reports",
-    icon: BarChart3,
+    // How people and work are going: the weekly reports, and the reports built on them or on each person's figures.
+    label: "Performance",
+    icon: Activity,
     items: [
-      // Finance sees the company; anyone with salary.read sees their own months (or their teams').
+      // Those whose role writes weekly reports (Project Manager by default), and reviewers. Its views (My report, My
+      // team, Company) are tabs on the page, shown by what each person writes and reviews.
+      { label: "Weekly Report", href: "/weekly-report", icon: ClipboardList, hideForHire: true, anyOf: ["work_reports.submit", "work_reports.review"] },
       // Their own report; finance has the Watchlist and each employee's Analysis instead.
       { label: "My Performance", href: "/reports/me", icon: Activity, anyOf: ["reports.my_performance"], hideForHire: true, hideForAdmin: true },
-      { label: "Overview", href: "/reports/overview", icon: Lightbulb, anyOf: ["reports.financial"] },
-      // Finance: the whole company. Others: what concerns them (reports.my_performance).
-      { label: "Watchlist", href: "/reports/watchlist", icon: Radar, anyOf: ["reports.financial", "reports.my_performance"], hideForHire: true },
-      { label: "Monthly Summary", href: "/reports/monthly", icon: FileChartColumn, anyOf: ["reports.financial", "salary.read"] },
-      // Finance: the whole company. Employees (reports.my_performance): their own share.
-      { label: "Customer & Supplier Analysis", href: "/reports/parties", icon: ChartColumnBig, anyOf: ["reports.financial", "reports.my_performance"], hideForHire: true },
-      { label: "Income & Expenses", href: "/reports/trends", icon: LineChart, anyOf: ["reports.financial", "reports.my_performance"], hideForHire: true },
       // Everyone's figures side by side. Someone who sees only their own salary would see one row, which My
       // Performance shows better, so it isn't in their menu.
       { label: "Employee Performance", href: "/reports/employee-performance", icon: Award, anyOf: ["salary.read:all"] },
       // Time from weekly reports against each project's income (reporting/effectiveness.py). Finance: every project.
       // Employees (reports.my_performance): their own projects, their own time and the revenue credited to them.
       { label: "Project Effectiveness", href: "/reports/project-effectiveness", icon: Timer, anyOf: ["projects.read_financials:all", "reports.my_performance"], hideForHire: true },
+      // Finance: the whole company. Others: what concerns them (reports.my_performance).
+      { label: "Watchlist", href: "/reports/watchlist", icon: Radar, anyOf: ["reports.financial", "reports.my_performance"], hideForHire: true },
+    ],
+  },
+  {
+    label: "Finance Reports",
+    icon: BarChart3,
+    items: [
+      { label: "Overview", href: "/reports/overview", icon: Lightbulb, anyOf: ["reports.financial"] },
+      // Finance sees the company; anyone with salary.read sees their own months (or their teams').
+      { label: "Monthly Summary", href: "/reports/monthly", icon: FileChartColumn, anyOf: ["reports.financial", "salary.read"] },
+      // Finance: the whole company. Employees (reports.my_performance): their own share.
+      { label: "Customer & Supplier Analysis", href: "/reports/parties", icon: ChartColumnBig, anyOf: ["reports.financial", "reports.my_performance"], hideForHire: true },
+      { label: "Income & Expenses", href: "/reports/trends", icon: LineChart, anyOf: ["reports.financial", "reports.my_performance"], hideForHire: true },
       { label: "Financial Statements", href: "/accounting/statements", icon: Scale, anyOf: ["reports.financial"] },
     ],
   },
