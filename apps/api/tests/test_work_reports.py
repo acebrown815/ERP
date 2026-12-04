@@ -159,6 +159,45 @@ async def test_reports_are_private_to_the_author_and_their_reviewers(team: Team,
     assert (await admin.get(f"{WR}/{report['id']}")).json()["can_review"] is True
 
 
+async def test_a_report_page_switches_to_other_weeks_and_to_the_people_you_review(
+    team: Team, client_as: ClientFactory
+) -> None:
+    week = await this_week(team.me)
+    last = week - timedelta(days=7)
+    sent = (await team.me.put(f"{WR}/mine/{last}", json=body(team.project, submit=True))).json()
+    draft = (await team.me.put(f"{WR}/mine/{week}", json=body(team.project))).json()
+
+    # Their own: every week, drafts too; nobody else's.
+    mine = (await team.me.get(f"{WR}/browse", params={"employee_id": team.me_id})).json()
+    assert [p["name"] for p in mine["people"]] == ["Eli Employee"]
+    assert [w["report_id"] for w in mine["weeks"]] == [draft["id"], sent["id"]]
+
+    # Their manager: themselves first, then whom they review with a submitted report; only submitted weeks.
+    theirs = (await team.manager.get(f"{WR}/browse", params={"employee_id": team.me_id})).json()
+    assert [p["name"] for p in theirs["people"]] == ["Mia Manager", "Eli Employee"]
+    assert [w["report_id"] for w in theirs["weeks"]] == [sent["id"]]
+
+    # Someone they review with nothing submitted yet (their progress page): listed, with no weeks.
+    quiet = await client_as("project_manager")
+    quiet_id = await factories.employee("Quinn Quiet", user_id=quiet.user_id)  # type: ignore[attr-defined]
+    await set_manager(quiet_id, team.manager_id)
+    none_yet = (await team.manager.get(f"{WR}/browse", params={"employee_id": quiet_id})).json()
+    assert [p["name"] for p in none_yet["people"]] == ["Mia Manager", "Eli Employee", "Quinn Quiet"]
+    assert none_yet["weeks"] == []
+
+    # Not someone they review.
+    assert (await team.me.get(f"{WR}/browse", params={"employee_id": team.manager_id})).status_code == 403
+    stranger = await client_as("project_manager")
+    await factories.employee("Sam Stranger", user_id=stranger.user_id)  # type: ignore[attr-defined]
+    assert (await stranger.get(f"{WR}/browse", params={"employee_id": team.me_id})).status_code == 403
+
+    # Administrators: everyone with a submitted report.
+    admin = await client_as("admin")
+    everyone = (await admin.get(f"{WR}/browse", params={"employee_id": team.me_id})).json()
+    assert "Eli Employee" in [p["name"] for p in everyone["people"]]
+    assert [w["report_id"] for w in everyone["weeks"]] == [sent["id"]]
+
+
 async def test_the_report_is_checked(team: Team) -> None:
     week = await this_week(team.me)
     not_mine = await team.me.put(

@@ -501,6 +501,48 @@ async def team_week(
     )
 
 
+class BrowseWeek(BaseModel):
+    report_id: uuid.UUID
+    week_start: date
+    status: str
+
+
+class BrowseOut(BaseModel):
+    employee_id: uuid.UUID
+    people: list[Ref]  # whose reports you can open: you, then those you review with a submitted report
+    weeks: list[BrowseWeek]  # the reports of `employee_id` you can open, newest first
+
+
+@router.get("/work-reports/browse", response_model=BrowseOut)
+async def browse(
+    employee_id: uuid.UUID, user: CurrentUser = Depends(current_user), session: AsyncSession = Depends(get_session)
+) -> BrowseOut:
+    """For switching the report shown: the people you can open reports of, and the weeks of one of them."""
+    await _person(session, user, employee_id)  # themselves, or someone whose reports they review
+    me = await employees.for_user(session, user.id)
+    scope = await service.reviewed_ids(session, user)
+    others = select(WorkReport.employee_id).where(WorkReport.status == "submitted").distinct()
+    if scope is not None:
+        others = others.where(WorkReport.employee_id.in_(scope))
+    # The one shown is listed even before their first submitted report.
+    ids = {*(await session.execute(others)).scalars(), employee_id} - ({me.id} if me else set())
+    names = await employees.names(session, list(ids))
+    people = [Ref(id=i, name=n) for i, n in sorted(names.items(), key=lambda x: x[1].lower())]
+    if me:
+        people.insert(0, Ref(id=me.id, name=me.full_name))
+    weeks = select(WorkReport).where(WorkReport.employee_id == employee_id).order_by(WorkReport.week_start.desc())
+    if not me or employee_id != me.id:
+        weeks = weeks.where(WorkReport.status == "submitted")
+    return BrowseOut(
+        employee_id=employee_id,
+        people=people,
+        weeks=[
+            BrowseWeek(report_id=r.id, week_start=r.week_start, status=r.status)
+            for r in (await session.execute(weeks)).scalars()
+        ],
+    )
+
+
 @router.get("/work-reports/{report_id}", response_model=DetailOut)
 async def report_detail(
     report_id: uuid.UUID, user: CurrentUser = Depends(current_user), session: AsyncSession = Depends(get_session)

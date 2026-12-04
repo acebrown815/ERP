@@ -3253,6 +3253,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/work-reports/browse": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Browse
+         * @description For switching the report shown: the people you can open reports of, and the weeks of one of them.
+         */
+        get: operations["browse_api_v1_work_reports_browse_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/work-reports/{report_id}": {
         parameters: {
             query?: never;
@@ -5327,6 +5347,33 @@ export interface components {
             brokers: components["schemas"]["BrokerOut"][];
             /** Received Last 90 */
             received_last_90: string;
+        };
+        /** BrowseOut */
+        BrowseOut: {
+            /**
+             * Employee Id
+             * Format: uuid
+             */
+            employee_id: string;
+            /** People */
+            people: components["schemas"]["Ref"][];
+            /** Weeks */
+            weeks: components["schemas"]["BrowseWeek"][];
+        };
+        /** BrowseWeek */
+        BrowseWeek: {
+            /**
+             * Report Id
+             * Format: uuid
+             */
+            report_id: string;
+            /**
+             * Week Start
+             * Format: date
+             */
+            week_start: string;
+            /** Status */
+            status: string;
         };
         /** CancelIn */
         CancelIn: {
@@ -19746,6 +19793,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TeamOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    browse_api_v1_work_reports_browse_get: {
+        parameters: {
+            query: {
+                employee_id: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BrowseOut"];
                 };
             };
             /** @description Validation Error */

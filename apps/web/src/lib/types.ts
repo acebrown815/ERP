@@ -101,6 +101,7 @@ export type WeeklyHistoryRow = S["HistoryRow"];
 export type WeeklyTeam = S["TeamOut"];
 export type WeeklyTeamRow = S["TeamRow"];
 export type WeeklyDetail = S["DetailOut"];
+export type WeeklyBrowse = S["BrowseOut"];
 export type WeeklyTrend = S["TrendOut"];
 export type MyPerformance = S["MyPerformanceOut"];
 

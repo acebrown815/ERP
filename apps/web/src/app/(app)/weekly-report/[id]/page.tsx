@@ -1,16 +1,16 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, ChartLine, CircleCheck, HandHelping, Pencil, Send } from "lucide-react";
+import { ArrowLeft, ChartLine, ChevronLeft, ChevronRight, CircleCheck, HandHelping, Pencil, Send } from "lucide-react";
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
 
 import { PageHeader } from "@/components/erp/page-header";
 import { ErrorState, TableSkeleton } from "@/components/erp/states";
 import { Button } from "@/components/ui/button";
-import { Textarea } from "@/components/ui/input";
+import { Select, Textarea } from "@/components/ui/input";
 import { Badge, Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/misc";
 import { RichInline, RichText } from "@/components/ui/rich-text";
 import { InlinePlan } from "@/components/weekly/inline-plan";
@@ -28,6 +28,7 @@ import {
 } from "@/components/weekly/shared";
 import { api, ApiError } from "@/lib/api";
 import type { WeeklyDetail, WeeklyPlan } from "@/lib/types";
+import { browseQuery, EmployeeSelect } from "@/components/weekly/employee-select";
 import { textOf } from "@/lib/rich-text";
 import { formatDateTime } from "@/lib/utils";
 
@@ -178,6 +179,48 @@ function Comments({ d }: { d: WeeklyDetail }) {
   );
 }
 
+/** Switch to another week's report, or (for whoever reviews others) to someone else's. */
+function Switcher({ r }: { r: WeeklyDetail["report"] }) {
+  const router = useRouter();
+  const qc = useQueryClient();
+  const [busy, setBusy] = useState(false);
+  const b = useQuery(browseQuery(r.employee_id)).data;
+  if (!b) return null;
+  const at = b.weeks.findIndex((w) => w.report_id === r.id);
+  const older = at >= 0 ? b.weeks[at + 1] : undefined;
+  const newer = at > 0 ? b.weeks[at - 1] : undefined;
+  const go = (id: string) => router.push(`/weekly-report/${id}`);
+
+  async function person(employeeId: string) {
+    setBusy(true);
+    try {
+      const theirs = await qc.fetchQuery(browseQuery(employeeId));
+      // The same week if they have it, else the closest earlier one, else their oldest.
+      const pick = theirs.weeks.find((w) => w.week_start <= r.week_start) ?? theirs.weeks[theirs.weeks.length - 1];
+      if (pick) go(pick.report_id);
+      else toast.error("They have no reports to show");
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : "Could not load their reports");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="mb-4 flex flex-wrap items-center gap-2">
+      <EmployeeSelect employeeId={r.employee_id} disabled={busy} onPick={person} />
+      <div className="flex items-center gap-1">
+        <Button variant="outline" size="icon" aria-label="Previous week" disabled={!older} onClick={() => older && go(older.report_id)}><ChevronLeft /></Button>
+        <Select aria-label="Week" className="h-9 w-auto" value={r.id} onChange={(e) => go(e.target.value)}>
+          {at < 0 && <option value={r.id}>{weekLabel(r.week_start)}</option>}
+          {b.weeks.map((w) => <option key={w.report_id} value={w.report_id}>{weekLabel(w.week_start)}{w.status === "draft" ? " (draft)" : ""}</option>)}
+        </Select>
+        <Button variant="outline" size="icon" aria-label="Next week" disabled={!newer} onClick={() => newer && go(newer.report_id)}><ChevronRight /></Button>
+      </div>
+    </div>
+  );
+}
+
 export default function WeeklyReportDetailPage() {
   const { id } = useParams<{ id: string }>();
   const q = useQuery({ queryKey: ["weekly", "detail", id], queryFn: () => api.get<WeeklyDetail>(`/work-reports/${id}`) });
@@ -200,6 +243,7 @@ export default function WeeklyReportDetailPage() {
           </>
         }
       />
+      <Switcher r={r} />
       <div className="mb-6 flex flex-wrap items-center gap-2 text-sm">
         {r.status === "submitted" ? <StateBadge state={r.late ? "late" : "submitted"} /> : <Badge variant="muted">Draft</Badge>}
         {r.submitted_at && <span className="text-muted-foreground">Submitted {formatDateTime(r.submitted_at)}</span>}
