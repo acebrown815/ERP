@@ -12,6 +12,7 @@ import { EmptyState, ErrorState, TableSkeleton } from "@/components/erp/states";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/input";
 import { Badge, Card, CardDescription, CardHeader, CardTitle, Label } from "@/components/ui/misc";
+import { SortTH, useSort } from "@/components/ui/sort";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { api } from "@/lib/api";
 import { formatAmount } from "@/lib/money";
@@ -72,6 +73,17 @@ export default function ProjectEffectivenessPage() {
   const own = r?.scope === "own";
   const incomeLabel = own ? "Credited to you" : "Income";
   const bench = compare && own ? r?.benchmark ?? null : null;
+  // Return: best first when sorted biggest first.
+  const verdicts = Object.keys(VERDICT);
+  const sorted = useSort(rows, {
+    name: (x) => x.name,
+    verdict: (x) => verdicts.length - verdicts.indexOf(x.verdict),
+    time: (x) => x.person_weeks,
+    logged: (x) => x.logged_hours,
+    income: (x) => x.income,
+    per_week: (x) => x.income_per_week,
+    rank: (x) => x.rank_pct,
+  });
 
   return (
     <>
@@ -174,19 +186,19 @@ export default function ProjectEffectivenessPage() {
             <Table>
               <THead>
                 <TR>
-                  <TH>Project</TH>
-                  <TH>Return</TH>
-                  <TH className="text-right" title="From weekly reports: each person's share of their week">Time</TH>
-                  <TH className="text-right" title="Hours logged on the project's tasks in this range, for comparison">Hours logged</TH>
-                  <TH className="text-right">{incomeLabel}</TH>
-                  <TH className="text-right" title={`${incomeLabel} divided by person-weeks`}>Per person-week</TH>
-                  {bench && <TH title="Against everyone's projects in the company, without names">Against everyone</TH>}
+                  <SortTH sort={sorted.head("name")}>Project</SortTH>
+                  <SortTH sort={sorted.head("verdict")}>Return</SortTH>
+                  <SortTH sort={sorted.head("time")} className="text-right" title="From weekly reports: each person's share of their week">Time</SortTH>
+                  <SortTH sort={sorted.head("logged")} className="text-right" title="Hours logged on the project's tasks in this range, for comparison">Hours logged</SortTH>
+                  <SortTH sort={sorted.head("income")} className="text-right">{incomeLabel}</SortTH>
+                  <SortTH sort={sorted.head("per_week")} className="text-right" title={`${incomeLabel} divided by person-weeks`}>Per person-week</SortTH>
+                  {bench && <SortTH sort={sorted.head("rank")} title="Against everyone's projects in the company, without names">Against everyone</SortTH>}
                   {!own && <TH>Who</TH>}
                   <TH title="Per month: time (first) and income">Months</TH>
                 </TR>
               </THead>
               <TBody>
-                {rows.map((x) => {
+                {sorted.rows.map((x) => {
                   const v = VERDICT[x.verdict];
                   return (
                     <TR key={x.project_id}>

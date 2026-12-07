@@ -10,7 +10,8 @@ import { EmptyState, ErrorState, TableSkeleton } from "@/components/erp/states";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/input";
 import { Badge, Card, CardContent, CardDescription, CardHeader, CardTitle, Skeleton } from "@/components/ui/misc";
-import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
+import { SortTH, useSort } from "@/components/ui/sort";
+import { Table, TBody, TD, THead, TR } from "@/components/ui/table";
 import { pct, shortWeek, weekLabel } from "@/components/weekly/shared";
 import { api, ApiError } from "@/lib/api";
 import { formatAmount, formatMoney } from "@/lib/money";
@@ -245,6 +246,23 @@ export function CompanyProgressView() {
   const d = q.data;
   const now = d?.current;
   const before = d?.previous;
+  const verdicts = Object.keys(VERDICT);
+  const projects = useSort(d?.projects, {
+    name: (p) => p.project_name,
+    people: (p) => p.people,
+    weeks: (p) => p.person_weeks,
+    income: (p) => p.income,
+    per_week: (p) => p.income_per_week,
+    verdict: (p) => (p.verdict ? verdicts.length - verdicts.indexOf(p.verdict) : null), // best first
+    marked: (p) => p.blocked * 1000 + p.at_risk, // the most trouble first
+  });
+  const people = useSort(d?.people, {
+    name: (p) => p.name,
+    reports: (p) => (p.owed ? p.submitted / p.owed : null),
+    done: (p) => p.completion,
+    revenue: (p) => p.revenue,
+    flags: (p) => p.carried.filter((c) => c.state === "open").length + p.missing + p.help + p.blocked,
+  });
 
   return (
     <>
@@ -307,14 +325,22 @@ export function CompanyProgressView() {
                 <Table>
                   <THead>
                     <TR>
-                      <TH>Project</TH><TH className="text-right">People</TH><TH className="text-right">Person-weeks</TH>
-                      {d.money && <><TH className="text-right">Income</TH><TH className="whitespace-nowrap text-right">Per person-week</TH><TH>Against the middle</TH></>}
-                      <TH>Marked</TH>
+                      <SortTH sort={projects.head("name")}>Project</SortTH>
+                      <SortTH sort={projects.head("people")} className="text-right">People</SortTH>
+                      <SortTH sort={projects.head("weeks")} className="text-right">Person-weeks</SortTH>
+                      {d.money && (
+                        <>
+                          <SortTH sort={projects.head("income")} className="text-right">Income</SortTH>
+                          <SortTH sort={projects.head("per_week")} className="whitespace-nowrap text-right">Per person-week</SortTH>
+                          <SortTH sort={projects.head("verdict")}>Against the middle</SortTH>
+                        </>
+                      )}
+                      <SortTH sort={projects.head("marked")} title="Sorts by blocked, then at risk">Marked</SortTH>
                     </TR>
                   </THead>
                   <TBody>
                     {d.projects.length === 0 && <TR><TD colSpan={d.money ? 7 : 4} className="text-center text-muted-foreground">No projects reported.</TD></TR>}
-                    {d.projects.map((p) => {
+                    {projects.rows.map((p) => {
                       const v = p.verdict ? VERDICT[p.verdict] : null;
                       return (
                         <TR key={p.project_id}>
@@ -356,13 +382,15 @@ export function CompanyProgressView() {
                 <Table>
                   <THead>
                     <TR>
-                      <TH>Name</TH><TH className="text-right">Reports</TH><TH className="text-right">Plan done</TH>
-                      {d.money && <TH className="text-right">Revenue</TH>}
-                      <TH>Flags</TH>
+                      <SortTH sort={people.head("name")}>Name</SortTH>
+                      <SortTH sort={people.head("reports")} className="text-right" title="Sorts by the share of reports sent">Reports</SortTH>
+                      <SortTH sort={people.head("done")} className="text-right">Plan done</SortTH>
+                      {d.money && <SortTH sort={people.head("revenue")} className="text-right">Revenue</SortTH>}
+                      <SortTH sort={people.head("flags")} title="Sorts by how many flags">Flags</SortTH>
                     </TR>
                   </THead>
                   <TBody>
-                    {d.people.map((p) => {
+                    {people.rows.map((p) => {
                       const done = n(p.completion);
                       const was = n(p.completion_before);
                       const open = p.carried.filter((c) => c.state === "open");

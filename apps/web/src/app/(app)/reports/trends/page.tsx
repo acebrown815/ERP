@@ -12,7 +12,8 @@ import { PageHeader } from "@/components/erp/page-header";
 import { EmptyState, ErrorState, TableSkeleton } from "@/components/erp/states";
 import { Basis, ChangeText, DrillAmount, shortLabel } from "@/components/reports/shared";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/misc";
-import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
+import { SortTH, useSort } from "@/components/ui/sort";
+import { Table, TBody, TD, THead, TR } from "@/components/ui/table";
 import { api } from "@/lib/api";
 import { useCan } from "@/lib/session";
 import { formatAmount } from "@/lib/money";
@@ -78,18 +79,24 @@ function Movers({ t, kind }: { t: Trends; kind: Kind }) {
 
 function Matrix({ t, rows, kind, by }: { t: Trends; rows: TrendRow[]; kind: Kind; by: "category" | "party" }) {
   const direction = kind === "income" ? "receive" : "pay";
+  const table = useSort<TrendRow, string>(rows, {
+    name: (r) => (by === "category" ? rowName(r) : r.party_name),
+    ...Object.fromEntries(t.periods.map((_, i) => [`p${i}`, (r: TrendRow) => r.by_period[i]])),
+    total: (r) => r.total,
+    change: (r) => r.change,
+  });
   return (
     <Table>
       <THead>
         <TR>
-          <TH className="sticky left-0 bg-card">{by === "category" ? "Account / category" : kind === "income" ? "Customer" : "Supplier / payee"}</TH>
-          {t.periods.map((p) => <TH key={p.id} className="whitespace-nowrap text-right">{shortLabel(p.label)}</TH>)}
-          <TH className="text-right">Total</TH>
-          <TH className="text-right" title="Last full month vs the one before">Change</TH>
+          <SortTH sort={table.head("name")} className="sticky left-0 bg-card">{by === "category" ? "Account / category" : kind === "income" ? "Customer" : "Supplier / payee"}</SortTH>
+          {t.periods.map((p, i) => <SortTH key={p.id} sort={table.head(`p${i}`)} className="whitespace-nowrap text-right">{shortLabel(p.label)}</SortTH>)}
+          <SortTH sort={table.head("total")} className="text-right">Total</SortTH>
+          <SortTH sort={table.head("change")} className="text-right" title="Last full month vs the one before">Change</SortTH>
         </TR>
       </THead>
       <TBody>
-        {rows.map((r) => (
+        {table.rows.map((r) => (
           <TR key={r.key}>
             <TD className="sticky left-0 bg-card">
               {by === "category" ? (

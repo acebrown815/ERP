@@ -1,6 +1,9 @@
+"use client";
+
 import Link from "next/link";
 
 import { Badge } from "@/components/ui/misc";
+import { SortTH, useSort } from "@/components/ui/sort";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import type { WatchHistory } from "@/lib/types";
 import { formatDate } from "@/lib/utils";
@@ -10,20 +13,27 @@ export const STATE_LABEL: Record<string, string> = { open: "Needs attention", se
 
 /** Everything the Watchlist found: when, until when, and what was done about it. */
 export function FindingHistory({ rows, showSubject = true }: { rows: WatchHistory[]; showSubject?: boolean }) {
+  const table = useSort(rows, {
+    subject: (r) => r.subject,
+    title: (r) => r.title,
+    from: (r) => r.first_seen,
+    until: (r) => r.resolved_on ?? "9999-12-31", // still there: the latest
+    state: (r) => (r.resolved_on ? "Gone away" : STATE_LABEL[r.status] ?? r.status),
+  });
   return (
     <Table>
       <THead>
         <TR>
-          {showSubject && <TH>About</TH>}
-          <TH>Finding</TH>
-          <TH>From</TH>
-          <TH>Until</TH>
-          <TH>State</TH>
+          {showSubject && <SortTH sort={table.head("subject")}>About</SortTH>}
+          <SortTH sort={table.head("title")}>Finding</SortTH>
+          <SortTH sort={table.head("from")}>From</SortTH>
+          <SortTH sort={table.head("until")}>Until</SortTH>
+          <SortTH sort={table.head("state")}>State</SortTH>
           <TH>Note</TH>
         </TR>
       </THead>
       <TBody>
-        {rows.map((r) => (
+        {table.rows.map((r) => (
           <TR key={r.id} className={r.resolved_on ? "text-muted-foreground" : undefined}>
             {showSubject && (
               <TD className="whitespace-nowrap">

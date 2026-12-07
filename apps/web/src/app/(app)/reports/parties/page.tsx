@@ -14,7 +14,8 @@ import { CustomerAnalysisView } from "@/components/reports/customer-analysis";
 import { Basis, ChangeText, DrillAmount } from "@/components/reports/shared";
 import { Checkbox } from "@/components/ui/input";
 import { Card, CardContent, Label } from "@/components/ui/misc";
-import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
+import { SortTH, useSort } from "@/components/ui/sort";
+import { Table, TBody, TD, THead, TR } from "@/components/ui/table";
 import { api } from "@/lib/api";
 import { useCan } from "@/lib/session";
 import { formatAmount, subtract } from "@/lib/money";
@@ -51,6 +52,15 @@ function SupplierPayments() {
   const before = new Map((pq.data?.rows ?? []).map((x) => [x.party_id ?? "", x.total]));
   const showPrev = compare && comparable && !!pq.data;
   const change = (now: string, then: string | undefined) => subtract(now, then ?? "0");
+  const table = useSort(r?.rows, {
+    name: (x) => x.party_name,
+    payments: (x) => x.payments,
+    last: (x) => x.last_payment,
+    share: (x) => x.share_pct,
+    total: (x) => x.total,
+    before: (x) => before.get(x.party_id ?? "") ?? "0",
+    change: (x) => change(x.total, before.get(x.party_id ?? "")),
+  });
   return (
     <>
       <Card className="mb-4">
@@ -73,9 +83,23 @@ function SupplierPayments() {
           <EmptyState title="No payments in this range" />
         ) : (
           <Table>
-            <THead><TR><TH>Supplier</TH><TH className="text-right">Payments</TH><TH className="text-right">Last</TH><TH className="w-1/4">Share</TH><TH className="text-right">Total ({r.base_currency})</TH>{showPrev && <><TH className="text-right">{prev.label}</TH><TH className="text-right">Change</TH></>}</TR></THead>
+            <THead>
+              <TR>
+                <SortTH sort={table.head("name")}>Supplier</SortTH>
+                <SortTH sort={table.head("payments")} className="text-right">Payments</SortTH>
+                <SortTH sort={table.head("last")} className="text-right">Last</SortTH>
+                <SortTH sort={table.head("share")} className="w-1/4">Share</SortTH>
+                <SortTH sort={table.head("total")} className="text-right">Total ({r.base_currency})</SortTH>
+                {showPrev && (
+                  <>
+                    <SortTH sort={table.head("before")} className="text-right">{prev.label}</SortTH>
+                    <SortTH sort={table.head("change")} className="text-right">Change</SortTH>
+                  </>
+                )}
+              </TR>
+            </THead>
             <TBody>
-              {r.rows.map((row, i) => (
+              {table.rows.map((row, i) => (
                 <TR key={row.party_id ?? i}>
                   <TD>{row.party_id ? <Link className="font-medium hover:underline" href={`/parties/${row.party_id}`}>{row.party_name}</Link> : <span className="text-muted-foreground">{row.party_name}</span>}</TD>
                   <TD className="tabular text-right">{row.payments}</TD>

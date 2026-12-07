@@ -11,7 +11,8 @@ import { EmptyState, ErrorState, TableSkeleton } from "@/components/erp/states";
 import { CUSTOMER_STATUS } from "@/components/reports/shared";
 import { Button } from "@/components/ui/button";
 import { Badge, Card, CardContent } from "@/components/ui/misc";
-import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
+import { SortTH, useSort } from "@/components/ui/sort";
+import { Table, TBody, TD, THead, TR } from "@/components/ui/table";
 import { api, ApiError } from "@/lib/api";
 import { formatAmount } from "@/lib/money";
 import type { MyPerformance } from "@/lib/types";
@@ -32,6 +33,112 @@ const KINDS = [
 type Tab = "now" | "customers" | "projects" | "history";
 
 /** The Watchlist for someone without company-wide reports: what concerns them, and nothing about colleagues. */
+type Perf = MyPerformance;
+type CustomerRow = { id: string; name: string; status: string | null | undefined; projects: string[]; last90: number };
+const SEVERITY_RANK: Record<string, number> = { high: 3, medium: 2, low: 1 };
+
+function CustomersTable({ customers, base }: { customers: CustomerRow[]; base: string }) {
+  const table = useSort(customers, {
+    name: (c) => c.name,
+    status: (c) => (c.status ? CUSTOMER_STATUS[c.status]?.label : null),
+    projects: (c) => c.projects.join(", "),
+    last90: (c) => c.last90,
+  });
+  return (
+    <Table>
+      <THead>
+        <TR>
+          <SortTH sort={table.head("name")}>Customer</SortTH>
+          <SortTH sort={table.head("status")}>Is</SortTH>
+          <SortTH sort={table.head("projects")}>Your projects</SortTH>
+          <SortTH sort={table.head("last90")} className="text-right">Your revenue, 90 days</SortTH>
+        </TR>
+      </THead>
+      <TBody>
+        {table.rows.map((c) => {
+          const st = c.status ? CUSTOMER_STATUS[c.status] : undefined;
+          return (
+            <TR key={c.id}>
+              <TD className="font-medium">{c.name}</TD>
+              <TD>{st ? <Badge variant={st.variant}>{st.label}</Badge> : "—"}</TD>
+              <TD className="text-sm text-muted-foreground">{c.projects.join(", ")}</TD>
+              <TD className="tabular text-right">{formatAmount(String(c.last90))} <span className="text-xs text-muted-foreground">{base}</span></TD>
+            </TR>
+          );
+        })}
+      </TBody>
+    </Table>
+  );
+}
+
+function ProjectsTable({ projects }: { projects: Perf["projects"] }) {
+  const table = useSort(projects, {
+    project: (p) => p.project,
+    customer: (p) => p.customer,
+    state: (p) => (p.lapsed ? 0 : 1),
+    last_90: (p) => p.last_90,
+    previous_90: (p) => p.previous_90,
+  });
+  return (
+    <Table>
+      <THead>
+        <TR>
+          <SortTH sort={table.head("project")}>Project</SortTH>
+          <SortTH sort={table.head("customer")}>Customer</SortTH>
+          <SortTH sort={table.head("state")}>State</SortTH>
+          <SortTH sort={table.head("last_90")} className="text-right">Your revenue, 90 days</SortTH>
+          <SortTH sort={table.head("previous_90")} className="text-right">90 before</SortTH>
+        </TR>
+      </THead>
+      <TBody>
+        {table.rows.map((p) => (
+          <TR key={p.project_id ?? "none"}>
+            <TD>{p.project_id ? <Link href={`/projects/${p.project_id}`} className="font-medium hover:underline">{p.project}</Link> : <span className="text-muted-foreground">{p.project}</span>}</TD>
+            <TD>{p.customer ?? "—"}</TD>
+            <TD>{p.lapsed ? <Badge variant="destructive">No income for 3 months</Badge> : <Badge variant="success">Active</Badge>}</TD>
+            <TD className="tabular text-right">{formatAmount(p.last_90)}</TD>
+            <TD className="tabular text-right text-muted-foreground">{formatAmount(p.previous_90)}</TD>
+          </TR>
+        ))}
+      </TBody>
+    </Table>
+  );
+}
+
+function HistoryTable({ history }: { history: Perf["history"] }) {
+  const table = useSort(history, {
+    title: (h) => h.title,
+    severity: (h) => SEVERITY_RANK[h.severity] ?? 0,
+    from: (h) => h.first_seen,
+    until: (h) => h.resolved_on ?? "9999-12-31", // still open: the latest
+  });
+  return (
+    <Table>
+      <THead>
+        <TR>
+          <SortTH sort={table.head("title")}>Finding</SortTH>
+          <SortTH sort={table.head("severity")}>Seriousness</SortTH>
+          <SortTH sort={table.head("from")}>From</SortTH>
+          <SortTH sort={table.head("until")}>Until</SortTH>
+        </TR>
+      </THead>
+      <TBody>
+        {table.rows.map((h, i) => {
+          const sev = SEVERITY[h.severity as keyof typeof SEVERITY] ?? SEVERITY.low;
+          return (
+            <TR key={`${h.first_seen}-${h.title}-${i}`}>
+              <TD><span className="font-medium">{h.title}</span><span className="block text-xs text-muted-foreground">{h.detail}</span></TD>
+              <TD><Badge variant={sev.variant}>{sev.label}</Badge></TD>
+              <TD className="whitespace-nowrap">{formatDate(h.first_seen)}</TD>
+              <TD className="whitespace-nowrap">{h.resolved_on ? formatDate(h.resolved_on) : <Badge variant="outline">Still open</Badge>}</TD>
+            </TR>
+          );
+        })}
+      </TBody>
+    </Table>
+  );
+}
+
 export function MyWatchlist() {
   const q = useQuery({ queryKey: ["my-performance"], queryFn: () => api.get<MyPerformance>("/reports/me/performance"), retry: false });
   const [tab, setTab] = useState<Tab>("now");
@@ -127,22 +234,7 @@ export function MyWatchlist() {
         <Card className="overflow-x-auto">
           <p className="border-b px-4 py-3 text-sm text-muted-foreground">The customers your revenue came from in the last 180 days, and how each is paying the company.</p>
           {customers.size === 0 ? <EmptyState title="No customers in the last 180 days" /> : (
-            <Table>
-              <THead><TR><TH>Customer</TH><TH>Is</TH><TH>Your projects</TH><TH className="text-right">Your revenue, 90 days</TH></TR></THead>
-              <TBody>
-                {[...customers.entries()].map(([id, c]) => {
-                  const st = c.status ? CUSTOMER_STATUS[c.status] : undefined;
-                  return (
-                    <TR key={id}>
-                      <TD className="font-medium">{c.name}</TD>
-                      <TD>{st ? <Badge variant={st.variant}>{st.label}</Badge> : "—"}</TD>
-                      <TD className="text-sm text-muted-foreground">{c.projects.join(", ")}</TD>
-                      <TD className="tabular text-right">{formatAmount(String(c.last90))} <span className="text-xs text-muted-foreground">{base}</span></TD>
-                    </TR>
-                  );
-                })}
-              </TBody>
-            </Table>
+            <CustomersTable customers={[...customers.entries()].map(([id, c]) => ({ id, ...c }))} base={base} />
           )}
         </Card>
       )}
@@ -151,20 +243,7 @@ export function MyWatchlist() {
         <Card className="overflow-x-auto">
           <p className="border-b px-4 py-3 text-sm text-muted-foreground">Your projects with revenue in the last 180 days: your share of it, and whether the project is still bringing money in.</p>
           {a.projects.length === 0 ? <EmptyState title="No projects with revenue in the last 180 days" /> : (
-            <Table>
-              <THead><TR><TH>Project</TH><TH>Customer</TH><TH>State</TH><TH className="text-right">Your revenue, 90 days</TH><TH className="text-right">90 before</TH></TR></THead>
-              <TBody>
-                {a.projects.map((p) => (
-                  <TR key={p.project_id ?? "none"}>
-                    <TD>{p.project_id ? <Link href={`/projects/${p.project_id}`} className="font-medium hover:underline">{p.project}</Link> : <span className="text-muted-foreground">{p.project}</span>}</TD>
-                    <TD>{p.customer ?? "—"}</TD>
-                    <TD>{p.lapsed ? <Badge variant="destructive">No income for 3 months</Badge> : <Badge variant="success">Active</Badge>}</TD>
-                    <TD className="tabular text-right">{formatAmount(p.last_90)}</TD>
-                    <TD className="tabular text-right text-muted-foreground">{formatAmount(p.previous_90)}</TD>
-                  </TR>
-                ))}
-              </TBody>
-            </Table>
+            <ProjectsTable projects={a.projects} />
           )}
         </Card>
       )}
@@ -173,22 +252,7 @@ export function MyWatchlist() {
         <Card className="overflow-x-auto">
           <p className="border-b px-4 py-3 text-sm text-muted-foreground">Everything the Watchlist has found about you, newest first, including what has gone away.</p>
           {a.history.length === 0 ? <EmptyState title="Never flagged" /> : (
-            <Table>
-              <THead><TR><TH>Finding</TH><TH>Seriousness</TH><TH>From</TH><TH>Until</TH></TR></THead>
-              <TBody>
-                {a.history.map((h, i) => {
-                  const sev = SEVERITY[h.severity as keyof typeof SEVERITY] ?? SEVERITY.low;
-                  return (
-                    <TR key={i}>
-                      <TD><span className="font-medium">{h.title}</span><span className="block text-xs text-muted-foreground">{h.detail}</span></TD>
-                      <TD><Badge variant={sev.variant}>{sev.label}</Badge></TD>
-                      <TD className="whitespace-nowrap">{formatDate(h.first_seen)}</TD>
-                      <TD className="whitespace-nowrap">{h.resolved_on ? formatDate(h.resolved_on) : <Badge variant="outline">Still open</Badge>}</TD>
-                    </TR>
-                  );
-                })}
-              </TBody>
-            </Table>
+            <HistoryTable history={a.history} />
           )}
         </Card>
       )}

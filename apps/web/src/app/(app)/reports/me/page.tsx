@@ -10,7 +10,8 @@ import { EmptyState, ErrorState, TableSkeleton } from "@/components/erp/states";
 import { CUSTOMER_STATUS, shortLabel } from "@/components/reports/shared";
 import { Button } from "@/components/ui/button";
 import { Badge, Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/misc";
-import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
+import { SortTH, useSort } from "@/components/ui/sort";
+import { Table, TBody, TD, THead, TR } from "@/components/ui/table";
 import { api, ApiError } from "@/lib/api";
 import { formatAmount, sign } from "@/lib/money";
 import type { MyPerformance } from "@/lib/types";
@@ -28,6 +29,19 @@ export default function MyPerformancePage() {
   const a = q.data;
   const base = a?.base_currency ?? "";
   const span = a?.months.length === 1 ? "1 month" : `${a?.months.length ?? 0} months`;
+  const projects = useSort(a?.projects, {
+    project: (p) => p.project,
+    customer: (p) => p.customer,
+    status: (p) => (p.customer_status ? CUSTOMER_STATUS[p.customer_status]?.label : null),
+    last_90: (p) => p.last_90,
+    previous_90: (p) => p.previous_90,
+    share: (p) => p.share_pct,
+  });
+  // Newest first; "Month" sorts by date, not by name.
+  const months = useSort(
+    (a?.months ?? []).map((m, i) => ({ ...m, i })).reverse(),
+    { month: (m) => m.i, revenue: (m) => m.revenue, expenses: (m) => m.expenses, net: (m) => m.net, salary: (m) => m.salary, contribution: (m) => m.contribution },
+  );
 
   if (q.isError) {
     if (q.error instanceof ApiError && q.error.status === 404) {
@@ -129,12 +143,16 @@ export default function MyPerformancePage() {
               <Table>
                 <THead>
                   <TR>
-                    <TH>Project</TH><TH>Customer</TH><TH>Customer is</TH>
-                    <TH className="text-right">Last 90 days</TH><TH className="text-right">90 before</TH><TH className="text-right">Share</TH>
+                    <SortTH sort={projects.head("project")}>Project</SortTH>
+                    <SortTH sort={projects.head("customer")}>Customer</SortTH>
+                    <SortTH sort={projects.head("status")}>Customer is</SortTH>
+                    <SortTH sort={projects.head("last_90")} className="text-right">Last 90 days</SortTH>
+                    <SortTH sort={projects.head("previous_90")} className="text-right">90 before</SortTH>
+                    <SortTH sort={projects.head("share")} className="text-right">Share</SortTH>
                   </TR>
                 </THead>
                 <TBody>
-                  {a.projects.map((p) => {
+                  {projects.rows.map((p) => {
                     const st = p.customer_status ? CUSTOMER_STATUS[p.customer_status] : undefined;
                     return (
                       <TR key={p.project_id ?? "none"}>
@@ -163,12 +181,20 @@ export default function MyPerformancePage() {
             <Table>
               <THead>
                 <TR>
-                  <TH>Month</TH><TH className="text-right">Revenue</TH><TH className="text-right">Expenses</TH><TH className="text-right">Net</TH>
-                  {a.shows_salary && <><TH className="text-right">Salary earned</TH><TH className="text-right">Contribution</TH></>}
+                  <SortTH sort={months.head("month")}>Month</SortTH>
+                  <SortTH sort={months.head("revenue")} className="text-right">Revenue</SortTH>
+                  <SortTH sort={months.head("expenses")} className="text-right">Expenses</SortTH>
+                  <SortTH sort={months.head("net")} className="text-right">Net</SortTH>
+                  {a.shows_salary && (
+                    <>
+                      <SortTH sort={months.head("salary")} className="text-right">Salary earned</SortTH>
+                      <SortTH sort={months.head("contribution")} className="text-right">Contribution</SortTH>
+                    </>
+                  )}
                 </TR>
               </THead>
               <TBody>
-                {[...a.months].reverse().map((m) => (
+                {months.rows.map((m) => (
                   <TR key={m.label}>
                     <TD className="whitespace-nowrap font-medium">{m.label}{m.in_progress && <span className="ml-1 text-xs font-normal text-muted-foreground">so far</span>}</TD>
                     <TD className="tabular text-right">{formatAmount(m.revenue)}</TD>

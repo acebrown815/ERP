@@ -11,8 +11,9 @@ import { PageHeader } from "@/components/erp/page-header";
 import { ErrorState, TableSkeleton } from "@/components/erp/states";
 import { Button } from "@/components/ui/button";
 import { Badge, Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/misc";
+import { SortTH, useSort } from "@/components/ui/sort";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
-import { HelpBadge, pct, Rating, ShareBar, shortWeek, StateBadge } from "@/components/weekly/shared";
+import { HelpBadge, pct, Rating, ShareBar, shortWeek, STATE, StateBadge } from "@/components/weekly/shared";
 import { api } from "@/lib/api";
 import { EmployeeSelect } from "@/components/weekly/employee-select";
 import { InsightCard } from "@/components/weekly/insight-card";
@@ -31,6 +32,16 @@ export default function WeeklyProgressPage() {
   const mine = useQuery({ retry: false, queryKey: ["weekly", "mine", "current"], queryFn: () => api.get<WeeklyMine>("/work-reports/mine") });
   const can = useCan();
   const own = mine.data?.employee_id === id;
+  // Weeks from before weekly reports were used aren't shown at all; the table is newest first.
+  const allWeeks = q.data?.weeks ?? [];
+  const firstUsed = allWeeks.findIndex((w) => w.state !== "before");
+  const table = useSort(firstUsed < 0 ? [] : allWeeks.slice(firstUsed).reverse(), {
+    week: (w) => w.week_start,
+    state: (w) => STATE[w.state as keyof typeof STATE]?.label ?? w.state,
+    done: (w) => w.completion,
+    self: (w) => w.week_rating,
+    manager: (w) => w.manager_rating,
+  });
   if (q.isError) return <ErrorState error={q.error} onRetry={() => q.refetch()} />;
   const t = q.data;
   if (!t) return <TableSkeleton />;
@@ -97,13 +108,20 @@ export default function WeeklyProgressPage() {
           <CardContent className="overflow-x-auto p-0">
             <Table>
               <THead>
-                <TR><TH>Week</TH><TH>Report</TH><TH className="text-right">Plan done</TH><TH className="text-right">Their rating</TH><TH className="text-right">Manager</TH><TH>Flags</TH></TR>
+                <TR>
+                  <SortTH sort={table.head("week")}>Week</SortTH>
+                  <SortTH sort={table.head("state")}>Report</SortTH>
+                  <SortTH sort={table.head("done")} className="text-right">Plan done</SortTH>
+                  <SortTH sort={table.head("self")} className="text-right">Their rating</SortTH>
+                  <SortTH sort={table.head("manager")} className="text-right">Manager</SortTH>
+                  <TH>Flags</TH>
+                </TR>
               </THead>
               <TBody>
                 {shown.length === 0 && (
                   <TR><TD colSpan={6} className="text-center text-muted-foreground">No weekly reports yet.</TD></TR>
                 )}
-                {[...shown].reverse().map((w) => (
+                {table.rows.map((w) => (
                   <TR key={w.week_start}>
                     <TD>{w.report_id ? <Link href={`/weekly-report/${w.report_id}`} className="font-medium hover:underline">{shortWeek(w.week_start)}</Link> : shortWeek(w.week_start)}</TD>
                     <TD><StateBadge state={w.state} /></TD>

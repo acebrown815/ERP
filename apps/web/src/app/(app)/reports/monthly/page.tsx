@@ -12,7 +12,8 @@ import { type OwnerSelection, OwnerSelect } from "@/components/reports/owner-sel
 import { Basis, DrillAmount, shortLabel } from "@/components/reports/shared";
 import { periodRange } from "@/components/salary/shared";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/misc";
-import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
+import { SortTH, useSort } from "@/components/ui/sort";
+import { Table, TBody, TD, THead, TR } from "@/components/ui/table";
 import { api, ApiError } from "@/lib/api";
 import { formatAmount, sign, sum } from "@/lib/money";
 import { useCan } from "@/lib/session";
@@ -78,6 +79,20 @@ export default function MonthlySummaryPage() {
   const span = rows.length === 0 ? "" : rows.length === 1 ? rows[0]!.label : `${rows[0]!.label} â€“ ${rows.at(-1)!.label}`;
   const soFar = rows.at(-1)?.in_progress ? `Includes ${rows.at(-1)!.label} so far` : undefined;
   const trend = (f: (m: Month) => string) => rows.map((m) => num(f(m)));
+  // Newest first until a column is clicked.
+  const table = useSort([...rows].reverse(), {
+    month: (m) => m.start_date,
+    income: (m) => m.income,
+    expenses: (m) => m.expenses,
+    hires: (m) => m.hired_manager_pay ?? "0",
+    salary_paid: (m) => m.salary_paid,
+    profit: (m) => m.profit,
+    margin: (m) => m.margin_pct,
+    salary_earned: (m) => m.salary_calculated,
+    cash_in: (m) => m.cash_in,
+    cash_out: (m) => m.cash_out,
+    closing: (m) => m.closing_cash,
+  });
   const vsPrev = rows.length === 1 ? "vs the month before" : `vs the ${rows.length} months before`;
   const base = r?.base_currency ?? "";
   // What the selected employees paid their hires in the range. It's already part of their expenses.
@@ -198,25 +213,25 @@ export default function MonthlySummaryPage() {
             <Table>
               <THead>
                 <TR>
-                  <TH>Month</TH>
-                  <TH className="text-right">{L.income}</TH>
-                  <TH className="text-right" title={emp ? "Employees: expenses tagged to them plus their share of split expenses. Not assigned: expenses nobody carries" : undefined}>Expenses</TH>
-                  {showHires && <TH className="text-right" title="Paid to hired managers. Already included in Expenses">Of which hired managers</TH>}
-                  <TH className="text-right" title={emp ? "Paid toward this month's salary, whenever it was paid" : undefined}>Salary paid</TH>
-                  <TH className="text-right" title={emp ? "Revenue âˆ’ expenses âˆ’ salary earned: what they leave the company" : undefined}>{L.profit}</TH>
-                  <TH className="text-right">Margin</TH>
-                  <TH className="text-right" title="Salary earned by employees in the month (paid or not)">Salary earned</TH>
+                  <SortTH sort={table.head("month")}>Month</SortTH>
+                  <SortTH sort={table.head("income")} className="text-right">{L.income}</SortTH>
+                  <SortTH sort={table.head("expenses")} className="text-right" title={emp ? "Employees: expenses tagged to them plus their share of split expenses. Not assigned: expenses nobody carries" : undefined}>Expenses</SortTH>
+                  {showHires && <SortTH sort={table.head("hires")} className="text-right" title="Paid to hired managers. Already included in Expenses">Of which hired managers</SortTH>}
+                  <SortTH sort={table.head("salary_paid")} className="text-right" title={emp ? "Paid toward this month's salary, whenever it was paid" : undefined}>Salary paid</SortTH>
+                  <SortTH sort={table.head("profit")} className="text-right" title={emp ? "Revenue âˆ’ expenses âˆ’ salary earned: what they leave the company" : undefined}>{L.profit}</SortTH>
+                  <SortTH sort={table.head("margin")} className="text-right">Margin</SortTH>
+                  <SortTH sort={table.head("salary_earned")} className="text-right" title="Salary earned by employees in the month (paid or not)">Salary earned</SortTH>
                   {!emp && (
                     <>
-                      <TH className="text-right" title="Money that came into bank, cash and wallets">Cash in</TH>
-                      <TH className="text-right" title="Money that left bank, cash and wallets">Cash out</TH>
-                      <TH className="text-right" title="Bank, cash and wallets at the end of the month, as recorded">Closing cash</TH>
+                      <SortTH sort={table.head("cash_in")} className="text-right" title="Money that came into bank, cash and wallets">Cash in</SortTH>
+                      <SortTH sort={table.head("cash_out")} className="text-right" title="Money that left bank, cash and wallets">Cash out</SortTH>
+                      <SortTH sort={table.head("closing")} className="text-right" title="Bank, cash and wallets at the end of the month, as recorded">Closing cash</SortTH>
                     </>
                   )}
                 </TR>
               </THead>
               <TBody>
-                {[...rows].reverse().map((row) => {
+                {table.rows.map((row) => {
                   const range = { from: row.start_date, to: row.end_date, employee_id: drillEmployee };
                   const drillable = canDrill && (!emp || !!drillEmployee);
                   return (

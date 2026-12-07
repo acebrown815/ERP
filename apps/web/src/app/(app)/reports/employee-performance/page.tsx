@@ -11,6 +11,7 @@ import { PageHeader } from "@/components/erp/page-header";
 import { EmptyState, ErrorState, TableSkeleton } from "@/components/erp/states";
 import { Basis, paymentsHref, shortLabel } from "@/components/reports/shared";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/misc";
+import { SortTH, useSort } from "@/components/ui/sort";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { api } from "@/lib/api";
 import { formatAmount, sign } from "@/lib/money";
@@ -35,6 +36,20 @@ export default function EmployeePerformancePage() {
   });
   const r = q.data;
   const t = r?.totals;
+  const sorted = useSort(r?.rows, {
+    name: (x) => x.employee_name,
+    revenue: (x) => x.gross_revenue,
+    expenses: (x) => x.expenses,
+    net: (x) => x.net_revenue,
+    salary: (x) => x.salary,
+    paid: (x) => x.paid,
+    balance: (x) => x.balance,
+    shared: (x) => x.shared_expenses,
+    contribution: (x) => x.contribution,
+    pct: (x) => x.salary_pct,
+    hours: (x) => x.hours,
+    per_hour: (x) => x.revenue_per_hour,
+  });
   const first = r?.periods[0];
   const last = r?.periods.at(-1);
   const hasHours = !!t && num(t.hours) > 0;
@@ -97,24 +112,24 @@ export default function EmployeePerformancePage() {
             <Table>
               <THead>
                 <TR>
-                  <TH>Employee</TH>
-                  <TH className="text-right">Revenue</TH>
-                  <TH className="text-right">Expenses</TH>
-                  <TH className="text-right">Net revenue</TH>
-                  <TH className="text-right">Salary</TH>
-                  <TH className="text-right" title="Salary paid toward these periods">Paid</TH>
-                  <TH className="text-right" title="Salary still owed to them: all periods to date, not only the ones shown. Negative means paid in advance.">Balance owed</TH>
-                  <TH className="text-right" title="Their share of expenses split between employees (not in salary)">Shared expenses</TH>
-                  <TH className="text-right" title="Net revenue − salary earned: what they leave the company">Contribution</TH>
-                  <TH className="text-right" title="Salary earned as a share of net revenue">Salary %</TH>
-                  {hasHours && <TH className="text-right">Hours</TH>}
-                  {hasHours && <TH className="text-right">Revenue / hour</TH>}
+                  <SortTH sort={sorted.head("name")}>Employee</SortTH>
+                  <SortTH sort={sorted.head("revenue")} className="text-right">Revenue</SortTH>
+                  <SortTH sort={sorted.head("expenses")} className="text-right">Expenses</SortTH>
+                  <SortTH sort={sorted.head("net")} className="text-right">Net revenue</SortTH>
+                  <SortTH sort={sorted.head("salary")} className="text-right">Salary</SortTH>
+                  <SortTH sort={sorted.head("paid")} className="text-right" title="Salary paid toward these periods">Paid</SortTH>
+                  <SortTH sort={sorted.head("balance")} className="text-right" title="Salary still owed to them: all periods to date, not only the ones shown. Negative means paid in advance.">Balance owed</SortTH>
+                  <SortTH sort={sorted.head("shared")} className="text-right" title="Their share of expenses split between employees (not in salary)">Shared expenses</SortTH>
+                  <SortTH sort={sorted.head("contribution")} className="text-right" title="Net revenue − salary earned: what they leave the company">Contribution</SortTH>
+                  <SortTH sort={sorted.head("pct")} className="text-right" title="Salary earned as a share of net revenue">Salary %</SortTH>
+                  {hasHours && <SortTH sort={sorted.head("hours")} className="text-right">Hours</SortTH>}
+                  {hasHours && <SortTH sort={sorted.head("per_hour")} className="text-right">Revenue / hour</SortTH>}
                   <TH title={r.periods.map((p) => shortLabel(p.label)).join(", ")}>Trend</TH>
                   <TH className="w-8" />
                 </TR>
               </THead>
               <TBody>
-                {r.rows.map((x) => {
+                {sorted.rows.map((x) => {
                   const high = x.salary_pct !== null && x.salary_pct !== undefined && Number(x.salary_pct) > HIGH_SALARY_PCT;
                   return (
                     <TR key={x.employee_id}>

@@ -16,7 +16,8 @@ import { PageHeader } from "@/components/erp/page-header";
 import { EmptyState, ErrorState, TableSkeleton } from "@/components/erp/states";
 import { Checkbox, Select, Textarea } from "@/components/ui/input";
 import { Badge, Card, CardContent, Label } from "@/components/ui/misc";
-import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
+import { SortTH, useSort } from "@/components/ui/sort";
+import { Table, TBody, TD, THead, TR } from "@/components/ui/table";
 import { api, ApiError } from "@/lib/api";
 import { formatAmount } from "@/lib/money";
 import { useProjects } from "@/lib/queries";
@@ -401,6 +402,16 @@ const STATUS: Record<string, { label: string; variant: "destructive" | "warning"
 };
 
 function PatternTable({ rows, base, who, note }: { rows: Pattern[]; base: string; who: string; note: string }) {
+  const table = useSort(rows, {
+    name: (r) => r.name,
+    status: (r) => STATUS[r.status]?.label ?? r.status,
+    payments: (r) => r.payments,
+    gap: (r) => r.usual_gap_days,
+    amount: (r) => r.usual_amount,
+    last_90: (r) => r.last_90,
+    last: (r) => r.last_payment,
+    next: (r) => r.next_expected,
+  });
   if (rows.length === 0) return <EmptyState title={`No ${who.toLowerCase()}s to analyse yet`} />;
   const money = (v: string | null | undefined) => (v == null ? "—" : formatAmount(v));
   return (
@@ -409,18 +420,18 @@ function PatternTable({ rows, base, who, note }: { rows: Pattern[]; base: string
       <Table>
         <THead>
           <TR>
-            <TH>{who}</TH>
-            <TH>Status</TH>
-            <TH className="text-right" title="Days with a payment">Payments</TH>
-            <TH className="text-right" title="Days between payments: usual, and the last 3">Gap (days)</TH>
-            <TH className="text-right" title="Usual payment, and the last 3">Payment ({base})</TH>
-            <TH className="text-right" title="Received in the last 90 days, and the change from the 90 days before">Last 90 days</TH>
-            <TH>Last paid</TH>
-            <TH>Next expected</TH>
+            <SortTH sort={table.head("name")}>{who}</SortTH>
+            <SortTH sort={table.head("status")}>Status</SortTH>
+            <SortTH sort={table.head("payments")} className="text-right" title="Days with a payment">Payments</SortTH>
+            <SortTH sort={table.head("gap")} className="text-right" title="Days between payments: usual, and the last 3">Gap (days)</SortTH>
+            <SortTH sort={table.head("amount")} className="text-right" title="Usual payment, and the last 3">Payment ({base})</SortTH>
+            <SortTH sort={table.head("last_90")} className="text-right" title="Received in the last 90 days, and the change from the 90 days before">Last 90 days</SortTH>
+            <SortTH sort={table.head("last")}>Last paid</SortTH>
+            <SortTH sort={table.head("next")}>Next expected</SortTH>
           </TR>
         </THead>
         <TBody>
-          {rows.map((r) => {
+          {table.rows.map((r) => {
             const st = STATUS[r.status] ?? { label: r.status, variant: "muted" as const };
             return (
               <TR key={r.subject_id}>

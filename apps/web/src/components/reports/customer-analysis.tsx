@@ -9,7 +9,8 @@ import { ExportMenu } from "@/components/erp/export-menu";
 import { EmptyState, ErrorState, TableSkeleton } from "@/components/erp/states";
 import { Basis, DrillAmount, shortLabel } from "@/components/reports/shared";
 import { Badge, Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/misc";
-import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
+import { SortTH, useSort } from "@/components/ui/sort";
+import { Table, TBody, TD, THead, TR } from "@/components/ui/table";
 import { api } from "@/lib/api";
 import { formatAmount } from "@/lib/money";
 import type { CustomerAnalysis } from "@/lib/types";
@@ -59,6 +60,14 @@ export function CustomerAnalysisView() {
   const top1 = r?.concentration.top1_pct ? Number(r.concentration.top1_pct) : 0;
   // An employee without reports.financial gets their own share: the revenue credited to them (API: reporting/own.py).
   const own = r?.scope === "own";
+  const table = useSort<NonNullable<typeof r>["rows"][number], string>(r?.rows, {
+    name: (x) => x.party_name,
+    ...Object.fromEntries((r?.periods ?? []).map((_, i) => [`p${i}`, (x: NonNullable<typeof r>["rows"][number]) => x.by_period[i]])),
+    total: (x) => x.total,
+    share: (x) => x.share_pct,
+    last: (x) => x.last_payment,
+    status: (x) => STATUS[x.status as keyof typeof STATUS]?.label ?? x.status,
+  });
 
   return (
     <>
@@ -140,16 +149,16 @@ export function CustomerAnalysisView() {
             <Table>
               <THead>
                 <TR>
-                  <TH className="sticky left-0 bg-card">Customer</TH>
-                  {r.periods.map((p) => <TH key={p.id} className="whitespace-nowrap text-right">{shortLabel(p.label)}</TH>)}
-                  <TH className="text-right">Total</TH>
-                  <TH className="text-right">Share</TH>
-                  <TH>Last paid</TH>
-                  <TH>Status</TH>
+                  <SortTH sort={table.head("name")} className="sticky left-0 bg-card">Customer</SortTH>
+                  {r.periods.map((p, i) => <SortTH key={p.id} sort={table.head(`p${i}`)} className="whitespace-nowrap text-right">{shortLabel(p.label)}</SortTH>)}
+                  <SortTH sort={table.head("total")} className="text-right">Total</SortTH>
+                  <SortTH sort={table.head("share")} className="text-right">Share</SortTH>
+                  <SortTH sort={table.head("last")}>Last paid</SortTH>
+                  <SortTH sort={table.head("status")}>Status</SortTH>
                 </TR>
               </THead>
               <TBody>
-                {r.rows.map((x) => (
+                {table.rows.map((x) => (
                   <TR key={x.party_id}>
                     <TD className="sticky left-0 bg-card"><Link href={`/parties/${x.party_id}`} className="font-medium hover:underline">{x.party_name}</Link></TD>
                     {r.periods.map((p, i) => (
