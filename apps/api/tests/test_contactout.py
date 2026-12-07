@@ -211,7 +211,8 @@ async def test_out_of_credits_and_the_rate_limit_are_said_plainly(admin: httpx.A
 
 # ---- developers uploaded from a CSV file (a ContactOut export, or any list) ----------------------------------------
 
-EXPORT = """\ufeffFirst Name,Last Name,Job Title,Company,City,Country,LinkedIn URL,Personal Email,Work Email,Email Status
+EXPORT = "\ufeff"  # the byte-order mark Excel puts first
+EXPORT += """First Name,Last Name,Job Title,Company,City,Country,LinkedIn URL,Personal Email,Work Email,Email Status
 Ann,Lee,Senior Python Developer,Acme,Austin,United States,https://www.linkedin.com/in/ann/?trk=x,,ann@acme.com,valid
 Bob,Kim,Backend Engineer,Beta,Berlin,Germany,linkedin.com/in/bob,bob.kim@gmail.com,bob@beta.io,valid
 Cid,Roe,Go Developer,Gamma,,,https://www.linkedin.com/in/cid,,,
