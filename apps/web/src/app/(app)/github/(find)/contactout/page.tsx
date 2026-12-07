@@ -13,7 +13,7 @@ import { credit, useContactOut } from "@/components/github/contactout-key";
 import { PageHeader } from "@/components/erp/page-header";
 import { EmptyState, ErrorState, TableSkeleton } from "@/components/erp/states";
 import { Button } from "@/components/ui/button";
-import { Checkbox, Input, Textarea } from "@/components/ui/input";
+import { Checkbox, Input, Select, Textarea } from "@/components/ui/input";
 import { Badge, Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/misc";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { api, ApiError } from "@/lib/api";
@@ -32,7 +32,10 @@ type Filters = {
   years_of_experience: string[];
   keyword: string;
   current_titles_only: boolean;
+  company_filter: CompanyWhen;
 };
+
+type CompanyWhen = "both" | "current" | "past";
 
 /** Sourcing → Developers → ContactOut search: count (free), search (profiles without contact details), then reveal and save the emails of
  * the people chosen, into the same developer list as GitHub's. */
@@ -48,6 +51,7 @@ export default function ContactOutPage() {
   const [seniority, setSeniority] = useState<string[]>([]);
   const [experience, setExperience] = useState<string[]>([]);
   const [currentOnly, setCurrentOnly] = useState(true);
+  const [companyWhen, setCompanyWhen] = useState<CompanyWhen>("both");
   const filters = (): Filters => ({
     job_title: lines(titles),
     skills: lines(skills),
@@ -57,6 +61,7 @@ export default function ContactOutPage() {
     years_of_experience: experience,
     keyword: keyword.trim(),
     current_titles_only: currentOnly,
+    company_filter: companyWhen,
   });
   const anyFilter = (() => {
     const f = filters();
@@ -196,8 +201,13 @@ export default function ContactOutPage() {
                     <FormField id="co_locations" label="Locations" hint="e.g. Texas, United States">
                       <Textarea id="co_locations" rows={4} value={locations} onChange={(e) => setLocations(e.target.value)} />
                     </FormField>
-                    <FormField id="co_companies" label="Companies" hint="Where they work now">
+                    <FormField id="co_companies" label="Companies" hint="Where they work or have worked">
                       <Textarea id="co_companies" rows={4} value={companies} onChange={(e) => setCompanies(e.target.value)} />
+                      <Select aria-label="Current or past company" value={companyWhen} onChange={(e) => setCompanyWhen(e.target.value as CompanyWhen)}>
+                        <option value="both">Current or past</option>
+                        <option value="current">Current only</option>
+                        <option value="past">Past only</option>
+                      </Select>
                     </FormField>
                   </div>
                   <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">

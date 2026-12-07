@@ -143,6 +143,13 @@ async def test_count_search_then_reveal_only_the_ones_chosen(
     assert page["total"] == 3 and [p["name"] for p in page["people"]] == ["Ann Lee", "Bob Lee", "Cid Lee"]
     assert [p["has_email"] for p in page["people"]] == [True, True, False]
     assert all(p["candidate_id"] is None for p in page["people"]) and "@" not in json.dumps(page)
+    assert "company_filter" not in sent  # only sent with companies
+
+    # Companies match current or past employers unless narrowed.
+    await me.post(f"{CO}/count", json={"company": ["Acme"]})
+    await me.post(f"{CO}/count", json={"company": ["Acme"], "company_filter": "past"})
+    assert [b["company_filter"] for p, b in co.calls if p == "/v1/people/count" and "company" in b] == ["both", "past"]
+    assert (await me.post(f"{CO}/count", json={"company": ["Acme"], "company_filter": "later"})).status_code == 422
 
     # Reveal ann and cid: ann is saved with her email; cid has none.
     ann, bob, cid = page["people"]

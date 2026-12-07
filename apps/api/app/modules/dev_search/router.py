@@ -933,6 +933,7 @@ class ContactOutFiltersIn(BaseModel):
     industry: list[str] = Field(default=[], max_length=50)
     keyword: str = Field(default="", max_length=500)
     current_titles_only: bool = True
+    company_filter: Literal["current", "past", "both"] = "both"
 
     def filters(self) -> contactout.Filters:
         return contactout.Filters(**self.model_dump(exclude={"page"}))

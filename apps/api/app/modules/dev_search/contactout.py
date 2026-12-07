@@ -37,6 +37,7 @@ MAX_REVEAL = 100  # one batch call
 transport: httpx.AsyncBaseTransport | None = None
 
 # The search filters offered (ContactOut's names). Lists hold up to 50 values each.
+COMPANY_FILTERS = ("current", "past", "both")
 LIST_FILTERS = ("job_title", "skills", "location", "company", "seniority", "years_of_experience", "industry")
 SENIORITIES = ("owner / founder", "cxo", "partner", "vp", "head", "director", "manager", "senior", "entry", "intern")
 EXPERIENCE = ("0_1", "1_2", "3_5", "6_10", "10")
@@ -210,6 +211,8 @@ class Filters:
     industry: list[str] = field(default_factory=list)
     keyword: str = ""
     current_titles_only: bool = True
+    # Which employer the companies are matched against: "current", "past" or "both" (current or past).
+    company_filter: str = "both"
 
     def clean(self) -> "Filters":
         lists = {k: [v.strip() for v in getattr(self, k) if v and v.strip()][:50] for k in LIST_FILTERS}
@@ -217,7 +220,14 @@ class Filters:
         bad += [y for y in lists["years_of_experience"] if y not in EXPERIENCE]
         if bad:
             raise ValidationFailed(f"Unknown choice: {bad[0]}")
-        out = Filters(**lists, keyword=self.keyword.strip()[:500], current_titles_only=self.current_titles_only)
+        if self.company_filter not in COMPANY_FILTERS:
+            raise ValidationFailed(f"Unknown choice: {self.company_filter}")
+        out = Filters(
+            **lists,
+            keyword=self.keyword.strip()[:500],
+            current_titles_only=self.current_titles_only,
+            company_filter=self.company_filter,
+        )
         if not any(lists.values()) and not out.keyword:
             raise ValidationFailed("Give at least one filter: a job title, skill, location, company or keyword")
         return out
@@ -228,10 +238,12 @@ class Filters:
             out["keyword"] = self.keyword
         if self.job_title:
             out["current_titles_only"] = self.current_titles_only
+        if self.company:
+            out["company_filter"] = self.company_filter
         return out
 
     def summary(self) -> dict[str, Any]:
-        return {k: v for k, v in self.body().items() if k != "current_titles_only"}
+        return {k: v for k, v in self.body().items() if k not in ("current_titles_only", "company_filter")}
 
 
 @dataclass

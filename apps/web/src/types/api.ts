@@ -6010,6 +6010,12 @@ export interface components {
              * @default true
              */
             current_titles_only: boolean;
+            /**
+             * Company Filter
+             * @default both
+             * @enum {string}
+             */
+            company_filter: "current" | "past" | "both";
         };
         /** ContactOutKeyIn */
         ContactOutKeyIn: {
@@ -6099,6 +6105,12 @@ export interface components {
              * @default true
              */
             current_titles_only: boolean;
+            /**
+             * Company Filter
+             * @default both
+             * @enum {string}
+             */
+            company_filter: "current" | "past" | "both";
             /**
              * Page
              * @default 1
