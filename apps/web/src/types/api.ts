@@ -3853,6 +3853,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/dev-search/candidates/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import Candidates
+         * @description Developers from a CSV file (a ContactOut export, or any list with an email column), added to the shared list.
+         *     Anyone already in it is skipped. Nothing is saved until `commit`.
+         */
+        post: operations["import_candidates_api_v1_dev_search_candidates_import_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/dev-search/sheet-script": {
         parameters: {
             query?: never;
@@ -6484,6 +6505,77 @@ export interface components {
             /** Is Author */
             is_author: boolean;
         };
+        /** DevImportErrorOut */
+        DevImportErrorOut: {
+            /** Line */
+            line: number;
+            /** Message */
+            message: string;
+        };
+        /** DevImportIn */
+        DevImportIn: {
+            /** Csv */
+            csv: string;
+            /**
+             * Source
+             * @default contactout
+             * @enum {string}
+             */
+            source: "contactout" | "csv";
+            /**
+             * Label
+             * @default
+             */
+            label: string;
+            /**
+             * Location
+             * @default
+             */
+            location: string;
+            /**
+             * Commit
+             * @default false
+             */
+            commit: boolean;
+        };
+        /** DevImportOut */
+        DevImportOut: {
+            /** Rows */
+            rows: number;
+            /** New */
+            new: number;
+            /** Already */
+            already: number;
+            /** Duplicates */
+            duplicates: number;
+            /** Errors */
+            errors: components["schemas"]["DevImportErrorOut"][];
+            /** Columns */
+            columns: {
+                [key: string]: string;
+            };
+            /** Preview */
+            preview: components["schemas"]["DevImportPreviewOut"][];
+            /** Committed */
+            committed: boolean;
+        };
+        /** DevImportPreviewOut */
+        DevImportPreviewOut: {
+            /** Line */
+            line: number;
+            /** Name */
+            name: string | null;
+            /** Email */
+            email: string;
+            /** Title */
+            title: string | null;
+            /** Company */
+            company: string | null;
+            /** Location */
+            location: string | null;
+            /** Linkedin Url */
+            linkedin_url: string | null;
+        };
         /** DuplicateCheckOut */
         DuplicateCheckOut: {
             /** Same */
@@ -6563,6 +6655,8 @@ export interface components {
             commit: number;
             /** Contactout */
             contactout: number;
+            /** Csv */
+            csv: number;
         };
         /** EmployeeAnalysisOut */
         EmployeeAnalysisOut: {
@@ -21058,7 +21152,7 @@ export interface operations {
                 location?: string[] | null;
                 keyword?: string[] | null;
                 found_by?: string | null;
-                email_source?: ("profile" | "commit" | "contactout") | null;
+                email_source?: ("profile" | "commit" | "contactout" | "csv") | null;
                 lives_in?: string | null;
                 min_followers?: number | null;
                 min_repos?: number | null;
@@ -21107,7 +21201,7 @@ export interface operations {
                 location?: string[] | null;
                 keyword?: string[] | null;
                 found_by?: string | null;
-                email_source?: ("profile" | "commit" | "contactout") | null;
+                email_source?: ("profile" | "commit" | "contactout" | "csv") | null;
                 lives_in?: string | null;
                 min_followers?: number | null;
                 min_repos?: number | null;
@@ -21154,7 +21248,7 @@ export interface operations {
                 location?: string[] | null;
                 keyword?: string[] | null;
                 found_by?: string | null;
-                email_source?: ("profile" | "commit" | "contactout") | null;
+                email_source?: ("profile" | "commit" | "contactout" | "csv") | null;
                 lives_in?: string | null;
                 min_followers?: number | null;
                 min_repos?: number | null;
@@ -21205,7 +21299,7 @@ export interface operations {
                 location?: string[] | null;
                 keyword?: string[] | null;
                 found_by?: string | null;
-                email_source?: ("profile" | "commit" | "contactout") | null;
+                email_source?: ("profile" | "commit" | "contactout" | "csv") | null;
                 lives_in?: string | null;
                 min_followers?: number | null;
                 min_repos?: number | null;
@@ -21272,7 +21366,7 @@ export interface operations {
                 location?: string[] | null;
                 keyword?: string[] | null;
                 found_by?: string | null;
-                email_source?: ("profile" | "commit" | "contactout") | null;
+                email_source?: ("profile" | "commit" | "contactout" | "csv") | null;
                 lives_in?: string | null;
                 min_followers?: number | null;
                 min_repos?: number | null;
@@ -21298,6 +21392,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    import_candidates_api_v1_dev_search_candidates_import_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DevImportIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DevImportOut"];
                 };
             };
             /** @description Validation Error */
@@ -21517,7 +21644,7 @@ export interface operations {
                 location?: string[] | null;
                 keyword?: string[] | null;
                 found_by?: string | null;
-                email_source?: ("profile" | "commit" | "contactout") | null;
+                email_source?: ("profile" | "commit" | "contactout" | "csv") | null;
                 lives_in?: string | null;
                 min_followers?: number | null;
                 min_repos?: number | null;

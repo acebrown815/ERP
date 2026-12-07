@@ -513,7 +513,8 @@ class CandidateFilter:
     location: list[str] = field(default_factory=list)  # any of these searched locations
     keyword: list[str] = field(default_factory=list)  # any of these skills
     found_by: uuid.UUID | None = None
-    # "profile" (public on their GitHub profile), "commit" (from a public commit) or "contactout" (revealed there).
+    # "profile" (public on their GitHub profile), "commit" (from a public commit), "contactout" (revealed there, or
+    # uploaded from a ContactOut export) or "csv" (uploaded from another file).
     email_source: str | None = None
     lives_in: str | None = None  # text in the location on their GitHub profile
     min_followers: int | None = None
@@ -606,8 +607,8 @@ def candidates_stmt(f: CandidateFilter) -> Select[Any]:
         stmt = stmt.where(DevCandidate.source == "github", DevCandidate.email_commit_url.is_(None))
     elif f.email_source == "commit":
         stmt = stmt.where(DevCandidate.email_commit_url.is_not(None))
-    elif f.email_source == "contactout":
-        stmt = stmt.where(DevCandidate.source == "contactout")
+    elif f.email_source in ("contactout", "csv"):
+        stmt = stmt.where(DevCandidate.source == f.email_source)
     if f.run_id:
         stmt = stmt.where(DevCandidate.run_id == f.run_id)
     if f.location:
@@ -698,20 +699,21 @@ CSV_COLUMNS = [
 
 async def email_sources(session: AsyncSession, f: CandidateFilter) -> dict[str, int]:
     """How many of the developers matching `f` (whatever its email_source) have a GitHub profile email, a commit
-    one, and one from ContactOut."""
+    one, one from ContactOut, and one uploaded from a CSV file."""
     matching = candidates_stmt(CandidateFilter(**{**f.__dict__, "email_source": None})).order_by(None).subquery()
     from_commit = matching.c.email_commit_url.is_not(None)
-    contactout = matching.c.source == "contactout"
+    from_github = matching.c.source == "github"
     row = (
         await session.execute(
             select(
-                func.count().filter(~from_commit, ~contactout),
+                func.count().filter(from_github, ~from_commit),
                 func.count().filter(from_commit),
-                func.count().filter(contactout),
+                func.count().filter(matching.c.source == "contactout"),
+                func.count().filter(matching.c.source == "csv"),
             )
         )
     ).one()
-    return {"profile": int(row[0]), "commit": int(row[1]), "contactout": int(row[2])}
+    return {"profile": int(row[0]), "commit": int(row[1]), "contactout": int(row[2]), "csv": int(row[3])}
 
 
 async def status_counts(session: AsyncSession, f: CandidateFilter) -> dict[str, int]:

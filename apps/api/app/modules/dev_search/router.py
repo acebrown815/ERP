@@ -23,7 +23,7 @@ from app.core.db import get_session
 from app.core.errors import ValidationFailed, field_error
 from app.core.pagination import Page, PageParams, page_params, paginate
 from app.modules.auth.api import CurrentUser, active_user_ids, get_user, require
-from app.modules.dev_search import contactout, proxies, service, sheets
+from app.modules.dev_search import contactout, importer, proxies, service, sheets
 from app.modules.dev_search.audit_log import record
 from app.modules.dev_search.models import DevSearchRun, DevSheetExport, SheetWebhook
 from app.modules.job_scrape import api as job_scrape
@@ -128,9 +128,9 @@ class CandidateOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: uuid.UUID
-    source: str  # github or contactout
+    source: str  # github, contactout or csv (uploaded from a file)
     login: str | None  # GitHub only
-    linkedin_url: str | None  # ContactOut only
+    linkedin_url: str | None  # ContactOut (or an uploaded file) only
     title: str | None
     name: str | None
     email: str
@@ -464,7 +464,7 @@ def _filter(
     location: Annotated[list[str] | None, Query(max_length=200)] = None,  # any of them
     keyword: Annotated[list[str] | None, Query(max_length=200)] = None,  # any of them
     found_by: uuid.UUID | None = None,
-    email_source: Literal["profile", "commit", "contactout"] | None = None,
+    email_source: Literal["profile", "commit", "contactout", "csv"] | None = None,
     lives_in: Annotated[str | None, Query(max_length=200)] = None,
     min_followers: Annotated[int | None, Query(ge=0)] = None,
     min_repos: Annotated[int | None, Query(ge=0)] = None,
@@ -621,6 +621,7 @@ class EmailSourcesOut(BaseModel):
     profile: int
     commit: int
     contactout: int
+    csv: int  # uploaded from a CSV file (not marked as from ContactOut)
 
 
 @router.get("/candidates/email-sources", response_model=EmailSourcesOut)
@@ -662,6 +663,72 @@ async def export_candidates(
         content=content,
         media_type="text/csv",
         headers={"Content-Disposition": 'attachment; filename="github-developers.csv"'},
+    )
+
+
+class DevImportIn(BaseModel):
+    csv: str = Field(min_length=1, max_length=20_000_000)
+    source: importer.ImportSource = "contactout"  # where the file came from
+    label: str = Field(default="", max_length=200)  # what they are (the list's "skill" filter); default "CSV import"
+    location: str = Field(default="", max_length=200)  # where they are (the "searched location" filter)
+    commit: bool = False  # false: a preview, nothing saved
+
+
+class DevImportErrorOut(BaseModel):
+    line: int
+    message: str
+
+
+class DevImportPreviewOut(BaseModel):
+    line: int
+    name: str | None
+    email: str
+    title: str | None
+    company: str | None
+    location: str | None
+    linkedin_url: str | None
+
+
+class DevImportOut(BaseModel):
+    rows: int
+    new: int  # added, or (a preview) to be added
+    already: int  # already in the list: the same email or LinkedIn profile
+    duplicates: int  # in the file more than once
+    errors: list[DevImportErrorOut]  # rows skipped, and why (the first 500)
+    columns: dict[str, str]  # what each column was taken as: field -> the file's column name
+    preview: list[DevImportPreviewOut]  # the first new ones
+    committed: bool
+
+
+@router.post("/candidates/import", response_model=DevImportOut)
+async def import_candidates(
+    body: DevImportIn, user: CurrentUser = User, session: AsyncSession = Depends(get_session)
+) -> DevImportOut:
+    """Developers from a CSV file (a ContactOut export, or any list with an email column), added to the shared list.
+    Anyone already in it is skipped. Nothing is saved until `commit`."""
+    try:
+        r = await importer.run(
+            session,
+            user=user,
+            text=body.csv,
+            source=body.source,
+            label=body.label,
+            location=body.location,
+            commit=body.commit,
+        )
+    except importer.UnreadableImport as e:
+        raise ValidationFailed(str(e), errors=[field_error("csv", str(e))]) from e
+    if body.commit:
+        await session.commit()
+    return DevImportOut(
+        rows=r.rows,
+        new=r.new,
+        already=r.already,
+        duplicates=r.duplicates,
+        errors=[DevImportErrorOut(line=line, message=m) for line, m in r.errors[:500]],
+        columns=r.columns,
+        preview=[DevImportPreviewOut(**p) for p in r.preview],
+        committed=body.commit,
     )
 
 

@@ -238,11 +238,17 @@ async def test_an_email_from_a_commit_is_marked_and_can_be_filtered(admin: httpx
     assert (await admin.get(f"{DS}/candidates", params={"email_source": "other"})).status_code == 422
 
     # Counts for the filter buttons, following the other filters; and the words typed in the search box.
-    assert (await admin.get(f"{DS}/candidates/email-sources")).json() == {"profile": 1, "commit": 1, "contactout": 0}
+    assert (await admin.get(f"{DS}/candidates/email-sources")).json() == {
+        "profile": 1,
+        "commit": 1,
+        "contactout": 0,
+        "csv": 0,
+    }
     assert (await admin.get(f"{DS}/candidates/email-sources", params={"q": "kai"})).json() == {
         "profile": 0,
         "commit": 1,
         "contactout": 0,
+        "csv": 0,
     }
     for word, logins in (("commit", ["kai"]), ("Public", ["ann"])):
         found = (await admin.get(f"{DS}/candidates", params={"q": word})).json()["items"]

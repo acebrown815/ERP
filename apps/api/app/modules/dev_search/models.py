@@ -7,7 +7,8 @@ Collector Apps Script; see collector.py).
 - DevSearchRun: one search, its conditions and its place in them, worked through by the background worker.
 - ContactOutKey: the company's ContactOut API key (encrypted), set by an administrator (contactout.py).
 - DevCandidate: a developer found with an email: on GitHub (a public profile or commit email, once per account) or
-  through ContactOut (source "contactout": once per LinkedIn profile, the email revealed on request).
+  through ContactOut (source "contactout": once per LinkedIn profile, the email revealed on request), or uploaded
+  from a CSV file (importer.py: "contactout" for a ContactOut export, otherwise "csv").
 - DevCheckedLogin: users looked up who showed no email, so searches never look them up again.
 - DevCandidateMark: each person's status for a developer (seen, contacted, replied, not a fit), shared.
 - SheetWebhook: a person's Google Sheets (their Apps Script web app URL) to export developers to; private.
@@ -145,7 +146,8 @@ class ContactOutKey(UUIDPk, Timestamps, Base):
     updated_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
 
 
-CANDIDATE_SOURCES = ("github", "contactout")
+# csv: uploaded from a file (importer.py), e.g. one exported from ContactOut's own site but not marked as such.
+CANDIDATE_SOURCES = ("github", "contactout", "csv")
 
 
 class DevCandidate(UUIDPk, Base):
@@ -199,9 +201,10 @@ class DevCandidate(UUIDPk, Base):
 
     @property
     def email_source(self) -> str:
-        """profile: public on their GitHub profile; commit: from a public commit; contactout: revealed there."""
-        if self.source == "contactout":
-            return "contactout"
+        """profile: public on their GitHub profile; commit: from a public commit; contactout: revealed there (or
+        uploaded from a ContactOut export); csv: uploaded from another file."""
+        if self.source in ("contactout", "csv"):
+            return self.source
         return "commit" if self.email_commit_url else "profile"
 
 

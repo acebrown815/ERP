@@ -2,7 +2,7 @@
 
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ColumnDef } from "@tanstack/react-table";
-import { Download, FileSpreadsheet, Search, SlidersHorizontal, X } from "lucide-react";
+import { Download, FileSpreadsheet, Search, SlidersHorizontal, Upload, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useRef, useState, type InputHTMLAttributes } from "react";
@@ -12,6 +12,7 @@ import { ConfirmDialog } from "@/components/erp/confirm-dialog";
 import { DataTable } from "@/components/erp/data-table";
 import { MultiSelect, type MultiOption } from "@/components/erp/multi-select";
 import { PageHeader } from "@/components/erp/page-header";
+import { ImportDevelopersDialog } from "@/components/github/import-developers-dialog";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Checkbox, Input, Select } from "@/components/ui/input";
@@ -117,12 +118,13 @@ const SORTS = [
   { value: "repos", label: "Most repositories" },
   { value: "name", label: "Name (A–Z)" },
 ];
-type EmailSource = "" | "profile" | "commit" | "contactout";
+type EmailSource = "" | "profile" | "commit" | "contactout" | "csv";
 const SOURCES: { value: EmailSource; label: string; hint: string }[] = [
   { value: "", label: "All emails", hint: "Every developer" },
   { value: "profile", label: "Public on profile", hint: "The email is shown publicly on their GitHub profile" },
   { value: "commit", label: "From a commit", hint: "Not public on their profile: taken from one of their public commits" },
-  { value: "contactout", label: "From ContactOut", hint: "Found through ContactOut, the email revealed there (Sourcing → Developers → ContactOut search)" },
+  { value: "contactout", label: "From ContactOut", hint: "Found through ContactOut: revealed in its search here, or uploaded from a ContactOut export" },
+  { value: "csv", label: "Uploaded from a file", hint: "Uploaded from a CSV file (Upload CSV), not from ContactOut" },
 ];
 // Filters kept in the address (shareable, survive a reload). Values are strings; "" = not set.
 const FILTER_KEYS = ["q", "email_source", "lives_in", "min_followers", "min_repos", "hireable", "has_website", "added_from", "added_to"] as const;
@@ -231,6 +233,7 @@ function Developers() {
   const [exportOpen, setExportOpen] = useState(false);
   const [exportTo, setExportTo] = useState("");
   const [following, setFollowing] = useState<string[]>([]);
+  const [importOpen, setImportOpen] = useState(false);
   const webhooks = useQuery({ queryKey: ["dev-search", "webhooks"], queryFn: () => api.get<SheetWebhook[]>("/dev-search/webhooks"), enabled: exportOpen });
   useEffect(() => {
     if (!exportTo && webhooks.data?.[0]) setExportTo(webhooks.data[0].id);
@@ -295,7 +298,7 @@ function Developers() {
       ...STATUSES.map((st) => ({ value: `${prefix}${st.value}`, label: `${st.label} ${who}`, hint: counts?.[st.value].toLocaleString() })),
     ];
   });
-  const count = (s: EmailSource) => (sources.data ? (s === "" ? sources.data.profile + sources.data.commit + sources.data.contactout : sources.data[s]) : undefined);
+  const count = (s: EmailSource) => (sources.data ? (s === "" ? sources.data.profile + sources.data.commit + sources.data.contactout + sources.data.csv : sources.data[s]) : undefined);
   const anyFilter = Object.keys(query).length > 0;
   const pageIds = useMemo(() => (list.data?.items ?? []).map((c) => c.id), [list.data]);
   const pageAllTicked = pageIds.length > 0 && pageIds.every((id) => selected.has(id));
@@ -361,7 +364,9 @@ function Developers() {
             <Clip text={c.email} href={`mailto:${c.email}`} newTab={false} />
             <p className="mt-0.5 text-xs">
               {c.email_source === "contactout" ? (
-                <Badge variant="default" title="Found through ContactOut; the email was revealed there">ContactOut</Badge>
+                <Badge variant="default" title="Found through ContactOut: revealed there, or uploaded from a ContactOut export">ContactOut</Badge>
+              ) : c.email_source === "csv" ? (
+                <Badge variant="muted" title="Uploaded from a CSV file">Uploaded</Badge>
               ) : c.email_commit_url ? (
                 <a href={c.email_commit_url} target="_blank" rel="noreferrer" title="Not public on their profile: taken from one of their public commits. Opens the commit.">
                   <Badge variant="warning">From a commit ↗</Badge>
@@ -401,8 +406,12 @@ function Developers() {
         id: "stats",
         size: 120,
         cell: ({ row: { original: c } }) =>
-          c.source === "contactout" ? (
-            <a className="text-xs text-muted-foreground hover:underline" href={c.profile_url} target="_blank" rel="noreferrer">LinkedIn ↗</a>
+          c.source !== "github" ? (
+            c.linkedin_url ? (
+              <a className="text-xs text-muted-foreground hover:underline" href={c.linkedin_url} target="_blank" rel="noreferrer">LinkedIn ↗</a>
+            ) : (
+              <span className="text-xs text-muted-foreground">—</span>
+            )
           ) : (
             <div className="min-w-0 text-xs text-muted-foreground tabular">
               <Clip text={`${c.public_repos.toLocaleString()} repos`} />
@@ -431,7 +440,12 @@ function Developers() {
       <PageHeader
         title="GitHub Developers"
         description="Every developer found by anyone's GitHub search, shared with the whole team. Mark where you are with each one (seen, contacted, …): everyone sees everyone's status."
-        actions={<Button asChild><Link href="/github/searches"><Search /> Search GitHub</Link></Button>}
+        actions={
+          <>
+            <Button variant="outline" onClick={() => setImportOpen(true)} title="Add developers from a CSV file, e.g. exported from ContactOut's website"><Upload /> Upload CSV</Button>
+            <Button asChild><Link href="/github/searches"><Search /> Search GitHub</Link></Button>
+          </>
+        }
       />
       <Card className="min-w-0">
         <div className="flex flex-col gap-3 border-b p-4">
@@ -572,6 +586,7 @@ function Developers() {
           />
         </CardContent>
       </Card>
+      {importOpen && <ImportDevelopersDialog onClose={() => setImportOpen(false)} />}
       <ConfirmDialog
         open={confirmAll !== null}
         onOpenChange={(o) => !o && setConfirmAll(null)}

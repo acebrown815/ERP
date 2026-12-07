@@ -154,7 +154,7 @@ async def test_count_search_then_reveal_only_the_ones_chosen(
     ]
     assert devs[0]["linkedin_url"] == li("ann") and devs[0]["found_keyword"] == "Python Developer"
     sources = (await me.get(f"{DS}/candidates/email-sources")).json()
-    assert sources == {"profile": 0, "commit": 0, "contactout": 1}
+    assert sources == {"profile": 0, "commit": 0, "contactout": 1, "csv": 0}
 
     # Searched again: ann shows as already saved; revealing her again asks ContactOut for nothing.
     again = (await me.post(f"{CO}/search", json={**FILTERS, "page": 1})).json()
@@ -207,3 +207,70 @@ async def test_out_of_credits_and_the_rate_limit_are_said_plainly(admin: httpx.A
     co.answer_with = 429
     limited = await admin.post(f"{CO}/count", json=FILTERS)
     assert limited.status_code == 429 and "30 seconds" in limited.text
+
+
+# ---- developers uploaded from a CSV file (a ContactOut export, or any list) ----------------------------------------
+
+EXPORT = """\ufeffFirst Name,Last Name,Job Title,Company,City,Country,LinkedIn URL,Personal Email,Work Email,Email Status
+Ann,Lee,Senior Python Developer,Acme,Austin,United States,https://www.linkedin.com/in/ann/?trk=x,,ann@acme.com,valid
+Bob,Kim,Backend Engineer,Beta,Berlin,Germany,linkedin.com/in/bob,bob.kim@gmail.com,bob@beta.io,valid
+Cid,Roe,Go Developer,Gamma,,,https://www.linkedin.com/in/cid,,,
+Ann,Lee,Senior Python Developer,Acme,Austin,United States,https://www.linkedin.com/in/ann,,ann@acme.com,valid
+"""
+
+
+async def test_a_csv_file_is_previewed_then_added_for_everyone_without_duplicates(
+    admin: httpx.AsyncClient, client_as: ClientFactory, co: FakeContactOut
+) -> None:
+    me = await client_as("employee")
+    body = {"csv": EXPORT, "source": "contactout", "label": "Python devs", "location": "US & Germany"}
+
+    preview = (await me.post(f"{DS}/candidates/import", json=body)).json()
+    assert (preview["rows"], preview["new"], preview["already"], preview["duplicates"]) == (4, 2, 0, 1)
+    assert preview["errors"] == [{"line": 4, "message": "No email"}] and preview["committed"] is False
+    assert preview["columns"]["email"] == "Personal Email, Work Email"  # personal first; not "Email Status"
+    assert [(p["name"], p["email"], p["location"], p["linkedin_url"]) for p in preview["preview"]] == [
+        ("Ann Lee", "ann@acme.com", "Austin, United States", li("ann")),
+        ("Bob Kim", "bob.kim@gmail.com", "Berlin, Germany", li("bob")),
+    ]
+    assert (await me.get(f"{DS}/candidates")).json()["total"] == 0  # nothing saved by a preview
+
+    done = (await me.post(f"{DS}/candidates/import", json={**body, "commit": True})).json()
+    assert (done["new"], done["committed"]) == (2, True)
+    devs = (await admin.get(f"{DS}/candidates", params={"email_source": "contactout", "sort": "name"})).json()["items"]
+    assert [
+        (d["name"], d["title"], d["company"], d["source"], d["found_keyword"], d["found_location"]) for d in devs
+    ] == [
+        ("Ann Lee", "Senior Python Developer", "Acme", "contactout", "Python devs", "US & Germany"),
+        ("Bob Kim", "Backend Engineer", "Beta", "contactout", "Python devs", "US & Germany"),
+    ]
+    assert devs[0]["profile_url"] == li("ann") and devs[0]["found_by"] == str(me.user_id)  # type: ignore[attr-defined]
+
+    # The same file again adds nothing; ContactOut search shows them as already saved, so they're never revealed.
+    again = (await me.post(f"{DS}/candidates/import", json={**body, "commit": True})).json()
+    assert (again["new"], again["already"]) == (0, 2)
+    await admin.put(f"{CO}/key", json={"key": KEY})
+    page = (await me.post(f"{CO}/search", json={**FILTERS, "page": 1})).json()
+    assert page["people"][0]["candidate_id"] == devs[0]["id"]
+
+    logs = (await admin.get("/api/v1/audit-logs", params={"action": "github.developers.import"})).json()
+    assert [e["after"]["added"] for e in logs["items"]] == [0, 2]
+
+
+async def test_any_list_with_an_email_column_can_be_uploaded_as_its_own_source(admin: httpx.AsyncClient) -> None:
+    text = "Name;E-mail;Location;Website\nDee Fox;dee@fox.dev;Lagos;https://www.linkedin.com/in/dee\nEve;nope;;\n"
+    r = (await admin.post(f"{DS}/candidates/import", json={"csv": text, "source": "csv", "commit": True})).json()
+    assert (r["new"], r["errors"]) == (1, [{"line": 3, "message": "No email"}])
+    dev = (await admin.get(f"{DS}/candidates", params={"email_source": "csv"})).json()["items"][0]
+    assert (dev["name"], dev["email"], dev["email_source"], dev["linkedin_url"], dev["found_keyword"]) == (
+        "Dee Fox",
+        "dee@fox.dev",
+        "csv",
+        li("dee"),
+        "CSV import",
+    )
+    sources = (await admin.get(f"{DS}/candidates/email-sources")).json()
+    assert sources == {"profile": 0, "commit": 0, "contactout": 0, "csv": 1}
+
+    bad = await admin.post(f"{DS}/candidates/import", json={"csv": "Name,Phone\nAnn,123\n"})
+    assert bad.status_code == 422 and "No email column" in bad.text
