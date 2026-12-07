@@ -5,7 +5,7 @@ import type { ColumnDef } from "@tanstack/react-table";
 import { Download, FileSpreadsheet, Search, SlidersHorizontal, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useMemo, useState, type InputHTMLAttributes } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState, type InputHTMLAttributes } from "react";
 import { toast } from "sonner";
 
 import { ConfirmDialog } from "@/components/erp/confirm-dialog";
@@ -47,6 +47,56 @@ function TeamMarks({ marks }: { marks: DevMark[] }) {
 }
 
 /** The sheets a developer was exported to, by anyone: the latest, and the rest on hover. */
+/** Follows an export to a sheet while the server sends it, batch by batch: the list is refreshed as each batch is
+ * in (the developers are marked Contacted then, not when it's queued), and its toast says how far it got. */
+function ExportFollower({ id, onEnd }: { id: string; onEnd: (id: string) => void }) {
+  const qc = useQueryClient();
+  const router = useRouter();
+  const q = useQuery({
+    queryKey: ["dev-search", "export", id],
+    queryFn: () => api.get<SheetExport>(`/dev-search/exports/${id}`),
+    refetchInterval: (query) => (query.state.data && !["queued", "running"].includes(query.state.data.status) ? false : 3000),
+  });
+  const e = q.data;
+  const sent = e?.sent ?? 0;
+  const status = e?.status;
+  useEffect(() => {
+    if (!e) return;
+    const view = { label: "View", onClick: () => router.push("/github/sheets") };
+    if (status === "done") {
+      toast.success(`Sent ${e.total.toLocaleString()} developer${e.total === 1 ? "" : "s"} to "${e.webhook_label}"`, {
+        id,
+        description: `${e.added.toLocaleString()} added${e.skipped ? `, ${e.skipped.toLocaleString()} already in the sheet` : ""}.`,
+        action: view,
+      });
+    } else if (status === "failed") {
+      toast.error(`The export to "${e.webhook_label}" failed`, { id, description: e.error ?? undefined, action: view, duration: 15000 });
+    } else {
+      toast.loading(`Sending ${e.total.toLocaleString()} developers to "${e.webhook_label}"… ${sent.toLocaleString()} sent`, {
+        id,
+        description: e.error ? `Retrying: ${e.error}` : "You can keep working; the list updates as they go.",
+        action: view,
+      });
+    }
+    if (sent > 0 || (status && status !== "queued")) {
+      void qc.invalidateQueries({ queryKey: ["dev-search"], predicate: (query) => query.queryKey[1] !== "export" });
+    }
+    if (status && !["queued", "running"].includes(status)) onEnd(id);
+    // A toast and a refresh when it moves on, not on every poll.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sent, status, e?.error]);
+  // Left the page while it's still going: the toast says where to follow it instead of spinning on.
+  const active = useRef(true);
+  active.current = !status || ["queued", "running"].includes(status);
+  useEffect(
+    () => () => {
+      if (active.current) toast.info("The export goes on in the background", { id, description: "Follow it under Sourcing → My Sheets." });
+    },
+    [id],
+  );
+  return null;
+}
+
 function ExportedTo({ exports }: { exports: DevExportedTo[] }) {
   if (!exports.length) return null;
   const [last, ...rest] = exports;
@@ -180,6 +230,7 @@ function Developers() {
   // Export to one of my sheets: the ticked developers, or every match.
   const [exportOpen, setExportOpen] = useState(false);
   const [exportTo, setExportTo] = useState("");
+  const [following, setFollowing] = useState<string[]>([]);
   const webhooks = useQuery({ queryKey: ["dev-search", "webhooks"], queryFn: () => api.get<SheetWebhook[]>("/dev-search/webhooks"), enabled: exportOpen });
   useEffect(() => {
     if (!exportTo && webhooks.data?.[0]) setExportTo(webhooks.data[0].id);
@@ -192,12 +243,13 @@ function Developers() {
         allMatching ? { query } : {},
       ),
     onSuccess: (e) => {
-      toast.success(`Sending ${e.total.toLocaleString()} developer${e.total === 1 ? "" : "s"} to "${e.webhook_label}"`, {
-        description: "The server sends them in batches. Follow it under Sourcing → My Sheets.",
+      toast.loading(`Sending ${e.total.toLocaleString()} developer${e.total === 1 ? "" : "s"} to "${e.webhook_label}"…`, {
+        id: e.id,
+        description: "You can keep working; the list updates as they go.",
         action: { label: "View", onClick: () => router.push("/github/sheets") },
       });
       unselect();
-      void qc.invalidateQueries({ queryKey: ["dev-search"] });
+      setFollowing((ids) => [...ids, e.id]);
     },
     onError: (err) => toast.error(err instanceof ApiError ? err.message : "Could not start the export"),
   });
@@ -375,6 +427,7 @@ function Developers() {
 
   return (
     <>
+      {following.map((id) => <ExportFollower key={id} id={id} onEnd={(done) => setFollowing((ids) => ids.filter((x) => x !== done))} />)}
       <PageHeader
         title="GitHub Developers"
         description="Every developer found by anyone's GitHub search, shared with the whole team. Mark where you are with each one (seen, contacted, …): everyone sees everyone's status."
