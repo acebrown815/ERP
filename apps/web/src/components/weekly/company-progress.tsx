@@ -3,6 +3,7 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, ArrowDownRight, ArrowUpRight, CircleSlash, Lightbulb, Minus, RefreshCw, Sparkles, Timer, TrendingUp, UserRoundSearch } from "lucide-react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useState } from "react";
 
 import { Delta, SERIES, StatTile, TrendChart } from "@/components/charts/charts";
@@ -205,6 +206,15 @@ function AnalysisCard({ d, params }: { d: CompanyProgress; params: Record<string
           <CardDescription>
             From everyone&apos;s weekly reports of these {d.weeks} weeks, the figures week by week{d.money ? ", and the money" : ""}.{" "}
             {a && <>Made {formatDateTime(a.generated_at)} by {a.model}{d.stale && !busy ? "; the reports changed since" : ""}.</>}
+            {can("reports.financial") && (
+              <>
+                {" "}
+                <Link href="/reports/overview?view=brief" className="text-primary hover:underline">
+                  See this week&apos;s Company Brief →
+                </Link>
+                <span className="block text-xs">The brief quotes the latest of these analyses, with the money, customers, bids and Watchlist.</span>
+              </>
+            )}
           </CardDescription>
         </div>
         <Button variant={a && !d.stale ? "outline" : "default"} size="sm" loading={busy} onClick={() => make.mutate()}>
@@ -232,7 +242,9 @@ function AnalysisCard({ d, params }: { d: CompanyProgress; params: Record<string
  * view of the weekly report, for those who review everyone's reports. */
 export function CompanyProgressView() {
   const financials = useCan()("projects.read_financials", "all");
-  const [weeks, setWeeks] = useState<(typeof PERIODS)[number]>(8);
+  // ?weeks=4 opens that period: the Company Brief links here to the analysis it quoted.
+  const asked = Number(useSearchParams().get("weeks"));
+  const [weeks, setWeeks] = useState<(typeof PERIODS)[number]>(PERIODS.find((p) => p === asked) ?? 8);
   const [department, setDepartment] = useState("");
   const departments = useDepartments();
   const params: Record<string, string> = { weeks: String(weeks), ...(department ? { department_id: department } : {}) };

@@ -5570,6 +5570,10 @@ export interface components {
             actions: components["schemas"]["BriefAction"][];
             /** Cash Outlook */
             cash_outlook: string;
+            /** Team Weeks */
+            team_weeks?: number | null;
+            /** Team Analysis At */
+            team_analysis_at?: string | null;
         };
         /** BriefLink */
         BriefLink: {

@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, ArrowDownRight, ArrowUpRight, Lightbulb, ListChecks, Minus, RefreshCw, Sparkles, Wallet } from "lucide-react";
+import { AlertTriangle, ArrowDownRight, ArrowUpRight, ClipboardList, Lightbulb, ListChecks, Minus, RefreshCw, Sparkles, Wallet } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 
@@ -127,7 +127,32 @@ function Brief({ c }: { c: Content }) {
           )}
         </Section>
       </div>
+
+      <TeamSource c={c} />
     </div>
+  );
+}
+
+/** Where the team points come from: the AI analysis of everyone's weekly reports (Weekly Report → Company). */
+function TeamSource({ c }: { c: Content }) {
+  const href = c.team_weeks ? `/weekly-report/company?weeks=${c.team_weeks}` : "/weekly-report/company";
+  return (
+    <p className="flex items-start gap-2 rounded-md border border-dashed px-3 py-2 text-xs text-muted-foreground">
+      <ClipboardList className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+      <span>
+        {c.team_analysis_at ? (
+          <>
+            The team points come from the AI analysis of everyone&apos;s weekly reports over {c.team_weeks} weeks, made {formatDateTime(c.team_analysis_at)}.{" "}
+            <Link href={href} className="text-primary hover:underline">Open it, or refresh it there →</Link>
+          </>
+        ) : (
+          <>
+            The team points come from the weekly-report figures only: no AI analysis of everyone&apos;s reports had been made.{" "}
+            <Link href={href} className="text-primary hover:underline">Make one under Weekly Report → Company →</Link>
+          </>
+        )}
+      </span>
+    </p>
   );
 }
 

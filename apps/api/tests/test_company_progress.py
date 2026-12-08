@@ -8,8 +8,11 @@ from typing import Any
 import httpx
 import pytest
 
+from app.core.db import SessionLocal
 from app.modules.ai import api as ai_api
 from app.modules.ai import service as ai_service
+from app.modules.settings import api as settings_api
+from app.modules.work_reports import api as work_reports_api
 from tests import factories
 from tests.conftest import ClientFactory
 from tests.test_ai_plans import SUMMARY, use_ai
@@ -156,6 +159,12 @@ async def test_the_analysis_reads_the_period_and_names_people_the_ai_never_saw(
     assert "Eli Employee" not in asked and "Mia Manager" not in asked
     # Other periods have their own.
     assert (await admin.get(COMPANY, params={"weeks": 8})).json()["analysis"] is None
+
+    # The Company Brief quotes it, and links to this period (reporting/brief.py).
+    async with SessionLocal() as session:
+        pulse = await work_reports_api.pulse(session, await settings_api.today(session))
+    assert pulse is not None and pulse.analysis_weeks == 4 and pulse.analysis_at is not None
+    assert ANALYSIS["headline"] in pulse.text and "Eli Employee" in pulse.text
 
     # A new report makes it out of date; a failed attempt says why and keeps the last one.
     await team.me.put(f"{WR}/mine/{week}", json=body(team.project, submit=True))

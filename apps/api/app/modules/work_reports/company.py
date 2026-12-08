@@ -800,18 +800,28 @@ def is_stale(row: CompanyInsight | None, o: Overview) -> bool:
     return row is None or row.content is None or row.input_hash != _hash(text(o))
 
 
-async def pulse(session: AsyncSession, today: date) -> str | None:
+@dataclass
+class Pulse:
+    text: str
+    analysis_weeks: int | None  # the period of the AI analysis it quotes (4, 8 or 12); None when there is none
+    analysis_at: datetime | None  # when that analysis was made
+
+
+async def pulse(session: AsyncSession, today: date) -> Pulse | None:
     """The weekly reports in a few lines, for the Company Brief (reporting/brief.py): the last 4 weeks' figures
     against the 4 before, and the latest AI analysis of the whole company, when there is one. None when nobody
     reports."""
     o = await overview(session, 4, None, money=False, today=today)
     if not o.people:
         return None
+    weeks: int | None = None
+    made: datetime | None = None
     out = [f"Last 4 weeks: {_figures(o.current)}.", f"The 4 weeks before: {_figures(o.previous)}."]
     rows = [await stored(session, weeks, None, money) for weeks in PERIODS for money in (True, False)]
     ready = [r for r in rows if r is not None and r.content and r.generated_at]
     if ready:
         latest = max(ready, key=lambda r: r.generated_at or datetime.min.replace(tzinfo=UTC))
+        weeks, made = int(latest.scope_key.split(":")[0]), latest.generated_at
         c = latest.content or {}
         out.append(
             f"The latest AI analysis of everyone's weekly reports ({latest.scope_key.split(':')[0]} weeks, made "
@@ -823,4 +833,4 @@ async def pulse(session: AsyncSession, today: date) -> str | None:
                 who = x.get("project") or x.get("name") or ""
                 out.append(f"- {label}: {who}: {x.get('why', '')}")
         out += [f"- Blocker that keeps coming back: {b}" for b in (c.get("recurring_blockers") or [])[:4]]
-    return "\n".join(out)
+    return Pulse("\n".join(out), weeks, made)

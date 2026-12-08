@@ -234,6 +234,7 @@ async def test_the_weekly_brief_links_its_points_and_tells_finance(
     assert [link["ref"] for link in risk["links"]] == ["F1", "FORECAST"]  # unknown references are dropped
     assert risk["links"][1]["href"] == "/reports/forecast"
     assert c["changes"][0]["links"][0]["label"] == "Steady Co"
+    assert c["team_weeks"] is None and c["team_analysis_at"] is None  # nobody writes weekly reports here
     assert [w["week_start"] for w in b["weeks"]] == ["2026-11-09"]
     [(which, read)] = fake_ai.asked
     assert which == "brief" and "Employee B" not in read

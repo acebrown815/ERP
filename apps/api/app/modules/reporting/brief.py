@@ -75,11 +75,12 @@ and refs.
 - cash_outlook: 2-3 sentences on cash over the next 90 days: the expected case, the low case, and what would change it.
 
 refs: the references of the facts a point rests on, exactly as given ("F3" for a Watchlist finding, "C2" for a \
-customer, "FORECAST", "BIDS", "MONEY", "TEAM"); an empty list when none fits. Findings marked seen or snoozed have \
-been looked at: mention them only when they got worse or matter to cash. Use only what the figures say; never invent \
-numbers, customers, projects or people. Money is in the company's currency. The current salary period and the current \
-week are still in progress: don't read a drop into them. People appear only as "Person N": refer to them only that \
-way. Plain text, no markdown."""
+customer, "FORECAST", "BIDS", "MONEY", "TEAM"); an empty list when none fits. Every point that rests on the \
+weekly reports (projects at risk, blockers, people who need attention, plans slipping) includes "TEAM". Findings \
+marked seen or snoozed have been looked at: mention them only when they got worse or matter to cash. Use only \
+what the figures say; never invent numbers, customers, projects or people. Money is in the company's currency. \
+The current salary period and the current week are still in progress: don't read a drop into them. People appear \
+only as "Person N": refer to them only that way. Plain text, no markdown."""
 
 _REFS = {"type": "array", "items": {"type": "string"}}
 SCHEMA: dict[str, Any] = {
@@ -178,6 +179,8 @@ def _change(now: Decimal, before: Decimal) -> str:
 class Facts(BaseModel):
     text: str
     refs: dict[str, tuple[str, str]]  # "F3" -> (label, href)
+    team_weeks: int | None = None  # the weekly-report AI analysis quoted under TEAM: its period, and when made
+    team_analysis_at: datetime | None = None
 
 
 async def gather(session: AsyncSession, today: date) -> tuple[Facts, Masker]:
@@ -329,9 +332,18 @@ async def gather(session: AsyncSession, today: date) -> tuple[Facts, Masker]:
 
     # TEAM
     team = await work_reports.pulse(session, today)
-    out += ["", f"[TEAM] Weekly reports. {team}" if team else "[TEAM] Nobody writes weekly reports yet."]
+    out += ["", f"[TEAM] Weekly reports. {team.text}" if team else "[TEAM] Nobody writes weekly reports yet."]
+    weeks = team.analysis_weeks if team else None
+    if weeks:  # TEAM opens the period the quoted analysis was made for
+        refs["TEAM"] = ("Weekly reports", f"/weekly-report/company?weeks={weeks}")
 
-    return Facts(text=masker.mask("\n".join(out)), refs=refs), masker
+    facts = Facts(
+        text=masker.mask("\n".join(out)),
+        refs=refs,
+        team_weeks=weeks,
+        team_analysis_at=team.analysis_at if team else None,
+    )
+    return facts, masker
 
 
 # ---- the answer ------------------------------------------------------------------------------------
@@ -377,7 +389,10 @@ def content_of(answer: Any, facts: Facts, masker: Masker) -> dict[str, Any]:
         "actions": items("actions", {"action": 300, "owner": 120, "why": 500}, 6),
         "cash_outlook": clip(answer.get("cash_outlook"), 1200),
     }
-    return masker.unmask_all(content)
+    content = masker.unmask_all(content)
+    content["team_weeks"] = facts.team_weeks
+    content["team_analysis_at"] = facts.team_analysis_at.isoformat() if facts.team_analysis_at else None
+    return content
 
 
 # ---- making it -------------------------------------------------------------------------------------
@@ -522,6 +537,9 @@ class BriefContent(BaseModel):
     opportunities: list[BriefOpportunity]
     actions: list[BriefAction]
     cash_outlook: str
+    # The weekly-report AI analysis the team points come from (Weekly Report → Company): its period, when made.
+    team_weeks: int | None = None
+    team_analysis_at: datetime | None = None
 
 
 class BriefWeek(BaseModel):
