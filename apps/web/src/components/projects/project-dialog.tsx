@@ -107,6 +107,7 @@ export function ProjectDialog({ project, onClose }: { project: Project | null; o
     onSuccess: (p) => {
       qc.invalidateQueries({ queryKey: ["projects"] });
       qc.invalidateQueries({ queryKey: ["project", p.id] });
+      qc.invalidateQueries({ queryKey: ["project-history", p.id] });
       toast.success(project ? "Project saved" : `${p.name} created (${p.number})`);
       onClose();
     },

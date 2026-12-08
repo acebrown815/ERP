@@ -83,6 +83,16 @@ async def record(
     return row
 
 
+async def entity_history(
+    session: AsyncSession, *, entity_type: str, entity_id: Any, actions: tuple[str, ...] | None = None
+) -> list[AuditLog]:
+    """One record's audit rows, oldest first (optionally only some actions)."""
+    stmt = select(AuditLog).where(AuditLog.entity_type == entity_type, AuditLog.entity_id == str(entity_id))
+    if actions:
+        stmt = stmt.where(AuditLog.action.in_(actions))
+    return list((await session.execute(stmt.order_by(AuditLog.id))).scalars())
+
+
 async def verify_chain(session: AsyncSession) -> tuple[bool, int | None, int]:
     """Recompute the chain. Returns (ok, first_broken_id, rows_checked)."""
     prev: str | None = None

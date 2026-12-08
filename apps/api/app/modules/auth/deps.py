@@ -38,6 +38,7 @@ RESTRICTED_ROUTES: tuple[tuple[str, re.Pattern[str]], ...] = tuple(
         ("GET", f"/projects/{_UUID}"),
         ("GET", f"/projects/{_UUID}/milestones"),
         ("GET", f"/projects/{_UUID}/timeline"),
+        ("GET", f"/projects/{_UUID}/history"),  # without the money: no payments, no forecast
         ("GET,POST", "/tasks"),
         ("GET", "/tasks/progress"),
         ("GET,PATCH,DELETE", f"/tasks/{_UUID}"),

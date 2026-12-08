@@ -859,3 +859,17 @@ async def parties_of(session: AsyncSession, payment_ids: list[uuid.UUID]) -> dic
         return {}
     rows = await session.execute(select(PaymentEntry.id, PaymentEntry.party_id).where(PaymentEntry.id.in_(payment_ids)))
     return dict(rows.all())
+
+
+async def project_receipts(session: AsyncSession, project_id: uuid.UUID) -> list[PaymentEntry]:
+    """Every submitted customer payment tagged with the project, oldest first: the project's payment history."""
+    rows = await session.execute(
+        select(PaymentEntry)
+        .where(
+            PaymentEntry.project_id == project_id,
+            PaymentEntry.status == "submitted",
+            PaymentEntry.direction == "receive",
+        )
+        .order_by(PaymentEntry.posting_date, PaymentEntry.number)
+    )
+    return list(rows.scalars())

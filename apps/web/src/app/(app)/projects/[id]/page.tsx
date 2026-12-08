@@ -12,9 +12,10 @@ import { PageHeader } from "@/components/erp/page-header";
 import { ErrorState, TableSkeleton } from "@/components/erp/states";
 import { ProjectFinancialsView } from "@/components/projects/financials";
 import { Gantt } from "@/components/projects/gantt";
+import { ProjectHistoryView } from "@/components/projects/history";
 import { KanbanBoard } from "@/components/projects/kanban";
 import { ProjectDialog, ProjectStatusBadge } from "@/components/projects/project-dialog";
-import { isOverdue, PriorityLabel, ProgressBar, TASK_STATUSES, TaskStatusBadge } from "@/components/projects/shared";
+import { isOverdue, PriorityLabel, ProgressBar, ProjectSelect, TASK_STATUSES, TaskStatusBadge } from "@/components/projects/shared";
 import { TaskPanel } from "@/components/projects/task-panel";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -47,6 +48,7 @@ function Milestones({ project, canManage }: { project: Project; canManage: boole
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["milestones", project.id] });
       qc.invalidateQueries({ queryKey: ["timeline", project.id] });
+      qc.invalidateQueries({ queryKey: ["project-history", project.id] });
       setEditing(null);
     },
     onError: (err) => toast.error(err instanceof ApiError ? err.message : "Could not save"),
@@ -56,6 +58,7 @@ function Milestones({ project, canManage }: { project: Project; canManage: boole
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["milestones", project.id] });
       qc.invalidateQueries({ queryKey: ["timeline", project.id] });
+      qc.invalidateQueries({ queryKey: ["project-history", project.id] });
     },
   });
   return (
@@ -156,6 +159,7 @@ function Overview({ project, canManage, progress }: { project: Project; canManag
         </Card>
         <Milestones project={project} canManage={canManage} />
       </div>
+      <ProjectHistoryView projectId={project.id} />
     </div>
   );
 }
@@ -230,6 +234,7 @@ export default function ProjectPage() {
         actions={
           <>
             <Button variant="outline" asChild><Link href="/projects"><ArrowLeft /> Projects</Link></Button>
+            <ProjectSelect value={p.id} onChange={(next) => next !== p.id && router.push(`/projects/${next}?tab=${tab}`)} />
             {p.edit_mode && <Button variant="outline" onClick={() => setEditing(true)}><Pencil /> Edit</Button>}
           </>
         }

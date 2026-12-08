@@ -2398,6 +2398,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project_id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Project History */
+        get: operations["project_history_api_v1_projects__project_id__history_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/reports/employees/{employee_id}/analysis": {
         parameters: {
             query?: never;
@@ -8060,6 +8077,42 @@ export interface components {
             /** Rows */
             rows: components["schemas"]["HiredManagerRow"][];
         };
+        /** HistoryEvent */
+        HistoryEvent: {
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "created" | "started" | "status" | "payment" | "milestone" | "deadline" | "expected_payment";
+            /** Title */
+            title: string;
+            /** Detail */
+            detail?: string | null;
+            /**
+             * Upcoming
+             * @default false
+             */
+            upcoming: boolean;
+            /** Amount */
+            amount?: string | null;
+            /** Currency */
+            currency?: string | null;
+            /** Base Amount */
+            base_amount?: string | null;
+            /** Href */
+            href?: string | null;
+            /**
+             * Tone
+             * @default default
+             * @enum {string}
+             */
+            tone: "default" | "success" | "warning" | "danger" | "muted";
+        };
         /** HistoryOut */
         HistoryOut: {
             /**
@@ -10061,6 +10114,35 @@ export interface components {
             /** Is Active */
             is_active?: boolean | null;
         };
+        /** PaymentForecast */
+        PaymentForecast: {
+            /** Payments */
+            payments: number;
+            /** Total Base */
+            total_base: string;
+            /**
+             * First Payment
+             * Format: date
+             */
+            first_payment: string;
+            /**
+             * Last Payment
+             * Format: date
+             */
+            last_payment: string;
+            /** Usual Gap Days */
+            usual_gap_days: number | null;
+            /** Typical Amount */
+            typical_amount: string | null;
+            /** Next Expected */
+            next_expected: string | null;
+            /** Days Late */
+            days_late: number;
+            /** Confidence */
+            confidence: ("rough" | "steady") | null;
+            /** Status */
+            status: string;
+        };
         /** PaymentPreviewLine */
         PaymentPreviewLine: {
             /**
@@ -10959,6 +11041,23 @@ export interface components {
             hours_used_pct?: string | null;
             /** Revenue Per Hour */
             revenue_per_hour?: string | null;
+        };
+        /** ProjectHistoryOut */
+        ProjectHistoryOut: {
+            /** Base Currency */
+            base_currency: string;
+            /**
+             * Today
+             * Format: date
+             */
+            today: string;
+            /** Money Visible */
+            money_visible: boolean;
+            /** Events */
+            events: components["schemas"]["HistoryEvent"][];
+            forecast: components["schemas"]["PaymentForecast"] | null;
+            /** Forecast Note */
+            forecast_note: string | null;
         };
         /** ProjectLineIn */
         ProjectLineIn: {
@@ -18642,6 +18741,37 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    project_history_api_v1_projects__project_id__history_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectHistoryOut"];
+                };
             };
             /** @description Validation Error */
             422: {
