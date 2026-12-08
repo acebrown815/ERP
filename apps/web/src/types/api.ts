@@ -2439,6 +2439,70 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/reports/watchlist/findings/{finding_id}/explain": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Explain Finding
+         * @description Ask the AI what is probably behind a finding and what to do next (takes a few seconds). Kept on the finding.
+         */
+        post: operations["explain_finding_api_v1_reports_watchlist_findings__finding_id__explain_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reports/forecast": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Forecast
+         * @description Money expected in and out over the next `days`, in three cases, and the cash left week by week.
+         */
+        get: operations["forecast_api_v1_reports_forecast_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reports/brief": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Company Brief
+         * @description A week's Company Brief (the newest when no week is given), and the weeks that have one.
+         */
+        get: operations["company_brief_api_v1_reports_brief_get"];
+        put?: never;
+        /**
+         * Make Company Brief
+         * @description Makes this week's brief again, in the background (`running` until it is done).
+         */
+        post: operations["make_company_brief_api_v1_reports_brief_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project_id}/history": {
         parameters: {
             query?: never;
@@ -5465,6 +5529,118 @@ export interface components {
             /** File */
             file: string;
         };
+        /** BriefAction */
+        BriefAction: {
+            /** Action */
+            action: string;
+            /** Owner */
+            owner: string;
+            /** Why */
+            why: string;
+            /** Links */
+            links: components["schemas"]["BriefLink"][];
+        };
+        /** BriefChange */
+        BriefChange: {
+            /** Title */
+            title: string;
+            /** Detail */
+            detail: string;
+            /**
+             * Direction
+             * @enum {string}
+             */
+            direction: "up" | "down" | "flat";
+            /** Links */
+            links: components["schemas"]["BriefLink"][];
+        };
+        /** BriefContent */
+        BriefContent: {
+            /** Headline */
+            headline: string;
+            /** Summary */
+            summary: string;
+            /** Changes */
+            changes: components["schemas"]["BriefChange"][];
+            /** Risks */
+            risks: components["schemas"]["BriefRisk"][];
+            /** Opportunities */
+            opportunities: components["schemas"]["BriefOpportunity"][];
+            /** Actions */
+            actions: components["schemas"]["BriefAction"][];
+            /** Cash Outlook */
+            cash_outlook: string;
+        };
+        /** BriefLink */
+        BriefLink: {
+            /** Ref */
+            ref: string;
+            /** Label */
+            label: string;
+            /** Href */
+            href: string;
+        };
+        /** BriefOpportunity */
+        BriefOpportunity: {
+            /** Title */
+            title: string;
+            /** Detail */
+            detail: string;
+            /** Links */
+            links: components["schemas"]["BriefLink"][];
+        };
+        /** BriefOut */
+        BriefOut: {
+            /**
+             * Week Start
+             * Format: date
+             */
+            week_start: string;
+            /**
+             * This Week
+             * Format: date
+             */
+            this_week: string;
+            /** Ai Ready */
+            ai_ready: boolean;
+            /** Running */
+            running: boolean;
+            /** Error */
+            error: string | null;
+            content: components["schemas"]["BriefContent"] | null;
+            /** Facts */
+            facts: string | null;
+            /** Model */
+            model: string | null;
+            /** Generated At */
+            generated_at: string | null;
+            /** Weeks */
+            weeks: components["schemas"]["BriefWeek"][];
+        };
+        /** BriefRisk */
+        BriefRisk: {
+            /** Title */
+            title: string;
+            /** Detail */
+            detail: string;
+            /**
+             * Severity
+             * @enum {string}
+             */
+            severity: "high" | "medium" | "low";
+            /** Links */
+            links: components["schemas"]["BriefLink"][];
+        };
+        /** BriefWeek */
+        BriefWeek: {
+            /**
+             * Week Start
+             * Format: date
+             */
+            week_start: string;
+            /** Headline */
+            headline: string | null;
+        };
         /** BrokerOut */
         BrokerOut: {
             /**
@@ -5772,6 +5948,18 @@ export interface components {
             } | null;
             /** Sort Order */
             sort_order?: number | null;
+        };
+        /** Cause */
+        Cause: {
+            /** Cause */
+            cause: string;
+            /** Evidence */
+            evidence: string;
+            /**
+             * Likelihood
+             * @enum {string}
+             */
+            likelihood: "likely" | "possible";
         };
         /** ChainStatus */
         ChainStatus: {
@@ -7551,6 +7739,32 @@ export interface components {
             /** Attendee Ids */
             attendee_ids?: string[] | null;
         };
+        /**
+         * Explanation
+         * @description The AI's reading of a finding (explain.py), as last asked for.
+         */
+        Explanation: {
+            /** Summary */
+            summary: string;
+            /** Likely Causes */
+            likely_causes: components["schemas"]["Cause"][];
+            /** Next Steps */
+            next_steps: string[];
+            /** Questions */
+            questions: string[];
+            /**
+             * Urgency
+             * @enum {string}
+             */
+            urgency: "act_now" | "this_week" | "watch";
+            /** Model */
+            model: string;
+            /**
+             * Explained At
+             * Format: date-time
+             */
+            explained_at: string;
+        };
         /** ExportIn */
         ExportIn: {
             /**
@@ -7783,6 +7997,150 @@ export interface components {
              * @default 0
              */
             earlier: number;
+            explanation?: components["schemas"]["Explanation"] | null;
+        };
+        /** ForecastBid */
+        ForecastBid: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Platform */
+            platform: string;
+            /** Title */
+            title: string;
+            /** Client */
+            client: string | null;
+            /** Status */
+            status: string;
+            /** Rate Type */
+            rate_type: string;
+            /** Amount */
+            amount: string | null;
+            /** Currency */
+            currency: string;
+            /** Hire Rate */
+            hire_rate: string | null;
+            /** Weighted */
+            weighted: string | null;
+        };
+        /** ForecastCustomer */
+        ForecastCustomer: {
+            /**
+             * Party Id
+             * Format: uuid
+             */
+            party_id: string;
+            /** Name */
+            name: string;
+            /** Confidence */
+            confidence: ("steady" | "rough") | null;
+            /** Payments So Far */
+            payments_so_far: number;
+            /**
+             * Last Payment
+             * Format: date
+             */
+            last_payment: string;
+            /** Gap Days */
+            gap_days: number | null;
+            /** Typical Amount */
+            typical_amount: string | null;
+            /** Next Expected */
+            next_expected: string | null;
+            /** Missed */
+            missed: number;
+            /** Expected In Horizon */
+            expected_in_horizon: string;
+            /** Payments In Horizon */
+            payments_in_horizon: number;
+            /** Note */
+            note: string | null;
+            /** Href */
+            href: string;
+        };
+        /** ForecastHorizon */
+        ForecastHorizon: {
+            /** Days */
+            days: number;
+            /** In Low */
+            in_low: string;
+            /** In Expected */
+            in_expected: string;
+            /** In High */
+            in_high: string;
+            /** Out */
+            out: string;
+            /** Cash Low */
+            cash_low: string;
+            /** Cash Expected */
+            cash_expected: string;
+            /** Cash High */
+            cash_high: string;
+        };
+        /** ForecastOut */
+        ForecastOut: {
+            /** Base Currency */
+            base_currency: string;
+            /**
+             * As Of
+             * Format: date
+             */
+            as_of: string;
+            /** Days */
+            days: number;
+            /** Cash Now */
+            cash_now: string;
+            /** Salary Owed */
+            salary_owed: string;
+            /** Out Per Day */
+            out_per_day: string;
+            /** Out Basis */
+            out_basis: string;
+            /** Weeks */
+            weeks: components["schemas"]["ForecastWeek"][];
+            /** Horizons */
+            horizons: components["schemas"]["ForecastHorizon"][];
+            /** Customers */
+            customers: components["schemas"]["ForecastCustomer"][];
+            /** Pipeline */
+            pipeline: components["schemas"]["ForecastBid"][];
+            /** Pipeline Total */
+            pipeline_total: string;
+            /** Pipeline Basis */
+            pipeline_basis: string;
+            /** First Negative Week */
+            first_negative_week: string | null;
+            /** First Negative Week Low */
+            first_negative_week_low: string | null;
+        };
+        /** ForecastWeek */
+        ForecastWeek: {
+            /**
+             * Start
+             * Format: date
+             */
+            start: string;
+            /**
+             * End
+             * Format: date
+             */
+            end: string;
+            /** In Low */
+            in_low: string;
+            /** In Expected */
+            in_expected: string;
+            /** In High */
+            in_high: string;
+            /** Out */
+            out: string;
+            /** Cash Low */
+            cash_low: string;
+            /** Cash Expected */
+            cash_expected: string;
+            /** Cash High */
+            cash_high: string;
         };
         /** FormulaCreateIn */
         FormulaCreateIn: {
@@ -18929,6 +19287,119 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    explain_finding_api_v1_reports_watchlist_findings__finding_id__explain_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                finding_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Explanation"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    forecast_api_v1_reports_forecast_get: {
+        parameters: {
+            query?: {
+                days?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ForecastOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    company_brief_api_v1_reports_brief_get: {
+        parameters: {
+            query?: {
+                week?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BriefOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    make_company_brief_api_v1_reports_brief_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BriefOut"];
                 };
             };
         };

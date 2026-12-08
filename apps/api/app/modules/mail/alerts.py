@@ -56,6 +56,12 @@ GROUPS = (
     ),
     Group("system", "System problems", "A failed nightly backup or consistency check (administrators)", True),
     Group("watchlist", "Watchlist", "New serious Watchlist findings (finance and administrators)", False),
+    Group(
+        "company_brief",
+        "Company Brief",
+        "The weekly AI brief on the company, on Monday (finance and administrators)",
+        True,
+    ),
 )
 _BY_KEY = {g.key: g for g in GROUPS}
 
@@ -73,6 +79,8 @@ def group_of(kind: str) -> str | None:
         return "system"
     if kind == "watchlist":
         return "watchlist"
+    if kind == "company_brief":
+        return "company_brief"
     return None
 
 

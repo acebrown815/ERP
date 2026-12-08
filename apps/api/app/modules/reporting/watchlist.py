@@ -85,6 +85,7 @@ class Flag(BaseModel):
     acted_by: str | None = None
     acted_at: datetime | None = None
     earlier: int = 0  # times it was flagged and went away before
+    explanation: findings.Explanation | None = None  # the AI's reading of it, when asked (explain.py)
 
 
 class HistoryOut(BaseModel):
@@ -572,6 +573,7 @@ async def refresh(session: AsyncSession) -> WatchlistOut:
                     "acted_by": people.get(c.row.acted_by) if c.row.acted_by else None,
                     "acted_at": c.row.acted_at,
                     "earlier": c.earlier,
+                    "explanation": findings.stored(c.row),
                 }
             )
         )

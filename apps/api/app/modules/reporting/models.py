@@ -1,12 +1,15 @@
 """What the Watchlist found, remembered: when each finding was first and last seen, when it went away, and what
 someone did about it (seen with a note, or snoozed). A finding that comes back after resolving is a new row, so the
-history shows how often something recurs."""
+history shows how often something recurs.
+
+The weekly Company Brief (brief.py) is kept here too: one per week, made by the worker on Monday or on demand."""
 
 import uuid
 from datetime import date, datetime
 from decimal import Decimal
+from typing import Any
 
-from sqlalchemy import CheckConstraint, ForeignKey, Index, Numeric, String, Text, text
+from sqlalchemy import CheckConstraint, ForeignKey, Index, Numeric, String, Text, func, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.db import Base, Timestamps, UUIDPk
@@ -42,4 +45,26 @@ class WatchlistFinding(UUIDPk, Timestamps, Base):
     note: Mapped[str | None] = mapped_column(Text)
     acted_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
     acted_at: Mapped[datetime | None]
+    notified_at: Mapped[datetime | None]
+    # The AI's reading of it (explain.py): likely causes and next steps, as last asked for.
+    explanation: Mapped[dict[str, Any] | None]
+    explained_at: Mapped[datetime | None]
+    explain_model: Mapped[str | None] = mapped_column(String(100))
+
+
+class CompanyBrief(UUIDPk, Base):
+    """The weekly Company Brief (brief.py): the company's money, customers, forecast, bids, Watchlist and weekly
+    reports read by the AI. One per week (its Monday); made again on demand. `facts` is what the AI read, kept so an
+    admin can check the brief against it. Made in the background: `status` running, then ready or failed."""
+
+    __tablename__ = "company_briefs"
+
+    week_start: Mapped[date] = mapped_column(unique=True)
+    status: Mapped[str] = mapped_column(String(10), default="running")
+    content: Mapped[dict[str, Any] | None]
+    facts: Mapped[str | None] = mapped_column(Text)
+    model: Mapped[str] = mapped_column(String(100), default="")
+    error: Mapped[str | None] = mapped_column(Text)
+    started_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    generated_at: Mapped[datetime | None]
     notified_at: Mapped[datetime | None]

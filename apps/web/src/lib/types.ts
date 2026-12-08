@@ -96,6 +96,9 @@ export type Performance = S["PerformanceOut"];
 export type ProjectTrend = S["ProjectTrendOut"];
 export type ProjectHistory = S["ProjectHistoryOut"];
 export type ProjectHistoryEvent = S["HistoryEvent"];
+export type Forecast = S["ForecastOut"];
+export type CompanyBriefPage = S["BriefOut"];
+export type FindingExplanation = S["Explanation"];
 
 // Weekly work reports
 export type WeeklyMine = S["MyWeekOut"];

@@ -28,6 +28,12 @@ How to set up and run the ERP day to day. For servers, backups and monitoring se
 
 - **Customers introduced by a broker**: on a customer, set *Introduced by* to the customer (or other party) who brought them to you. Customers then shows each broker with everyone they introduced beneath them, at any depth, with what each paid and what their whole network paid (*By introducer*; *List* for the plain list). Each customer's page shows who introduced them and whom they introduced. *Organization* stays for the company someone belongs to.
 
+## 2a. Every week
+
+- **Company Brief** (Finance Reports → Overview → Company Brief): every Monday night the AI reads the company's money, the cash forecast, customers, bids, the Watchlist and the weekly reports, and writes what changed, the risks and this week's actions. Each point links to the page it rests on, and *What the AI read* shows the exact figures. Whoever sees the company's finances gets a notification (and an email, unless they turn off *Company Brief* under Settings → Notifications). *Make again* remakes this week's brief, for example after recording late payments. Needs AI (Settings → AI); people are sent to the AI as "Person 1", "Person 2", never by name.
+- **Cash Forecast** (Finance Reports → Cash Forecast): money expected in from each customer's own payment rhythm, money out at the last three salary periods' rate, and the cash left week by week for the next 30 to 180 days. *Low* counts only steady customers, *expected* adds rough and overdue ones, *high* adds open bids at interview or offer at their usual hire rate. A customer two or more payments behind is not counted on: look at them on the Watchlist.
+- **Watchlist → Explain with AI**: on any finding, asks the AI for the likely causes (with the evidence), next steps and questions to ask, from the payments, projects, milestones and weekly reports around it. The reading is kept on the finding and also feeds the Company Brief.
+
 ## 3. Every month (salary month)
 
 1. Check the **Salary board** (Employees → Salary): revenue, expenses, net, formula, calculated, paid, balance per employee.

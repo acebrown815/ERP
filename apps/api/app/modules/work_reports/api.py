@@ -1,5 +1,6 @@
 """Public facade of the work_reports module."""
 
+from app.modules.work_reports.company import pulse
 from app.modules.work_reports.mentions import (
     add_not_client,
     not_clients,
@@ -16,6 +17,7 @@ __all__ = [
     "add_not_client",
     "not_clients",
     "project_customers",
+    "pulse",
     "read_pending",
     "refs",
     "remove_not_client",

@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from typing import Any, Literal
 
+from pydantic import BaseModel
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -21,6 +22,30 @@ from app.modules.reporting.models import WatchlistFinding
 SEVERITY_RANK = {"high": 0, "medium": 1, "low": 2}
 SYNC_LOCK = 7_401_731  # one sync at a time (advisory lock key)
 HISTORY_LIMIT = 500
+
+
+class Cause(BaseModel):
+    cause: str
+    evidence: str
+    likelihood: Literal["likely", "possible"]
+
+
+class Explanation(BaseModel):
+    """The AI's reading of a finding (explain.py), as last asked for."""
+
+    summary: str
+    likely_causes: list[Cause]
+    next_steps: list[str]
+    questions: list[str]
+    urgency: Literal["act_now", "this_week", "watch"]
+    model: str
+    explained_at: datetime
+
+
+def stored(row: WatchlistFinding) -> Explanation | None:
+    if not row.explanation or row.explained_at is None:
+        return None
+    return Explanation(**row.explanation, model=row.explain_model or "", explained_at=row.explained_at)
 
 
 def finding_key(kind: str, code: str, subject_id: uuid.UUID | None, subject: str) -> str:

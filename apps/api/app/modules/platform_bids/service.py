@@ -791,3 +791,57 @@ async def hired_between(session: AsyncSession, date_from: date, date_to: date) -
                 )
             )
     return out
+
+
+@dataclass
+class OpenBid:
+    """A bid still in play at the interview or offer stage: possible new work (reporting/forecast.py)."""
+
+    id: uuid.UUID
+    platform: str
+    title: str
+    client: str | None
+    status: str  # interview | offer
+    rate_type: str
+    amount: Decimal | None
+    currency: str
+    status_on: date
+
+
+@dataclass
+class Pipeline:
+    bids: list[OpenBid]
+    hire_rate: dict[str, Decimal | None]  # of the bids that reached interview / offer in the last year, the share hired
+    basis: dict[str, int]  # how many bids each rate rests on
+
+
+async def pipeline(session: AsyncSession, today: date, *, stale_days: int = 60) -> Pipeline:
+    """Bids now at interview or offer (moved there within `stale_days`: older ones have gone quiet), and how often
+    such bids were hired over the last year."""
+    since = today - timedelta(days=stale_days)
+    rows = await session.execute(
+        select(PlatformBid, BidPlatform.name)
+        .join(BidPlatform, BidPlatform.id == PlatformBid.platform_id)
+        .where(PlatformBid.status.in_(("interview", "offer")))
+    )
+    bids = [
+        OpenBid(
+            b.id,
+            name,
+            b.title,
+            b.client,
+            b.status,
+            b.rate_type,
+            b.amount,
+            b.currency,
+            b.status_at.astimezone(UTC).date(),
+        )
+        for b, name in rows.all()
+        if b.status_at.astimezone(UTC).date() >= since
+    ]
+    year = (await stats(session, Filters(date_from=today - timedelta(days=365), date_to=today))).total
+    rate = {
+        "interview": (Decimal(year.hired) / year.interview).quantize(Decimal("0.01")) if year.interview else None,
+        "offer": (Decimal(year.hired) / year.offer).quantize(Decimal("0.01")) if year.offer else None,
+    }
+    return Pipeline(bids, rate, {"interview": year.interview, "offer": year.offer})

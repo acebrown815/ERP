@@ -9,9 +9,10 @@
   missing reports to their managers); then notifications still unread after 10 minutes go out by email too
   (Settings -> Notifications)
 - nightly (after 02:00 company time): consistency checks, the Watchlist (new serious findings notify finance and
-  administrators), customers with no payment, open project or edit for the set period marked inactive (Settings →
-  Company), then an automatic backup (Settings → Backups), removing
-  automatic ones older than ERP_BACKUPS_KEEP_DAYS; administrators are notified in the app if either fails
+  administrators), on Monday the weekly Company Brief (AI; tells finance and administrators), customers with no
+  payment, open project or edit for the set period marked inactive (Settings → Company), then an automatic backup
+  (Settings → Backups), removing automatic ones older than ERP_BACKUPS_KEEP_DAYS; administrators are notified in
+  the app if either fails
 - alongside, in its own loop: developer searches (GitHub), one request at a time for each active search, until each
   has been through all its locations and keywords
 """
@@ -156,6 +157,15 @@ async def nightly_watchlist_job() -> int:
     return new
 
 
+async def weekly_brief_job() -> bool:
+    """Monday: the week's Company Brief, after the Watchlist so it reads today's findings."""
+    from app.modules.reporting import api as reporting
+
+    made = await reporting.weekly_brief()
+    log.info("brief.weekly", made=made)
+    return made
+
+
 async def nightly_customers_job() -> int:
     """Mark inactive the customers with no payment, open project or edit for the company's set period."""
     from app.modules.parties import api as parties
@@ -259,6 +269,11 @@ async def run() -> None:
                         await nightly_watchlist_job()
                     except Exception:
                         log.exception("worker.watchlist_failed")
+                    if local_now.weekday() == 0:
+                        try:
+                            await weekly_brief_job()
+                        except Exception:
+                            log.exception("worker.brief_failed")
                     try:
                         await nightly_customers_job()
                     except Exception:

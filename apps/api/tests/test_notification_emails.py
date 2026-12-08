@@ -151,7 +151,14 @@ async def test_each_person_chooses_what_they_get_by_email(admin: httpx.AsyncClie
     mine = (await bob.get(P)).json()
     assert mine["sender_on"] is True and mine["email"] == await _email(bob)
     on = {g["key"]: g["on"] for g in mine["groups"]}
-    assert on == {"leave": True, "reminders": True, "weekly_reports": True, "system": True, "watchlist": False}
+    assert on == {
+        "leave": True,
+        "reminders": True,
+        "weekly_reports": True,
+        "system": True,
+        "watchlist": False,
+        "company_brief": True,
+    }
     assert (await bob.put(P, json={"groups": {"nonsense": True}})).status_code == 422
     changed = (await bob.put(P, json={"groups": {"reminders": False, "watchlist": True}})).json()
     assert {g["key"]: g["on"] for g in changed["groups"]}["reminders"] is False

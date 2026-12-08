@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Briefcase, Building2, HandCoins, Siren, UserRound, X } from "lucide-react";
+import { Briefcase, Building2, HandCoins, Siren, Sparkles, UserRound, X } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -22,10 +22,10 @@ import { api, ApiError } from "@/lib/api";
 import { formatAmount } from "@/lib/money";
 import { useProjects } from "@/lib/queries";
 import { useCan } from "@/lib/session";
-import type { NotClient, Watchlist, WatchFlag, WatchHistory } from "@/lib/types";
+import type { FindingExplanation, NotClient, Watchlist, WatchFlag, WatchHistory } from "@/lib/types";
 
 type Pattern = Watchlist["customers"][number];
-import { cn, formatDate } from "@/lib/utils";
+import { cn, formatDate, formatDateTime } from "@/lib/utils";
 
 type Kind = WatchFlag["kind"];
 
@@ -208,6 +208,7 @@ function CompanyWatchlist() {
                             )}
                           </p>
                           {f.note && <p className="mt-1 rounded bg-muted/60 px-2 py-1 text-sm">{f.note}</p>}
+                          {f.finding_id && <AiReading flag={f} />}
                           {f.finding_id && (
                             <div className="mt-2 flex flex-wrap gap-2">
                               {f.state === "open" ? (
@@ -252,6 +253,81 @@ function CompanyWatchlist() {
       {acting && <ActDialog flag={acting.flag} action={acting.action} onClose={() => setActing(null)} />}
       {naming && <NameDialog flag={naming.flag} as={naming.as} onClose={() => setNaming(null)} />}
     </>
+  );
+}
+
+const URGENCY = {
+  act_now: { label: "Act now", variant: "destructive" },
+  this_week: { label: "This week", variant: "warning" },
+  watch: { label: "Watch", variant: "muted" },
+} as const;
+
+/** The AI's reading of a finding (reporting/explain.py): likely causes and next steps, kept until asked again. */
+function AiReading({ flag }: { flag: WatchFlag }) {
+  const can = useCan();
+  const qc = useQueryClient();
+  const [open, setOpen] = useState(false);
+  const ask = useMutation({
+    mutationFn: () => api.post<FindingExplanation>(`/reports/watchlist/findings/${flag.finding_id}/explain`),
+    onSuccess: () => {
+      setOpen(true);
+      qc.invalidateQueries({ queryKey: ["report-watchlist"] });
+    },
+    onError: (err) => toast.error(err instanceof ApiError ? err.message : "Could not explain it"),
+  });
+  const e = ask.data ?? flag.explanation;
+  if (!can("reports.financial")) return null;
+  if (!e) {
+    return (
+      <Button size="sm" variant="ghost" className="mt-2 -ml-2" loading={ask.isPending} onClick={() => ask.mutate()}>
+        {!ask.isPending && <Sparkles className="text-primary" />} Explain with AI
+      </Button>
+    );
+  }
+  const u = URGENCY[e.urgency];
+  return (
+    <div className="mt-2 rounded-md border border-primary/20 bg-primary/5 px-3 py-2 text-sm">
+      <button type="button" className="flex w-full items-start gap-2 text-left" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <Sparkles className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden />
+        <span className="min-w-0 flex-1">{e.summary}</span>
+        <Badge variant={u.variant}>{u.label}</Badge>
+      </button>
+      {open && (
+        <div className="mt-2 flex flex-col gap-2 pl-6">
+          {e.likely_causes.length > 0 && (
+            <div>
+              <p className="text-xs font-semibold text-muted-foreground">Likely causes</p>
+              <ul className="flex flex-col gap-1">
+                {e.likely_causes.map((c, i) => (
+                  <li key={i}>
+                    {c.cause} <span className="text-xs text-muted-foreground">({c.likelihood})</span>
+                    {c.evidence && <span className="block text-xs text-muted-foreground">{c.evidence}</span>}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {e.next_steps.length > 0 && (
+            <div>
+              <p className="text-xs font-semibold text-muted-foreground">Next steps</p>
+              <ol className="list-decimal pl-5">{e.next_steps.map((x, i) => <li key={i}>{x}</li>)}</ol>
+            </div>
+          )}
+          {e.questions.length > 0 && (
+            <div>
+              <p className="text-xs font-semibold text-muted-foreground">Questions to ask</p>
+              <ul className="list-disc pl-5">{e.questions.map((x, i) => <li key={i}>{x}</li>)}</ul>
+            </div>
+          )}
+          <p className="flex items-center gap-2 text-xs text-muted-foreground">
+            Explained {formatDateTime(e.explained_at)}. The AI can be wrong: check before acting.
+            <button type="button" className="text-primary hover:underline disabled:opacity-50" disabled={ask.isPending} onClick={() => ask.mutate()}>
+              {ask.isPending ? "Explaining…" : "Explain again"}
+            </button>
+          </p>
+        </div>
+      )}
+    </div>
   );
 }
 

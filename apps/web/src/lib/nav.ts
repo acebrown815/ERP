@@ -246,6 +246,8 @@ export const NAV: NavSection[] = [
     icon: BarChart3,
     items: [
       { label: "Overview", href: "/reports/overview", icon: Lightbulb, anyOf: ["reports.financial"] },
+      // Overview also holds the weekly AI Company Brief (?view=brief). The cash forecast: reporting/forecast.py.
+      { label: "Cash Forecast", href: "/reports/forecast", icon: TrendingUp, anyOf: ["reports.financial"] },
       // Finance sees the company; anyone with salary.read sees their own months (or their teams').
       { label: "Monthly Summary", href: "/reports/monthly", icon: FileChartColumn, anyOf: ["reports.financial", "salary.read"] },
       // Finance: the whole company. Employees (reports.my_performance): their own share.

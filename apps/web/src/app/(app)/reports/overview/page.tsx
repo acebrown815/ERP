@@ -3,10 +3,13 @@
 import { useQuery } from "@tanstack/react-query";
 import { AlertTriangle, CheckCircle2, Info } from "lucide-react";
 import Link from "next/link";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { Suspense } from "react";
 
 import { num, PeriodChart, SERIES, StatTile } from "@/components/charts/charts";
 import { PageHeader } from "@/components/erp/page-header";
 import { EmptyState, ErrorState, TableSkeleton } from "@/components/erp/states";
+import { CompanyBriefView } from "@/components/reports/company-brief";
 import { Basis, shortLabel } from "@/components/reports/shared";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/misc";
 import { api } from "@/lib/api";
@@ -26,7 +29,49 @@ function TileLink({ href, children }: { href: string; children: React.ReactNode 
   return <Link href={href} className="hover:text-foreground hover:underline">{children} →</Link>;
 }
 
+const VIEWS = [
+  { key: "numbers", label: "Overview" },
+  { key: "brief", label: "Company Brief" },
+] as const;
+type View = (typeof VIEWS)[number]["key"];
+
 export default function OverviewPage() {
+  return (
+    <Suspense>
+      <Overview />
+    </Suspense>
+  );
+}
+
+/** The numbers, or the weekly AI Company Brief (?view=brief, where its notifications link). */
+function Overview() {
+  const params = useSearchParams();
+  const router = useRouter();
+  const pathname = usePathname();
+  const view: View = params.get("view") === "brief" ? "brief" : "numbers";
+  const show = (v: View) => router.replace(v === "numbers" ? pathname : `${pathname}?view=${v}`, { scroll: false });
+  return (
+    <>
+      <PageHeader
+        title="Overview"
+        description={view === "brief" ? "Each week the AI reads the company's money, the cash forecast, customers, bids, the Watchlist and the weekly reports, and writes what changed, the risks and this week's actions. Each point links to the page it rests on. People are sent to the AI as labels, never by name." : <>How the company is doing, in a few numbers and sentences. Each one links to the report with the detail.<Basis kind="periods" /></>}
+        actions={
+          <div className="flex gap-1 rounded-md border p-0.5 text-sm" role="radiogroup" aria-label="Show">
+            {VIEWS.map((v) => (
+              <button key={v.key} type="button" role="radio" aria-checked={view === v.key} onClick={() => show(v.key)}
+                className={cn("rounded px-3 py-1", view === v.key ? "bg-accent font-medium text-accent-foreground" : "text-muted-foreground")}>
+                {v.label}
+              </button>
+            ))}
+          </div>
+        }
+      />
+      {view === "brief" ? <CompanyBriefView /> : <Numbers />}
+    </>
+  );
+}
+
+function Numbers() {
   // The detailed reports this page summarises; each finding links back to one of them.
   const months = useQuery({ queryKey: ["report-monthly", "all", { employeeIds: [], unassigned: false }], queryFn: () => api.get<MonthlySummary>("/reports/monthly-summary", { periods: 0 }) });
   const cash = useQuery({ queryKey: ["overview", "cash-flow"], queryFn: () => api.get<CashFlow>("/reports/cash-flow", { periods: 12 }) });
@@ -65,10 +110,6 @@ export default function OverviewPage() {
 
   return (
     <>
-      <PageHeader
-        title="Overview"
-        description={<>How the company is doing, in a few numbers and sentences. Each one links to the report with the detail.<Basis kind="periods" /></>}
-      />
       {months.isError ? <ErrorState error={months.error} onRetry={() => months.refetch()} /> : !m ? <TableSkeleton /> : rows.length === 0 ? (
         <EmptyState title="Nothing to report yet" description="The overview starts once the first salary period has payments in it." />
       ) : (
