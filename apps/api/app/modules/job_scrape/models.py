@@ -96,8 +96,8 @@ class ScrapedJob(UUIDPk, Base):
 
 
 class DeadCompany(Base):
-    """A company whose job board is gone (HTTP 404 / 410): skipped by later runs. Cleared from Bidding -> Job scraper
-    to check them all again."""
+    """A company whose job board is gone (HTTP 404 / 410): skipped by the runs of the next 12 hours, then checked again
+    (service.RECHECK_DEAD_AFTER). Cleared from Bidding -> Job scraper to check them all with the next run."""
 
     __tablename__ = "job_scrape_dead_companies"
 

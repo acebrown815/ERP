@@ -35,6 +35,9 @@ PLATFORM_NAMES = {
 }
 ACTIVE = ("queued", "running")
 RUN_LOG_KEEP = 500
+# A gone company (404 / 410) is skipped for this long, then checked again: boards come back (a company reopens its
+# careers page, or the site answered 404 for a while), and their new jobs should be found the same day.
+RECHECK_DEAD_AFTER = timedelta(hours=12)
 STALE_AFTER = timedelta(minutes=10)  # running, but the scraper process hasn't said so for this long
 MAX_EVERY_HOURS = 168  # a week
 LogLevel = Literal["info", "warn", "error"]
@@ -342,17 +345,40 @@ async def prune(session: AsyncSession, *, today: date, days: int) -> int:
     return int(getattr(result, "rowcount", 0) or 0)
 
 
-async def dead_companies(session: AsyncSession) -> dict[str, set[str]]:
+async def dead_companies(session: AsyncSession, now: datetime) -> dict[str, set[str]]:
+    """The companies to skip: found gone within RECHECK_DEAD_AFTER. Older ones are checked again by this run."""
     out: dict[str, set[str]] = {}
-    for platform, slug in await session.execute(select(DeadCompany.platform, DeadCompany.slug)):
+    rows = await session.execute(
+        select(DeadCompany.platform, DeadCompany.slug).where(DeadCompany.found_at > now - RECHECK_DEAD_AFTER)
+    )
+    for platform, slug in rows:
         out.setdefault(platform, set()).add(slug)
     return out
 
 
 async def add_dead(session: AsyncSession, dead: dict[str, set[str]], now: datetime) -> None:
+    """Gone companies found (or found gone again) by a run: skipped for the next RECHECK_DEAD_AFTER."""
     values = [{"platform": p, "slug": s[:300], "found_at": now} for p, slugs in dead.items() for s in slugs]
     for start in range(0, len(values), 1000):
-        await session.execute(insert(DeadCompany).values(values[start : start + 1000]).on_conflict_do_nothing())
+        stmt = insert(DeadCompany).values(values[start : start + 1000])
+        await session.execute(
+            stmt.on_conflict_do_update(index_elements=["platform", "slug"], set_={"found_at": stmt.excluded.found_at})
+        )
+
+
+async def revive(session: AsyncSession, alive: dict[str, set[str]]) -> int:
+    """Companies a run checked again and found answering: off the gone list. Returns how many."""
+    n = 0
+    for platform, slugs in alive.items():
+        batch = sorted(slugs)
+        for start in range(0, len(batch), 1000):
+            result = await session.execute(
+                delete(DeadCompany).where(
+                    DeadCompany.platform == platform, DeadCompany.slug.in_(batch[start : start + 1000])
+                )
+            )
+            n += int(getattr(result, "rowcount", 0) or 0)
+    return n
 
 
 async def dead_counts(session: AsyncSession) -> dict[str, int]:

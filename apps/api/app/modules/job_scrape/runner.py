@@ -199,7 +199,7 @@ async def execute(
             service.add_log(run, "info", f"Removed {removed:,} saved jobs first seen over {keep_days} days ago")
         counts = await service.tab_counts(session)
         known = {name: await service.known(session, name) for name in service.tab_names()}
-        dead = await service.dead_companies(session)
+        dead = await service.dead_companies(session, datetime.now(UTC))
         sheet_cfg = await bidding.job_sheet(session) if run.write_sheet else None
         if run.write_sheet and sheet_cfg is None:
             service.add_log(
@@ -403,11 +403,20 @@ async def _finish(
         if run is None:
             return
         now = datetime.now(UTC)
+        with progress.lock:
+            checked = {p: set(v) for p, v in progress.checked.items()}
+        # Checked again (gone before, past their recheck time) and answering now: back in every scrape.
+        alive = {p: slugs - progress.dead.get(p, set()) for p, slugs in checked.items()}
+        back = await service.revive(session, alive)
+        if back:
+            service.add_log(run, "info", f"{back:,} companies whose job board was gone answer again")
         if progress.dead:
             await service.add_dead(session, progress.dead, now)
             gone = sum(len(s) for s in progress.dead.values())
             service.add_log(
-                run, "info", f"{gone:,} companies' job boards are gone (HTTP 404 / 410): skipped from now on"
+                run,
+                "info",
+                f"{gone:,} companies' job boards are gone (HTTP 404 / 410): skipped for 12 hours, then checked again",
             )
         saved = sum(t.added.get("saved", 0) for t in tabs)
         in_sheet = sum(t.added.get("sheet", 0) for t in tabs)
@@ -416,8 +425,6 @@ async def _finish(
             run.status, run.finished_at = "failed", now
             run.error = "Interrupted: the server restarted during the scrape"
             service.add_log(run, "error", f"{run.error}. {summary} before it stopped")
-            with progress.lock:
-                checked = {p: set(v) for p, v in progress.checked.items()}
             await service.requeue(session, run, checked)
             await session.commit()
             return

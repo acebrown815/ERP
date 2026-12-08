@@ -58,7 +58,7 @@ function Progress({ run, names }: { run: JobScrapeRun; names: Record<string, str
           <TH className="text-right">With jobs</TH>
           <TH className="text-right">Jobs</TH>
           <TH className="text-right" title="No answer, or an unexpected status">No answer</TH>
-          <TH className="text-right" title="Their job board is gone (404 / 410): skipped from now on">Gone</TH>
+          <TH className="text-right" title="Their job board is gone (404 / 410): skipped for 12 hours, then checked again">Gone</TH>
         </TR>
       </THead>
       <TBody>
@@ -410,7 +410,7 @@ function SettingsCard({ o }: { o: JobScrapeOverview }) {
         open={forgetting}
         onOpenChange={setForgetting}
         title="Check the gone companies again?"
-        description="Companies whose job board was gone (404 / 410) are skipped by every scrape. This makes the next scrape check them again."
+        description="Companies whose job board was gone (404 / 410) are skipped for 12 hours, then checked again by themselves. This makes the next scrape check them all now."
         confirmLabel="Check them again"
         onConfirm={() => forget.mutateAsync()}
       />

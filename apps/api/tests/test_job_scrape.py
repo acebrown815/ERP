@@ -436,3 +436,36 @@ async def test_bidding_reads_the_job_list_from_the_database_once_the_scraper_sav
     cache.invalidate()
     snap = await cache.get(force=True)
     assert [j.title for j in snap.jobs] == ["From the database"] and snap.jobs_source.origin == "database"
+
+
+async def test_gone_companies_are_checked_again_after_twelve_hours(
+    admin: httpx.AsyncClient, sites: FakeSheet, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.modules.job_scrape.models import DeadCompany
+
+    fetched: list[str] = []
+
+    def greenhouse(slug: str) -> fetchers.Result:
+        fetched.append(slug)
+        return fake_greenhouse(slug)
+
+    monkeypatch.setitem(crawl.FETCHERS, "greenhouse", greenhouse)
+    now = datetime.now(UTC)
+    async with SessionLocal() as s:
+        # acme and gone were found gone yesterday; slowco an hour ago.
+        for slug, at in (("acme", now - timedelta(hours=20)), ("gone", now - timedelta(hours=20)), ("slowco", now)):
+            s.add(DeadCompany(platform="greenhouse", slug=slug, found_at=at))
+        await s.commit()
+    await _settings(admin, platforms=["greenhouse"], write_sheet=False)
+    await admin.post(f"{API}/runs")
+    assert await runner.tick(SessionLocal) is True
+    run_id = (await admin.get(f"{API}/runs")).json()["items"][0]["id"]
+    run = (await admin.get(f"{API}/runs/{run_id}")).json()
+    assert run["status"] == "done"
+    assert sorted(fetched) == ["acme", "gone"]  # slowco is still skipped
+    assert run["progress"]["greenhouse"]["skipped_dead"] == 1
+    assert any("1 companies whose job board was gone answer again" in e["text"] for e in run["log"])
+    async with SessionLocal() as s:
+        rows = {d.slug: d.found_at for d in (await s.execute(select(DeadCompany))).scalars()}
+    assert set(rows) == {"gone", "slowco"}  # acme answers again: off the list
+    assert rows["gone"] > now - timedelta(minutes=5)  # gone again: skipped for the next 12 hours

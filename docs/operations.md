@@ -154,7 +154,7 @@ If a sheet can't be read (wrong URL or secret, old deployment, Google outage), t
 - Jobs are kept per tab, each job once (by its link, or company + title), and removed 30 days after they're first seen, in the database and the sheet alike. On a tab's first run, the jobs already in the sheet are copied into the database with their first-seen date. Columns people add to the sheet by hand are never touched.
 - Bidding → Jobs reads the job list from the database once a scrape has got as far as crawling; until then it reads the sheet. **Download** there gives the list (with the page's filters) as Excel or CSV.
 - If the sheet can't be written, the scrape carries on with the database and says so in its activity log. Each scrape's page shows each site's progress, each tab's counts, each proxy's requests and refusals, and an activity log (Problems only, Copy) with what went wrong: the server's own logs aren't needed.
-- Companies whose board is gone (HTTP 404 / 410) are skipped by later scrapes; **Check … gone companies again** in the settings clears that list.
+- Companies whose board is gone (HTTP 404 / 410) are skipped by the scrapes of the next 12 hours, then checked again by themselves, so a board that comes back is found the same day (one that answers again leaves the list; one still gone is skipped another 12 hours). **Check … gone companies again** in the settings clears the list, so the next scrape checks them all at once.
 
 ## Mail
 
