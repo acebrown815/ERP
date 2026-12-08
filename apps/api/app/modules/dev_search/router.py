@@ -617,6 +617,31 @@ async def set_status(
     return StatusResultOut(updated=n)
 
 
+class RemoveIn(BaseModel):
+    ids: list[uuid.UUID] = Field(default=[], max_length=service.MAX_BULK)
+    # Instead of ids: every developer matching the filters in the query string (as the list shows them).
+    all_matching: bool = False
+
+
+class RemoveOut(BaseModel):
+    removed: int
+    not_yours: int  # left in the list: found by someone else (only they, or an administrator, remove them)
+
+
+@router.post("/candidates/remove", response_model=RemoveOut)
+async def remove_candidates(
+    body: RemoveIn,
+    f: service.CandidateFilter = Depends(_filter),
+    user: CurrentUser = User,
+    session: AsyncSession = Depends(get_session),
+) -> RemoveOut:
+    """Take developers off the shared list, for everyone: the ones you found, or any as an administrator. GitHub
+    users removed aren't brought back by later searches."""
+    r = await service.remove_candidates(session, user=user, ids=body.ids, matching=f if body.all_matching else None)
+    await session.commit()
+    return RemoveOut(removed=r.removed, not_yours=r.not_yours)
+
+
 class EmailSourcesOut(BaseModel):
     profile: int
     commit: int

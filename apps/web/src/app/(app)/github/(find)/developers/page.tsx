@@ -2,7 +2,7 @@
 
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ColumnDef } from "@tanstack/react-table";
-import { Download, FileSpreadsheet, Search, SlidersHorizontal, Upload, X } from "lucide-react";
+import { Download, FileSpreadsheet, Search, SlidersHorizontal, Trash2, Upload, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useRef, useState, type InputHTMLAttributes } from "react";
@@ -228,6 +228,25 @@ function Developers() {
       void qc.invalidateQueries({ queryKey: ["dev-search"] });
     },
     onError: (err) => toast.error(err instanceof ApiError ? err.message : "Could not change the status"),
+  });
+  // Take the ticked developers (or every match) off the shared list: the ones I found, or any as an administrator.
+  const [confirmRemove, setConfirmRemove] = useState(false);
+  const remove = useMutation({
+    mutationFn: () =>
+      api.post<{ removed: number; not_yours: number }>(
+        "/dev-search/candidates/remove",
+        allMatching ? { all_matching: true } : { ids: [...selected] },
+        allMatching ? { query } : {},
+      ),
+    onSuccess: (r) => {
+      const n = (k: number) => `${k.toLocaleString()} developer${k === 1 ? "" : "s"}`;
+      const kept = r.not_yours ? `${n(r.not_yours)} found by someone else stayed: only they, or an administrator, can remove them.` : undefined;
+      if (r.removed) toast.success(`Removed ${n(r.removed)} from the list`, { description: kept });
+      else toast.error("Nothing was removed", { description: kept });
+      unselect();
+      void qc.invalidateQueries({ queryKey: ["dev-search"] });
+    },
+    onError: (err) => toast.error(err instanceof ApiError ? err.message : "Could not remove them"),
   });
   // Export to one of my sheets: the ticked developers, or every match.
   const [exportOpen, setExportOpen] = useState(false);
@@ -533,11 +552,11 @@ function Developers() {
 
         {selectedCount === 0 && (
           <p className="border-b px-4 py-2 text-xs text-muted-foreground">
-            Tick developers in the first column (or the box in its heading for the whole page) to set your status on them together.
+            Tick developers in the first column (or the box in its heading for the whole page) to set your status on them together, export them to a sheet or remove them from the list.
           </p>
         )}
         {selectedCount > 0 && (
-          <div className="flex flex-wrap items-center gap-2 border-b bg-muted/40 px-4 py-2 text-sm" role="toolbar" aria-label="Change the status of the ticked developers">
+          <div className="flex flex-wrap items-center gap-2 border-b bg-muted/40 px-4 py-2 text-sm" role="toolbar" aria-label="Act on the ticked developers">
             <span className="font-medium tabular">{selectedCount.toLocaleString()} selected</span>
             {!allMatching && pageAllTicked && total > selected.size && (
               <button type="button" className="text-primary underline" onClick={() => setAllMatching(true)}>
@@ -553,6 +572,9 @@ function Developers() {
             <Button size="sm" variant="ghost" disabled={mark.isPending} onClick={() => apply(null)}>Clear my status</Button>
             <span className="text-muted-foreground">·</span>
             <Button size="sm" onClick={() => setExportOpen(true)}><FileSpreadsheet /> Export to sheet</Button>
+            <Button size="sm" variant="outline" className="text-destructive" disabled={remove.isPending} onClick={() => setConfirmRemove(true)}>
+              <Trash2 /> Remove from list
+            </Button>
             <Button size="sm" variant="ghost" className="ml-auto" onClick={unselect}><X /> Unselect</Button>
           </div>
         )}
@@ -599,6 +621,21 @@ function Developers() {
         confirmLabel={confirmAll === "clear" ? "Clear my status" : `Mark ${total.toLocaleString()}`}
         destructive={confirmAll === "clear"}
         onConfirm={() => mark.mutateAsync({ status: confirmAll === "clear" ? null : confirmAll, all: true })}
+      />
+      <ConfirmDialog
+        open={confirmRemove}
+        onOpenChange={setConfirmRemove}
+        title={`Remove ${selectedCount.toLocaleString()} developer${selectedCount === 1 ? "" : "s"} from the list?`}
+        description={
+          <p>
+            {allMatching ? <>Every developer matching the filters, not only this page. </> : null}
+            They go for <strong>everyone</strong> on the team, with everyone&apos;s statuses on them, and GitHub searches won&apos;t bring them back.
+            You can remove the ones you found; an administrator can remove any.
+          </p>
+        }
+        confirmLabel={`Remove ${selectedCount.toLocaleString()}`}
+        destructive
+        onConfirm={() => remove.mutateAsync()}
       />
       <Dialog open={exportOpen} onOpenChange={setExportOpen}>
         <DialogContent>

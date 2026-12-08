@@ -455,6 +455,44 @@ async def test_everyone_marks_developers_in_bulk_and_filters_and_exports_by_stat
     ).status_code == 422
 
 
+async def test_removing_developers_from_the_list(
+    admin: httpx.AsyncClient, client_as: ClientFactory, gh: FakeGitHub
+) -> None:
+    await admin.post(f"{DS}/tokens", json={"token": GOOD})
+    gh.results = {("Texas", "python"): ["ann", "bob", "cid", "dan"]}
+    gh.profiles = {name: profile(name, f"{name}@example.com") for name in ("ann", "bob", "cid", "dan")}
+    await admin.post(f"{DS}/runs", json={"locations": ["Texas"], "keywords": ["python"]})
+    await steps()
+    ids = {c["login"]: c["id"] for c in (await admin.get(f"{DS}/candidates")).json()["items"]}
+    employee = await client_as("employee")
+    await employee.post(f"{DS}/candidates/status", json={"status": "seen", "ids": [ids["ann"]]})
+
+    async def logins() -> list[str]:
+        return sorted(c["login"] for c in (await admin.get(f"{DS}/candidates")).json()["items"])
+
+    # Someone else's finds stay: only the finder, or an administrator, removes them.
+    kept = await employee.post(f"{DS}/candidates/remove", json={"ids": [ids["ann"]]})
+    assert kept.status_code == 200 and kept.json() == {"removed": 0, "not_yours": 1}
+    # The administrator removes the ticked ones (with everyone's marks on them), then every one matching a filter.
+    gone = await admin.post(f"{DS}/candidates/remove", json={"ids": [ids["ann"], ids["bob"]]})
+    assert gone.json() == {"removed": 2, "not_yours": 0}
+    assert await logins() == ["cid", "dan"]
+    every = await admin.post(f"{DS}/candidates/remove", params={"q": "cid"}, json={"all_matching": True})
+    assert every.json() == {"removed": 1, "not_yours": 0}
+    assert await logins() == ["dan"]
+    # Removed again (already gone): nothing to do.
+    assert (await admin.post(f"{DS}/candidates/remove", json={"ids": [ids["ann"]]})).json()["removed"] == 0
+    assert (await admin.post(f"{DS}/candidates/remove", json={"ids": []})).status_code == 422
+
+    # A later search doesn't bring them back.
+    await admin.post(f"{DS}/runs", json={"locations": ["Texas"], "keywords": ["python"], "confirm_duplicate": True})
+    await steps()
+    assert await logins() == ["dan"]
+
+    logs = (await admin.get("/api/v1/audit-logs", params={"action": "github.developers.remove"})).json()["items"]
+    assert sorted(len(entry["after"]["emails"]) for entry in logs) == [1, 2]
+
+
 async def test_stop_resume_and_a_new_search_replacing_the_last(admin: httpx.AsyncClient, gh: FakeGitHub) -> None:
     await admin.post(f"{DS}/tokens", json={"token": GOOD})
     gh.results = {("Texas", "python"): ["ann", "bob"]}

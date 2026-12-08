@@ -3796,6 +3796,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/dev-search/candidates/remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Remove Candidates
+         * @description Take developers off the shared list, for everyone: the ones you found, or any as an administrator. GitHub
+         *     users removed aren't brought back by later searches.
+         */
+        post: operations["remove_candidates_api_v1_dev_search_candidates_remove_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/dev-search/candidates/email-sources": {
         parameters: {
             query?: never;
@@ -11363,6 +11384,26 @@ export interface components {
             id: string;
             /** Name */
             name: string;
+        };
+        /** RemoveIn */
+        RemoveIn: {
+            /**
+             * Ids
+             * @default []
+             */
+            ids: string[];
+            /**
+             * All Matching
+             * @default false
+             */
+            all_matching: boolean;
+        };
+        /** RemoveOut */
+        RemoveOut: {
+            /** Removed */
+            removed: number;
+            /** Not Yours */
+            not_yours: number;
         };
         /** ReopenIn */
         ReopenIn: {
@@ -21290,6 +21331,57 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["StatusResultOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_candidates_api_v1_dev_search_candidates_remove_post: {
+        parameters: {
+            query?: {
+                q?: string | null;
+                run_id?: string | null;
+                location?: string[] | null;
+                keyword?: string[] | null;
+                found_by?: string | null;
+                email_source?: ("profile" | "commit" | "contactout" | "csv") | null;
+                lives_in?: string | null;
+                min_followers?: number | null;
+                min_repos?: number | null;
+                hireable?: boolean | null;
+                has_website?: boolean | null;
+                added_from?: string | null;
+                added_to?: string | null;
+                sort?: "newest" | "oldest" | "followers" | "repos" | "name";
+                status?: string[] | null;
+                status_by?: "anyone" | "me";
+                exported?: ("any" | "none" | "me" | "not_me") | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RemoveIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RemoveOut"];
                 };
             };
             /** @description Validation Error */

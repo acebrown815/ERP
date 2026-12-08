@@ -795,6 +795,64 @@ async def set_status(
     return len(targets)
 
 
+@dataclass
+class Removed:
+    removed: int
+    not_yours: int  # found by someone else: only they, or an administrator, may remove them
+
+
+async def remove_candidates(
+    session: AsyncSession,
+    *,
+    user: CurrentUser,
+    ids: list[uuid.UUID] | None = None,
+    matching: CandidateFilter | None = None,
+) -> Removed:
+    """Take the developers `ids` (or every one matching `matching`) off the shared list, with everyone's marks on them.
+    Anyone removes the ones they found; an administrator removes any. GitHub users removed are noted as looked up, so
+    later searches don't bring them back."""
+    if matching is not None:
+        targets = await matching_ids(session, matching)
+    else:
+        if not ids:
+            raise ValidationFailed("Choose at least one developer")
+        if len(set(ids)) > MAX_BULK:
+            raise ValidationFailed(f"At most {MAX_BULK:,} developers at once")
+        targets = list(set(ids))
+    if not targets:
+        return Removed(0, 0)
+    rows = (
+        await session.execute(
+            select(DevCandidate.id, DevCandidate.login, DevCandidate.email, DevCandidate.found_by).where(
+                DevCandidate.id.in_(targets)
+            )
+        )
+    ).all()
+    allowed = [r for r in rows if sees_all(user) or r.found_by == user.id]
+    if allowed:
+        now = datetime.now(UTC)
+        logins = sorted({r.login.lower() for r in allowed if r.login})
+        for start in range(0, len(logins), 1000):
+            stmt = insert(DevCheckedLogin).values(
+                [{"login": login, "checked_at": now} for login in logins[start : start + 1000]]
+            )
+            await session.execute(stmt.on_conflict_do_update(index_elements=["login"], set_={"checked_at": now}))
+        await session.execute(delete(DevCandidate).where(DevCandidate.id.in_([r.id for r in allowed])))
+        await record(
+            session,
+            user,
+            "developers.remove",
+            "dev_candidates",
+            None,
+            {
+                "developers": len(allowed),
+                **({"all_matching": True, **filter_summary(matching)} if matching is not None else {}),
+                "emails": [r.email for r in allowed[:200]],  # who they were (the first 200)
+            },
+        )
+    return Removed(len(allowed), len(rows) - len(allowed))
+
+
 async def marks_of(session: AsyncSession, candidate_ids: list[uuid.UUID]) -> dict[uuid.UUID, list[DevCandidateMark]]:
     """Everyone's marks on these developers, most recent first."""
     out: dict[uuid.UUID, list[DevCandidateMark]] = {cid: [] for cid in candidate_ids}
