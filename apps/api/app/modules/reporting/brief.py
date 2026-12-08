@@ -253,7 +253,11 @@ async def gather(session: AsyncSession, today: date) -> tuple[Facts, Masker]:
         bucket[party] = bucket.get(party, ZERO) + total
     total_now, total_before = sum(now.values(), ZERO), sum(before.values(), ZERO)
     names = await lookup.resolve(session, "party", [*now, *before])
-    ranked = sorted(set(now) | set(before), key=lambda p: -(now.get(p, ZERO) + before.get(p, ZERO) / 2))
+    # Biggest payers now first, then those who paid before; by name on a tie, so references are stable.
+    ranked = sorted(
+        set(now) | set(before),
+        key=lambda p: (-now.get(p, ZERO), -before.get(p, ZERO), names.get(p, "").lower()),
+    )
     out += [
         "",
         f"Customers: received {_money(total_now, base)} in the last 90 days ({_change(total_now, total_before)} on the "
