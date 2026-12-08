@@ -194,6 +194,7 @@ export function PaymentEntryView({ entry }: { entry: PaymentEntry }) {
                 </Row>
               )}
               {entry.project_name && <Row label="Project">{entry.project_name}</Row>}
+              {entry.task_title && <Row label="Task">{entry.task_number} · {entry.task_title}</Row>}
               {entry.employee_name && purposes.data?.find((c) => c.id === entry.purpose_category_id)?.system_key === "hire_payment" && (
                 <Row label="Charged to">{entry.employee_name}</Row>
               )}

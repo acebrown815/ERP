@@ -1,14 +1,16 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
+import Link from "next/link";
 
 import { num, PeriodChart, SERIES, TrendChart } from "@/components/charts/charts";
 import { ErrorState, TableSkeleton } from "@/components/erp/states";
 import { shortLabel } from "@/components/reports/shared";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/misc";
+import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { api } from "@/lib/api";
 import { formatAmount, sign } from "@/lib/money";
-import type { ProjectFinancials, ProjectTrend } from "@/lib/types";
+import type { ProjectFinancials, ProjectTrend, TaskMoney } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 import { ProgressBar } from "./shared";
@@ -24,6 +26,56 @@ function Row({ label, value, hint, strong, negative }: { label: string; value: s
         {value == null ? "—" : `${negative && sign(value) > 0 ? "−" : ""}${formatAmount(value)}`}
       </span>
     </div>
+  );
+}
+
+/** What the project received and paid, by the task each payment names. Hidden until a payment names a task. */
+function TaskMoneyView({ projectId, currency }: { projectId: string; currency: string }) {
+  const q = useQuery({
+    queryKey: ["project-financials", projectId, "tasks"],
+    queryFn: () => api.get<TaskMoney[]>(`/projects/${projectId}/financials/tasks`),
+  });
+  const rows = q.data ?? [];
+  if (!rows.length) return null;
+  const anyPaid = rows.some((r) => sign(r.paid) > 0);
+  return (
+    <Card className="lg:col-span-2">
+      <CardHeader>
+        <CardTitle>Money by task</CardTitle>
+        <CardDescription>Posted payments of this project by the task they name ({currency}).</CardDescription>
+      </CardHeader>
+      <CardContent className="p-0">
+        <Table>
+          <THead>
+            <TR>
+              <TH>Task</TH>
+              <TH className="text-right">Received</TH>
+              {anyPaid && <TH className="text-right">Paid</TH>}
+              <TH className="text-right">Payments</TH>
+            </TR>
+          </THead>
+          <TBody>
+            {rows.map((r) => (
+              <TR key={r.task_id ?? "none"}>
+                <TD>
+                  {r.task_id ? (
+                    <Link href={`/accounting/payment-entries?task_id=${r.task_id}`} className="hover:underline">
+                      <span className="font-mono text-xs text-muted-foreground">{r.number}</span> {r.title}
+                      {r.status === "done" && <span className="text-xs text-muted-foreground"> · done</span>}
+                    </Link>
+                  ) : (
+                    <span className="text-muted-foreground">No task</span>
+                  )}
+                </TD>
+                <TD className="tabular text-right">{formatAmount(r.received)}</TD>
+                {anyPaid && <TD className="tabular text-right">{sign(r.paid) > 0 ? formatAmount(r.paid) : "—"}</TD>}
+                <TD className="tabular text-right">{r.payments}</TD>
+              </TR>
+            ))}
+          </TBody>
+        </Table>
+      </CardContent>
+    </Card>
   );
 }
 
@@ -129,6 +181,7 @@ export function ProjectFinancialsView({ projectId }: { projectId: string }) {
           </CardContent>
         </Card>
       </div>
+      <TaskMoneyView projectId={projectId} currency={f.base_currency} />
       <ProjectTrendView projectId={projectId} />
     </div>
   );

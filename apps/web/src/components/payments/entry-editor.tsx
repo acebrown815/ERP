@@ -9,7 +9,7 @@ import { toast } from "sonner";
 import { CategorySelect, useCategories, type CategoryValue } from "@/components/erp/category-select";
 import { ConfirmDialog } from "@/components/erp/confirm-dialog";
 import { FormField } from "@/components/erp/form-field";
-import { AccountPicker, PartyChoicePicker, PartyPicker, PaymentAccountPicker, ProjectPicker, EmployeePicker } from "@/components/erp/pickers";
+import { AccountPicker, PartyChoicePicker, PartyPicker, PaymentAccountPicker, ProjectPicker, EmployeePicker, TaskPicker, useTaskChoices } from "@/components/erp/pickers";
 import { AllocationEditor, newSplitRow, type SplitDraft, type SplitMode } from "@/components/payments/allocation-editor";
 import { fieldLabel, PostingPreview } from "@/components/payments/posting-preview";
 import { Button } from "@/components/ui/button";
@@ -41,6 +41,7 @@ type FormState = {
   fee_amount: string;
   fee_paid_by: "client" | "company";
   project_id: string | null;
+  task_id: string | null;
   employee_id: string | null;
   salary_period_id: string | null;
   reference_no: string;
@@ -71,6 +72,7 @@ function fromEntry(e: PaymentEntry): FormState {
     fee_amount: Number(e.fee_amount) ? trimZeros(e.fee_amount) : "",
     fee_paid_by: e.fee_paid_by as "client" | "company",
     project_id: e.project_id ?? null,
+    task_id: e.task_id ?? null,
     employee_id: e.employee_id ?? null,
     salary_period_id: e.salary_period_id ?? null,
     reference_no: e.reference_no ?? "",
@@ -107,6 +109,7 @@ const blank = (direction: Direction): FormState => ({
   fee_amount: "",
   fee_paid_by: "company",
   project_id: null,
+  task_id: null,
   employee_id: null,
   salary_period_id: null,
   reference_no: "",
@@ -136,6 +139,7 @@ function toBody(f: FormState, splits: SplitRow[] | null) {
     fee_amount: f.fee_amount || "0",
     fee_paid_by: f.fee_paid_by,
     project_id: transfer ? null : f.project_id,
+    task_id: transfer || !f.project_id ? null : f.task_id,
     employee_id: f.direction === "pay" ? f.employee_id : null,
     salary_period_id: f.direction === "pay" ? f.salary_period_id : null,
     reference_no: f.reference_no || null,
@@ -180,7 +184,9 @@ export function PaymentEntryEditor({ entry, salary }: { entry?: PaymentEntry; sa
   const [confirmSubmit, setConfirmSubmit] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [serverErrors, setServerErrors] = useState<Record<string, string>>({});
-  const set = <K extends keyof FormState>(key: K, value: FormState[K]) => setForm((f) => ({ ...f, [key]: value }));
+  // Another project: its task (one of the old project's) no longer applies.
+  const set = <K extends keyof FormState>(key: K, value: FormState[K]) =>
+    setForm((f) => ({ ...f, [key]: value, ...(key === "project_id" && value !== f.project_id ? { task_id: null } : {}) }));
   // An employee recording their own payment: a receipt credited to them, or an expense tagged to them. The API
   // applies the same rules whatever is sent (apps/api/app/modules/payments/own.py); this only keeps the form simple.
   const ownOnly = can("payments.create") && !can("payments.create", "all");
@@ -217,6 +223,7 @@ export function PaymentEntryEditor({ entry, salary }: { entry?: PaymentEntry; sa
   const expenseSplit = form.direction === "pay" && purpose?.system_key !== "employee_salary" && !isHirePayment && !form.employee_id;
   const projects = useProjects();
   const selectedProject = projects.data?.find((p) => p.id === form.project_id);
+  const taskChoices = useTaskChoices(form.project_id);
   const hirePurpose = purposes.data?.find((c) => c.system_key === "hire_payment");
   // Employees pay the hire only on projects they manage; the API names the hire as payee.
   const myRecord = useQuery({
@@ -632,6 +639,11 @@ export function PaymentEntryEditor({ entry, salary }: { entry?: PaymentEntry; sa
                 ) : undefined}>
                 <ProjectPicker id="project" value={form.project_id} onChange={(v) => set("project_id", v)} />
               </FormField>
+              {form.project_id && (taskChoices.data?.length || form.task_id) ? (
+                <FormField id="task" label="Task" error={errors.task_id} hint="Optional: the project's task this money is for.">
+                  <TaskPicker id="task" projectId={form.project_id} value={form.task_id} onChange={(v) => set("task_id", v)} invalid={!!errors.task_id} />
+                </FormField>
+              ) : null}
               {ownOnly && (
                 <p className="text-sm text-muted-foreground sm:col-span-2" role="note">
                   {form.direction === "receive"

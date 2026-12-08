@@ -139,6 +139,56 @@ async def project_financials(
     return out
 
 
+class TaskMoneyOut(BaseModel):
+    """A project's submitted payments tagged with one task (task_id None: the payments with no task)."""
+
+    task_id: uuid.UUID | None
+    number: str | None
+    title: str | None
+    status: str | None
+    received: Decimal  # base currency
+    paid: Decimal
+    payments: int
+
+
+@router.get("/projects/{project_id}/financials/tasks", response_model=list[TaskMoneyOut])
+async def project_task_money(
+    project_id: uuid.UUID,
+    date_from: date | None = None,
+    date_to: date | None = None,
+    user: CurrentUser = Financials,
+    session: AsyncSession = Depends(get_session),
+) -> list[TaskMoneyOut]:
+    """What the project received and paid, by task: the tasks with payments (most received first), then the payments
+    with no task. Empty when no payment of the project names a task."""
+    project = await projects.get(session, project_id)
+    await projects.ensure_visible(session, user, "projects.read_financials", project)
+    by_task = await payments.task_totals(session, project_id, date_from=date_from, date_to=date_to)
+    if not any(t is not None for t in by_task):
+        return []
+    refs = await tasks.refs(session, {t for t in by_task if t is not None})
+    rows = [
+        TaskMoneyOut(
+            task_id=t,
+            number=refs[t].number if t in refs else None,
+            title=refs[t].title if t in refs else None,
+            status=refs[t].status if t in refs else None,
+            received=received,
+            paid=paid,
+            payments=n,
+        )
+        for t, (received, paid, n) in by_task.items()
+        if t is not None
+    ]
+    rows.sort(key=lambda r: (-r.received, -r.paid, r.number or ""))
+    if None in by_task:
+        received, paid, n = by_task[None]
+        rows.append(
+            TaskMoneyOut(task_id=None, number=None, title=None, status=None, received=received, paid=paid, payments=n)
+        )
+    return rows
+
+
 @router.get("/reports/project-profitability", response_model=list[ProjectFinancialsOut])
 async def project_profitability(
     status: Literal["planned", "active", "on_hold", "completed", "cancelled"] | None = None,

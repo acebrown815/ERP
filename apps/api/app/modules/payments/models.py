@@ -47,6 +47,7 @@ class PaymentEntry(UUIDPk, Authored, Base):
         Index("ix_payment_entries_date", "posting_date"),
         Index("ix_payment_entries_party", "party_id"),
         Index("ix_payment_entries_project", "project_id"),
+        Index("ix_payment_entries_task", "task_id"),
     )
 
     number: Mapped[str] = mapped_column(String(30), unique=True)
@@ -89,6 +90,8 @@ class PaymentEntry(UUIDPk, Authored, Base):
     eligible_amount_base: Mapped[Decimal | None] = mapped_column(BASE)
 
     project_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("projects.id", ondelete="RESTRICT"))
+    # Optional: the project's task the money is for (a task of `project_id`). Deleting the task only clears it.
+    task_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("tasks.id", ondelete="SET NULL"))
     employee_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("employees.id", ondelete="RESTRICT"))
     # Salary payments: the salary period paid first (otherwise the oldest unpaid one).
     salary_period_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("salary_periods.id", ondelete="RESTRICT"))

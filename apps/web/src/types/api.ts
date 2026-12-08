@@ -1254,6 +1254,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/payment-entries/task-choices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Task Choices
+         * @description The project's tasks a payment can be for: open ones first.
+         */
+        get: operations["task_choices_api_v1_payment_entries_task_choices_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/payment-entries/party-choices": {
         parameters: {
             query?: never;
@@ -2017,6 +2037,27 @@ export interface paths {
         };
         /** Project Financials */
         get: operations["project_financials_api_v1_projects__project_id__financials_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/financials/tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Project Task Money
+         * @description What the project received and paid, by task: the tasks with payments (most received first), then the payments
+         *     with no task. Empty when no payment of the project names a task.
+         */
+        get: operations["project_task_money_api_v1_projects__project_id__financials_tasks_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -7138,6 +7179,8 @@ export interface components {
             fee_paid_by: "client" | "company";
             /** Project Id */
             project_id?: string | null;
+            /** Task Id */
+            task_id?: string | null;
             /** Employee Id */
             employee_id?: string | null;
             /** Salary Period Id */
@@ -7211,6 +7254,8 @@ export interface components {
             eligible_amount_base: string | null;
             /** Project Id */
             project_id: string | null;
+            /** Task Id */
+            task_id: string | null;
             /** Employee Id */
             employee_id: string | null;
             /** Salary Period Id */
@@ -7248,6 +7293,10 @@ export interface components {
             party_name?: string | null;
             /** Project Name */
             project_name?: string | null;
+            /** Task Number */
+            task_number?: string | null;
+            /** Task Title */
+            task_title?: string | null;
             /** Employee Name */
             employee_name?: string | null;
             /** Salary Period Label */
@@ -7313,6 +7362,8 @@ export interface components {
             fee_paid_by?: ("client" | "company") | null;
             /** Project Id */
             project_id?: string | null;
+            /** Task Id */
+            task_id?: string | null;
             /** Employee Id */
             employee_id?: string | null;
             /** Salary Period Id */
@@ -12491,6 +12542,20 @@ export interface components {
              */
             platform_tab: boolean;
         };
+        /** TaskChoiceOut */
+        TaskChoiceOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Number */
+            number: string;
+            /** Title */
+            title: string;
+            /** Status */
+            status: string;
+        };
         /** TaskCreateIn */
         TaskCreateIn: {
             /**
@@ -12633,6 +12698,26 @@ export interface components {
              * @default []
              */
             children: components["schemas"]["TaskOut"][];
+        };
+        /**
+         * TaskMoneyOut
+         * @description A project's submitted payments tagged with one task (task_id None: the payments with no task).
+         */
+        TaskMoneyOut: {
+            /** Task Id */
+            task_id: string | null;
+            /** Number */
+            number: string | null;
+            /** Title */
+            title: string | null;
+            /** Status */
+            status: string | null;
+            /** Received */
+            received: string;
+            /** Paid */
+            paid: string;
+            /** Payments */
+            payments: number;
         };
         /** TaskOut */
         TaskOut: {
@@ -16247,6 +16332,7 @@ export interface operations {
                 direction?: ("receive" | "pay" | "internal_transfer") | null;
                 party_id?: string | null;
                 project_id?: string | null;
+                task_id?: string | null;
                 payment_account_id?: string | null;
                 method_category_id?: string | null;
                 purpose_category_id?: string | null;
@@ -16326,6 +16412,7 @@ export interface operations {
                 direction?: ("receive" | "pay" | "internal_transfer") | null;
                 party_id?: string | null;
                 project_id?: string | null;
+                task_id?: string | null;
                 payment_account_id?: string | null;
                 method_category_id?: string | null;
                 purpose_category_id?: string | null;
@@ -16400,6 +16487,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SplitRow-Output"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    task_choices_api_v1_payment_entries_task_choices_get: {
+        parameters: {
+            query: {
+                project_id: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskChoiceOut"][];
                 };
             };
             /** @description Validation Error */
@@ -18187,6 +18305,40 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProjectFinancialsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    project_task_money_api_v1_projects__project_id__financials_tasks_get: {
+        parameters: {
+            query?: {
+                date_from?: string | null;
+                date_to?: string | null;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskMoneyOut"][];
                 };
             };
             /** @description Validation Error */

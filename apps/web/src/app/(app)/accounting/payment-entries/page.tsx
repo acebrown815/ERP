@@ -41,11 +41,11 @@ function ledgerOptions(accounts: Account[], selected: string[]) {
     .map((a) => ({ value: a.id, label: `${a.code} · ${a.name}`, hint: a.is_group ? "group" : MONEY_TYPES[a.account_type], indent: depth(a) }));
 }
 
-const EMPTY = { q: "", status: "submitted", direction: "", from: "", to: "", party_id: "", employee_id: "", payment_account_id: "", account_ids: "", project_id: "" };
+const EMPTY = { q: "", status: "submitted", direction: "", from: "", to: "", party_id: "", employee_id: "", payment_account_id: "", account_ids: "", project_id: "", task_id: "" };
 
 function PaymentEntriesList() {
-  // ?employee_id=, ?party_id=, ?payment_account_id=, ?account_ids=, ?project_id=, ?direction=, ?from=, ?to= open the list
-  // already filtered (links from employee, party and account pages, and from report figures).
+  // ?employee_id=, ?party_id=, ?payment_account_id=, ?account_ids=, ?project_id=, ?task_id=, ?direction=, ?from=, ?to= open
+  // the list already filtered (links from employee, party, account and task pages, and from report figures).
   const params = useSearchParams();
   const router = useRouter();
   const can = useCan();
@@ -63,6 +63,7 @@ function PaymentEntriesList() {
     payment_account_id: params.get("payment_account_id") ?? "",
     account_ids: params.get("account_ids") ?? "",
     project_id: params.get("project_id") ?? "", // from the projects list (no picker of its own)
+    task_id: params.get("task_id") ?? "", // from a task (no picker of its own)
   });
   // Without payments.create or reports.financial (an employee): only the payments about themselves,
   // read-only, so the filters that need company lookups are hidden.
@@ -72,7 +73,7 @@ function PaymentEntriesList() {
   const employees = useEmployees(!ownOnly);
   const accounts = usePaymentAccounts(true, !ownOnly);
   const ledger = useAccounts(!ownOnly);
-  const filtered = !!(filters.party_id || filters.employee_id || filters.payment_account_id || filters.account_ids || filters.project_id || filters.q || filters.direction || filters.from || filters.to);
+  const filtered = !!(filters.party_id || filters.employee_id || filters.payment_account_id || filters.account_ids || filters.project_id || filters.task_id || filters.q || filters.direction || filters.from || filters.to);
   const setFilter = (k: keyof typeof filters, v: string) => {
     setFilters((f) => ({ ...f, [k]: v }));
     setPage(1);
@@ -129,7 +130,12 @@ function PaymentEntriesList() {
         cell: ({ row }) => (
           <div className="min-w-0">
             <div className="truncate">{row.original.party_name ?? (row.original.direction === "internal_transfer" ? "Internal transfer" : "—")}</div>
-            {row.original.project_name && <div className="truncate text-xs text-muted-foreground">{row.original.project_name}</div>}
+            {row.original.project_name && (
+              <div className="truncate text-xs text-muted-foreground">
+                {row.original.project_name}
+                {row.original.task_title && <> · {row.original.task_number} {row.original.task_title}</>}
+              </div>
+            )}
           </div>
         ),
       },
@@ -296,6 +302,7 @@ function PaymentEntriesList() {
               {who && <> for {who}</>}
               {where && <> through {where}</>}
               {filters.project_id && <> on the chosen project</>}
+              {filters.task_id && <> for the chosen task</>}
               {booked && <> booked to {booked.code} {booked.name}{booked.is_group ? " (and the accounts under it)" : ""}</>}
               {ledgerIds.length > 1 && <> booked to any of {ledgerIds.length} ledger accounts</>}
             </span>

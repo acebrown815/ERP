@@ -17,6 +17,7 @@ from app.modules.payments import posting
 from app.modules.payments.models import PaymentAccount, PaymentEntry
 from app.modules.salary import api as salary
 from app.modules.settings import api as settings
+from app.modules.tasks import api as tasks
 
 ENTRY_FIELDS = (
     "posting_date",
@@ -38,6 +39,7 @@ ENTRY_FIELDS = (
     "fee_amount",
     "fee_paid_by",
     "project_id",
+    "task_id",
     "employee_id",
     "salary_period_id",
     "reference_no",
@@ -280,6 +282,7 @@ def list_stmt(
     employee_party_id: uuid.UUID | None = None,
     account_ids: list[uuid.UUID] | None = None,
     search_description: bool = True,
+    task_id: uuid.UUID | None = None,
 ) -> Select[PaymentEntry]:
     stmt = select(PaymentEntry).order_by(PaymentEntry.posting_date.desc(), PaymentEntry.number.desc())
     if employee_id:
@@ -296,6 +299,7 @@ def list_stmt(
         (PaymentEntry.direction, direction),
         (PaymentEntry.party_id, party_id),
         (PaymentEntry.project_id, project_id),
+        (PaymentEntry.task_id, task_id),
         (PaymentEntry.method_category_id, method_category_id),
         (PaymentEntry.purpose_category_id, purpose_category_id),
     ):
@@ -329,10 +333,13 @@ def list_stmt(
     return stmt
 
 
-async def apply_fields(session: AsyncSession, pe: PaymentEntry, data: dict[str, Any]) -> None:
+async def apply_fields(
+    session: AsyncSession, pe: PaymentEntry, data: dict[str, Any], *, strict_task: bool = True
+) -> None:
     for k in ENTRY_FIELDS:
         if k in data:
             setattr(pe, k, data[k])
+    await _check_task(session, pe, chosen=strict_task and data.get("task_id") is not None)
     # The transaction currency is always the currency of our side of the payment.
     ours_id = pe.paid_to_payment_account_id if pe.direction == "receive" else pe.paid_from_payment_account_id
     if ours_id:
@@ -346,6 +353,24 @@ async def apply_fields(session: AsyncSession, pe: PaymentEntry, data: dict[str, 
         pe.received_amount = pe.received_currency = pe.received_exchange_rate = None
     if not pe.currency:
         pe.currency = (await settings.base_currency(session)).code
+
+
+async def _check_task(session: AsyncSession, pe: PaymentEntry, *, chosen: bool) -> None:
+    """A payment's task must be one of its project's tasks. A task chosen with the change that doesn't fit is an
+    error; one left over from before (the project changed, or it became a transfer) is simply cleared."""
+    if pe.task_id is None:
+        return
+    fits = pe.direction != "internal_transfer" and pe.project_id is not None
+    if fits:
+        ref = (await tasks.refs(session, {pe.task_id})).get(pe.task_id)
+        fits = ref is not None and ref.project_id == pe.project_id
+    if fits:
+        return
+    if chosen:
+        raise ValidationFailed(
+            "Invalid payment", errors=[field_error("task_id", "Choose a task of this payment's project")]
+        )
+    pe.task_id = None
 
 
 async def _default_split(
@@ -624,7 +649,7 @@ async def amend(session: AsyncSession, *, actor_id: uuid.UUID, pe_id: uuid.UUID)
         created_by=actor_id,
         updated_by=actor_id,
     )
-    await apply_fields(session, pe, data)
+    await apply_fields(session, pe, data, strict_task=False)  # a task deleted or moved since: left off
     session.add(pe)
     await session.flush()
     await attribution.copy_as_draft(session, from_payment_id=original.id, to_payment_id=pe.id)
@@ -859,6 +884,34 @@ async def parties_of(session: AsyncSession, payment_ids: list[uuid.UUID]) -> dic
         return {}
     rows = await session.execute(select(PaymentEntry.id, PaymentEntry.party_id).where(PaymentEntry.id.in_(payment_ids)))
     return dict(rows.all())
+
+
+async def task_totals(
+    session: AsyncSession, project_id: uuid.UUID, *, date_from: date | None = None, date_to: date | None = None
+) -> dict[uuid.UUID | None, tuple[Decimal, Decimal, int]]:
+    """A project's submitted payments by task (None: no task), base currency: {task: (received, paid, payments)}."""
+    stmt = (
+        select(PaymentEntry.task_id, PaymentEntry.direction, func.sum(PaymentEntry.base_amount), func.count())
+        .where(
+            PaymentEntry.project_id == project_id,
+            PaymentEntry.status == "submitted",
+            PaymentEntry.direction.in_(("receive", "pay")),
+        )
+        .group_by(PaymentEntry.task_id, PaymentEntry.direction)
+    )
+    if date_from:
+        stmt = stmt.where(PaymentEntry.posting_date >= date_from)
+    if date_to:
+        stmt = stmt.where(PaymentEntry.posting_date <= date_to)
+    out: dict[uuid.UUID | None, tuple[Decimal, Decimal, int]] = {}
+    for task_id, direction, total, n in (await session.execute(stmt)).all():
+        received, paid, count = out.get(task_id, (Decimal(0), Decimal(0), 0))
+        if direction == "receive":
+            received += total or Decimal(0)
+        else:
+            paid += total or Decimal(0)
+        out[task_id] = (received, paid, count + n)
+    return out
 
 
 async def project_receipts(session: AsyncSession, project_id: uuid.UUID) -> list[PaymentEntry]:

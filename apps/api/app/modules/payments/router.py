@@ -24,6 +24,7 @@ from app.modules.payments.models import PaymentAccount, PaymentEntry
 from app.modules.projects import api as projects
 from app.modules.rbac.api import Scope
 from app.modules.settings import api as settings
+from app.modules.tasks import api as tasks
 
 router = APIRouter(tags=["payments"])
 
@@ -187,6 +188,7 @@ class EntryFields(BaseModel):
     fee_amount: Quantity = Field(default=Decimal(0), ge=0)
     fee_paid_by: Literal["client", "company"] = "company"
     project_id: uuid.UUID | None = None
+    task_id: uuid.UUID | None = None  # optional: one of the project's tasks
     employee_id: uuid.UUID | None = None
     # Salary payments only: the period this pays first (default: the oldest unpaid one).
     salary_period_id: uuid.UUID | None = None
@@ -219,6 +221,7 @@ class EntryUpdateIn(BaseModel):
     fee_amount: Quantity | None = Field(default=None, ge=0)
     fee_paid_by: Literal["client", "company"] | None = None
     project_id: uuid.UUID | None = None
+    task_id: uuid.UUID | None = None  # optional: one of the project's tasks
     employee_id: uuid.UUID | None = None
     # Salary payments only: the period this pays first (default: the oldest unpaid one).
     salary_period_id: uuid.UUID | None = None
@@ -268,6 +271,7 @@ class EntryOut(BaseModel):
     base_amount: Decimal | None
     eligible_amount_base: Decimal | None
     project_id: uuid.UUID | None
+    task_id: uuid.UUID | None
     employee_id: uuid.UUID | None
     salary_period_id: uuid.UUID | None
     reference_no: str | None
@@ -285,6 +289,8 @@ class EntryOut(BaseModel):
     version: int
     party_name: str | None = None
     project_name: str | None = None
+    task_number: str | None = None
+    task_title: str | None = None
     employee_name: str | None = None  # salary payments and employee-tagged expenses
     salary_period_label: str | None = None
     allocations: list[AllocationOut] = []
@@ -384,6 +390,7 @@ async def _entry_out(
     out = EntryOut.model_validate(pe)
     parties = await lookup.resolve(session, "party", [pe.party_id])
     projects = await lookup.resolve(session, "project", [pe.project_id])
+    task = (await tasks.refs(session, {pe.task_id})).get(pe.task_id) if pe.task_id else None
     periods = await lookup.resolve(session, "salary_period", [pe.salary_period_id])
     employee_names = await lookup.resolve(session, "employee", [pe.employee_id])
     rows = [
@@ -393,6 +400,8 @@ async def _entry_out(
         update={
             "party_name": parties.get(pe.party_id) if pe.party_id else None,
             "project_name": projects.get(pe.project_id) if pe.project_id else None,
+            "task_number": task.number if task else None,
+            "task_title": task.title if task else None,
             "salary_period_label": periods.get(pe.salary_period_id) if pe.salary_period_id else None,
             "employee_name": employee_names.get(pe.employee_id) if pe.employee_id else None,
             "allocations": await _allocations_out(session, rows),
@@ -407,6 +416,7 @@ async def _entries_out(
     """List pages: the same as _entry_out, with every name and split loaded in a handful of queries."""
     parties = await lookup.resolve(session, "party", (e.party_id for e in entries))
     project_names = await lookup.resolve(session, "project", (e.project_id for e in entries))
+    task_refs = await tasks.refs(session, {e.task_id for e in entries if e.task_id})
     periods = await lookup.resolve(session, "salary_period", (e.salary_period_id for e in entries))
     splits = await attribution.for_payments(session, [e.id for e in entries])
     people = await lookup.resolve(
@@ -434,6 +444,8 @@ async def _entries_out(
                 update={
                     "party_name": parties.get(e.party_id) if e.party_id else None,
                     "project_name": project_names.get(e.project_id) if e.project_id else None,
+                    "task_number": task_refs[e.task_id].number if e.task_id in task_refs else None,
+                    "task_title": task_refs[e.task_id].title if e.task_id in task_refs else None,
                     "salary_period_label": periods.get(e.salary_period_id) if e.salary_period_id else None,
                     "employee_name": people.get(e.employee_id) if e.employee_id else None,
                     "allocations": allocations,
@@ -531,6 +543,7 @@ async def list_entries(
     direction: Direction | None = None,
     party_id: uuid.UUID | None = None,
     project_id: uuid.UUID | None = None,
+    task_id: uuid.UUID | None = None,
     payment_account_id: uuid.UUID | None = None,
     method_category_id: uuid.UUID | None = None,
     purpose_category_id: uuid.UUID | None = None,
@@ -559,6 +572,7 @@ async def list_entries(
         direction=direction,
         party_id=party_id,
         project_id=project_id,
+        task_id=task_id,
         payment_account_id=payment_account_id,
         method_category_id=method_category_id,
         purpose_category_id=purpose_category_id,
@@ -572,6 +586,7 @@ async def list_entries(
         rows = list((await session.execute(stmt.limit(20000))).scalars())
         parties = await lookup.resolve(session, "party", (r.party_id for r in rows))
         projects = await lookup.resolve(session, "project", (r.project_id for r in rows))
+        row_tasks = await tasks.refs(session, {r.task_id for r in rows if r.task_id})
         splits: dict[uuid.UUID, list[str]] = {}
         for r in rows:
             allocations = [
@@ -604,6 +619,7 @@ async def list_entries(
             "direction",
             "party",
             "project",
+            "task",
             "employees",
             "amount",
             "currency",
@@ -630,6 +646,7 @@ async def list_entries(
                         r.direction,
                         parties.get(r.party_id, "") if r.party_id else "",
                         projects.get(r.project_id, "") if r.project_id else "",
+                        f"{row_tasks[r.task_id].number} {row_tasks[r.task_id].title}" if r.task_id in row_tasks else "",
                         "; ".join(splits.get(r.id, [])) or (tagged.get(r.employee_id, "") if r.employee_id else ""),
                         r.amount,
                         r.currency,
@@ -669,6 +686,7 @@ async def entry_totals(
     direction: Direction | None = None,
     party_id: uuid.UUID | None = None,
     project_id: uuid.UUID | None = None,
+    task_id: uuid.UUID | None = None,
     payment_account_id: uuid.UUID | None = None,
     method_category_id: uuid.UUID | None = None,
     purpose_category_id: uuid.UUID | None = None,
@@ -697,6 +715,7 @@ async def entry_totals(
         direction=direction,
         party_id=party_id,
         project_id=project_id,
+        task_id=task_id,
         payment_account_id=payment_account_id,
         method_category_id=method_category_id,
         purpose_category_id=purpose_category_id,
@@ -743,6 +762,28 @@ async def proposal(
     ]
 
 
+class TaskChoiceOut(BaseModel):
+    id: uuid.UUID
+    number: str
+    title: str
+    status: str
+
+
+@router.get("/payment-entries/task-choices", response_model=list[TaskChoiceOut])
+async def task_choices(
+    project_id: uuid.UUID,
+    user: CurrentUser = RecordPayments,
+    session: AsyncSession = Depends(get_session),
+) -> list[TaskChoiceOut]:
+    """The project's tasks a payment can be for: open ones first."""
+    if own_rules.records_own_only(user) and project_id not in await projects.visible_project_ids(session, user):
+        return []
+    return [
+        TaskChoiceOut(id=t.id, number=t.number, title=t.title, status=t.status)
+        for t in await tasks.of_project(session, project_id)
+    ]
+
+
 class PartyChoiceOut(BaseModel):
     id: uuid.UUID
     name: str
@@ -775,7 +816,8 @@ async def preview_unsaved(
     session: AsyncSession = Depends(get_session),
 ) -> PaymentPreviewOut:
     pe = PaymentEntry(id=uuid.uuid4(), status="draft")
-    await service.apply_fields(session, pe, body.model_dump(exclude={"allocations"}))
+    # A task that doesn't fit is the save's error to report; the preview just leaves it off.
+    await service.apply_fields(session, pe, body.model_dump(exclude={"allocations"}), strict_task=False)
     rows = body.allocations
     if own_rules.records_own_only(user):  # what saving it would make of it
         rows = [

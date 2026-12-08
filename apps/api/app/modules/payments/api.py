@@ -14,6 +14,7 @@ from app.modules.payments.service import (
     project_daily_income,
     project_receipts,
     seed_payment_accounts,
+    task_totals,
 )
 
 __all__ = [
@@ -30,4 +31,5 @@ __all__ = [
     "project_daily_income",
     "project_receipts",
     "seed_payment_accounts",
+    "task_totals",
 ]

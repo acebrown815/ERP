@@ -6,7 +6,7 @@ import { useState } from "react";
 import { Combobox } from "@/components/erp/combobox";
 import { api } from "@/lib/api";
 import { useAccounts, useCompany, useEmployees, useHireOptions, useParty, usePaymentAccounts, useProjects } from "@/lib/queries";
-import type { Account, Page, Party } from "@/lib/types";
+import type { Account, Page, Party, TaskChoice } from "@/lib/types";
 
 type Common = {
   id?: string;
@@ -117,6 +117,26 @@ export function HirePicker({ placeholder = "No hire", currentName, ...rest }: Co
   const options = data.map((h) => ({ value: h.id, label: h.full_name }));
   if (rest.value && currentName && !options.some((o) => o.value === rest.value)) options.unshift({ value: rest.value, label: currentName });
   return <Combobox {...rest} options={options} placeholder={placeholder} />;
+}
+
+/** One of a project's tasks (payments: which task the money is for). Open tasks first. */
+export function TaskPicker({ projectId, placeholder = "No task", ...rest }: Common & { projectId: string; placeholder?: string }) {
+  const { data = [] } = useTaskChoices(projectId);
+  const options = data.map((t) => ({
+    value: t.id,
+    label: `${t.number} · ${t.title}`,
+    hint: t.status === "done" ? "Done" : t.status.replace("_", " "),
+  }));
+  return <Combobox {...rest} options={options} placeholder={placeholder} />;
+}
+
+export function useTaskChoices(projectId: string | null) {
+  return useQuery({
+    queryKey: ["payment-task-choices", projectId],
+    queryFn: () => api.get<TaskChoice[]>("/payment-entries/task-choices", { project_id: projectId! }),
+    enabled: !!projectId,
+    staleTime: 30_000,
+  });
 }
 
 export function ProjectPicker({

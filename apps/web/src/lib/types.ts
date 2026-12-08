@@ -37,6 +37,8 @@ export type Project = S["ProjectOut"];
 export type PaymentAccount = S["PaymentAccountOut"];
 export type PaymentEntry = S["EntryOut"];
 export type PaymentPreview = S["PaymentPreviewOut"];
+export type TaskChoice = S["TaskChoiceOut"];
+export type TaskMoney = S["TaskMoneyOut"];
 export type Allocation = S["AllocationOut"];
 export type SplitRow = S["SplitRow-Input"];
 

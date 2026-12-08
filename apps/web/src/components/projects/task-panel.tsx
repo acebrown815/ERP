@@ -1,7 +1,8 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CornerDownRight, Link2, MessageSquare, Plus, Timer, Trash2, X } from "lucide-react";
+import { Banknote, CornerDownRight, Link2, MessageSquare, Plus, Timer, Trash2, X } from "lucide-react";
+import Link from "next/link";
 import { useState } from "react";
 import { toast } from "sonner";
 
@@ -14,9 +15,9 @@ import { Badge } from "@/components/ui/misc";
 import { api, ApiError } from "@/lib/api";
 import { formatAmount } from "@/lib/money";
 import { useEmployees } from "@/lib/queries";
-import type { Milestone, Page, Project, Task, TaskComment, TaskDetail, TimeEntry } from "@/lib/types";
+import type { Milestone, Page, PaymentEntry, Project, Task, TaskComment, TaskDetail, TimeEntry } from "@/lib/types";
 import { cn, formatDate, formatDateTime } from "@/lib/utils";
-import { useMe } from "@/lib/session";
+import { useCan, useMe } from "@/lib/session";
 
 import { isOverdue, ProjectSelect, TASK_STATUSES, TaskStatusBadge } from "./shared";
 
@@ -243,6 +244,7 @@ export function TaskPanel({
             <Subtasks task={t} projectId={projectId} onOpenTask={onOpenTask} />
             <Dependencies task={t} projectId={projectId} onOpenTask={onOpenTask} onChanged={refresh} />
             <TimeLog task={t} onChanged={refresh} />
+            <Payments task={t} />
             <Comments task={t} />
             {t.can_edit && (
               <div className="flex justify-end border-t pt-4">
@@ -391,6 +393,54 @@ function TimeLog({ task, onChanged }: { task: TaskDetail; onChanged: () => void 
           <Button variant="outline" disabled={!form.hours} loading={log.isPending} onClick={() => log.mutate()}>Log</Button>
         </div>
       )}
+    </Section>
+  );
+}
+
+type PaymentTotals = { count: number; received: string; paid: string; base_currency: string };
+
+/** Posted payments that name this task (Payment Entries → Classification → Task). Finance only; hidden when none. */
+function Payments({ task }: { task: TaskDetail }) {
+  const can = useCan();
+  const allowed = can("projects.read_financials", "all") || can("reports.financial", "all") || can("payments.create", "all");
+  const filters = { task_id: task.id, status: "submitted" };
+  const list = useQuery({
+    queryKey: ["payment-entries", "task", task.id],
+    queryFn: () => api.get<Page<PaymentEntry>>("/payment-entries", { ...filters, page_size: 10 }),
+    enabled: allowed,
+  });
+  const totals = useQuery({
+    queryKey: ["payment-entries", "totals", "task", task.id],
+    queryFn: () => api.get<PaymentTotals>("/payment-entries/totals", filters),
+    enabled: allowed,
+  });
+  const items = list.data?.items ?? [];
+  if (!allowed || !items.length || !totals.data) return null;
+  const t = totals.data;
+  const title = [
+    Number(t.received) ? `${formatAmount(t.received)} received` : null,
+    Number(t.paid) ? `${formatAmount(t.paid)} paid` : null,
+  ].filter(Boolean).join(" · ");
+  return (
+    <Section
+      icon={Banknote}
+      title={`Payments · ${title} ${t.base_currency}`}
+      action={list.data!.total > items.length ? (
+        <Link href={`/accounting/payment-entries?task_id=${task.id}`} className="text-xs text-primary hover:underline">All {list.data!.total}</Link>
+      ) : undefined}
+    >
+      <ul className="flex flex-col gap-1 text-sm">
+        {items.map((e) => (
+          <li key={e.id} className="flex items-center gap-2">
+            <span className="w-24 text-muted-foreground">{formatDate(e.posting_date)}</span>
+            <Link href={`/accounting/payment-entries/${e.id}`} className="w-32 truncate font-mono text-xs hover:underline">{e.number}</Link>
+            <span className="flex-1 truncate">{e.direction === "pay" ? "Paid to " : ""}{e.party_name ?? "—"}</span>
+            <span className={cn("tabular text-right", e.direction === "receive" && "text-success")}>
+              {e.direction === "pay" ? "−" : ""}{formatAmount(e.amount)} {e.currency}
+            </span>
+          </li>
+        ))}
+      </ul>
     </Section>
   );
 }

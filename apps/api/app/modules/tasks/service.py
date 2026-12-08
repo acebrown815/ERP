@@ -174,6 +174,18 @@ async def pick_list(
     return sorted(out, key=lambda r: (not r.mine, r.status == "done"))
 
 
+async def of_project(session: AsyncSession, project_id: uuid.UUID) -> list[TaskRef]:
+    """Every task (and subtask) of a project, to choose one from: open ones first, then by number."""
+    rows = await session.execute(
+        select(Task.id, Task.project_id, Task.number, Task.title, Task.status)
+        .where(Task.project_id == project_id)
+        .order_by(Task.number)
+        .limit(PICK_LIMIT)
+    )
+    out = [TaskRef(i, p, n, t, s) for i, p, n, t, s in rows.all()]
+    return sorted(out, key=lambda r: r.status == "done")
+
+
 async def refs(session: AsyncSession, task_ids: set[uuid.UUID]) -> dict[uuid.UUID, TaskRef]:
     if not task_ids:
         return {}

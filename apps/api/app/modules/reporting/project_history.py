@@ -24,6 +24,7 @@ from app.modules.rbac.api import Scope
 from app.modules.reporting.periods import ZERO
 from app.modules.reporting.watchlist import MIN_ACTIVE, analyse
 from app.modules.settings import api as settings
+from app.modules.tasks import api as tasks
 
 router = APIRouter(tags=["projects"])
 
@@ -174,12 +175,18 @@ async def project_history(
     if money:
         receipts = await payments.project_receipts(session, project.id)
         payers = await lookup.resolve(session, "party", (pe.party_id for pe in receipts))
+        task_refs = await tasks.refs(session, {pe.task_id for pe in receipts if pe.task_id})
         link = user.can("projects.read_financials", Scope.ALL)
         by_day: dict[date, Decimal] = {}
         for pe in receipts:
             by_day[pe.posting_date] = by_day.get(pe.posting_date, ZERO) + (pe.base_amount or ZERO)
             in_base = pe.currency == base
-            detail = [payers.get(pe.party_id) if pe.party_id else None, pe.number]
+            task = task_refs.get(pe.task_id) if pe.task_id else None
+            detail = [
+                payers.get(pe.party_id) if pe.party_id else None,
+                f"for {task.number} {task.title}" if task else None,
+                pe.number,
+            ]
             if not in_base and pe.base_amount is not None:
                 detail.insert(1, _money(pe.base_amount, base))
             events.append(
