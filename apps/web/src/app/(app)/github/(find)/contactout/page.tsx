@@ -1,9 +1,9 @@
 "use client";
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { ChevronLeft, ChevronRight, Contact, KeyRound, Mail, Search, UserPlus, Users } from "lucide-react";
+import { CheckCheck, ChevronLeft, ChevronRight, Contact, KeyRound, Mail, Search, UserPlus, Users } from "lucide-react";
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { ConfirmDialog } from "@/components/erp/confirm-dialog";
@@ -21,6 +21,8 @@ import type { ContactOutCount, ContactOutPage, ContactOutPerson, ContactOutRevea
 
 const EXPERIENCE_LABEL: Record<string, string> = { "0_1": "Under 1 year", "1_2": "1–2 years", "3_5": "3–5 years", "6_10": "6–10 years", "10": "Over 10 years" };
 const lines = (text: string) => text.split("\n").map((l) => l.trim()).filter(Boolean);
+const MAX_PAGES = 400; // ContactOut serves no further
+const REVEAL_BATCH = 100; // the most one reveal call takes
 const failed = (fallback: string) => (err: unknown) => toast.error(err instanceof ApiError ? err.message : fallback);
 
 type Filters = {
@@ -36,6 +38,9 @@ type Filters = {
 };
 
 type CompanyWhen = "both" | "current" | "past";
+type Ticked = ContactOutPerson & { found_keyword: string; found_location: string };
+type Progress = { done: number; of: number };
+type RevealSum = Omit<ContactOutReveal, "saved_urls"> & { saved_urls: string[] };
 
 /** Sourcing → Developers → ContactOut search: count (free), search (profiles without contact details), then reveal and save the emails of
  * the people chosen, into the same developer list as GitHub's. */
@@ -73,8 +78,15 @@ export default function ContactOutPage() {
   const [result, setResult] = useState<ContactOutPage | null>(null);
   const [counted, setCounted] = useState<ContactOutCount | null>(null);
   // Ticked people, kept across pages, with what they were searched for (saved with them).
-  const [ticked, setTicked] = useState<Map<string, ContactOutPerson & { found_keyword: string; found_location: string }>>(new Map());
+  const [ticked, setTicked] = useState<Map<string, Ticked>>(new Map());
   const [confirmReveal, setConfirmReveal] = useState(false);
+  // The pages of the current search seen so far (going back to one, or ticking everyone, doesn't pay for it again).
+  const cache = useRef<Map<number, ContactOutPerson[]>>(new Map());
+  const [confirmAll, setConfirmAll] = useState(false);
+  const [loadingAll, setLoadingAll] = useState<Progress | null>(null);
+  const stopAll = useRef(false);
+  const [revealing, setRevealing] = useState<Progress | null>(null);
+  useEffect(() => () => void (stopAll.current = true), []);
 
   const count = useMutation({
     mutationFn: () => api.post<ContactOutCount>("/dev-search/contactout/count", filters()),
@@ -85,42 +97,80 @@ export default function ContactOutPage() {
     mutationFn: ({ f, page }: { f: Filters; page: number }) => api.post<ContactOutPage>("/dev-search/contactout/search", { ...f, page }),
     onSuccess: (r, v) => {
       setResult(r);
-      if (v.f !== searched) setTicked(new Map());
+      if (v.f !== searched) {
+        setTicked(new Map());
+        cache.current = new Map();
+      }
+      cache.current.set(r.page, r.people);
       setSearched(v.f);
       void qc.invalidateQueries({ queryKey: ["dev-search", "contactout"] }); // the credits left
     },
     onError: failed("Could not search"),
   });
+  // Mark them saved here and in the pages seen, without searching again (which would spend credits).
+  const markSaved = (urls: string[]) => {
+    const saved = new Set(urls.map((u) => u.toLowerCase()));
+    const mark = (list: ContactOutPerson[]) => list.map((p) => (saved.has(p.linkedin_url.toLowerCase()) ? { ...p, candidate_id: p.candidate_id ?? "saved" } : p));
+    for (const [n, list] of cache.current) cache.current.set(n, mark(list));
+    setResult((cur) => cur && { ...cur, people: mark(cur.people) });
+  };
+  const reported = (r: RevealSum) => {
+    const parts = [
+      r.no_email && `${r.no_email} had no email`,
+      r.already && `${r.already} were already in the list`,
+      r.same_email && `${r.same_email} had an email already in the list`,
+    ].filter(Boolean);
+    toast.success(`${r.saved} saved to the developer list`, {
+      description: parts.length ? parts.join("; ") : undefined,
+      action: r.saved ? { label: "View", onClick: () => window.location.assign("/github/developers?email_source=contactout") } : undefined,
+    });
+  };
+  // In batches of 100: what's done stays done (and unticked) if a later batch fails, out of credits say.
   const reveal = useMutation({
-    mutationFn: () =>
-      api.post<ContactOutReveal>("/dev-search/contactout/reveal", {
-        profiles: [...ticked.values()].map((p) => ({
-          linkedin_url: p.linkedin_url,
-          name: p.name,
-          title: p.title,
-          headline: p.headline,
-          company: p.company,
-          location: p.location,
-          found_keyword: p.found_keyword,
-          found_location: p.found_location,
-        })),
-      }),
-    onSuccess: (r) => {
-      const parts = [
-        r.no_email && `${r.no_email} had no email`,
-        r.already && `${r.already} were already in the list`,
-        r.same_email && `${r.same_email} had an email already in the list`,
-      ].filter(Boolean);
-      toast.success(`${r.saved} saved to the developer list`, {
-        description: parts.length ? parts.join("; ") : undefined,
-        action: r.saved ? { label: "View", onClick: () => window.location.assign("/github/developers?email_source=contactout") } : undefined,
-      });
-      // Mark them saved here, without searching again (which would spend credits).
-      const saved = new Set(r.saved_urls.map((u) => u.toLowerCase()));
-      setResult((cur) => cur && { ...cur, people: cur.people.map((p) => (saved.has(p.linkedin_url.toLowerCase()) ? { ...p, candidate_id: p.candidate_id ?? "saved" } : p)) });
-      setTicked(new Map());
-      void qc.invalidateQueries({ queryKey: ["dev-search"] });
+    mutationFn: async () => {
+      const all = [...ticked.values()];
+      const sum: RevealSum = { saved: 0, saved_urls: [], no_email: 0, already: 0, same_email: 0 };
+      const done: string[] = [];
+      setRevealing({ done: 0, of: all.length });
+      try {
+        for (let i = 0; i < all.length; i += REVEAL_BATCH) {
+          const batch = all.slice(i, i + REVEAL_BATCH);
+          const r = await api.post<ContactOutReveal>("/dev-search/contactout/reveal", {
+            profiles: batch.map((p) => ({
+              linkedin_url: p.linkedin_url,
+              name: p.name,
+              title: p.title,
+              headline: p.headline,
+              company: p.company,
+              location: p.location,
+              found_keyword: p.found_keyword,
+              found_location: p.found_location,
+            })),
+          });
+          sum.saved += r.saved;
+          sum.saved_urls.push(...r.saved_urls);
+          sum.no_email += r.no_email;
+          sum.already += r.already;
+          sum.same_email += r.same_email;
+          done.push(...batch.map((p) => p.linkedin_url));
+          setRevealing({ done: done.length, of: all.length });
+        }
+      } finally {
+        setRevealing(null);
+        if (done.length) {
+          markSaved(sum.saved_urls);
+          setTicked((cur) => {
+            const next = new Map(cur);
+            for (const u of done) next.delete(u);
+            return next;
+          });
+          if (done.length < all.length) reported(sum);
+        }
+        void qc.invalidateQueries({ queryKey: ["dev-search"] });
+      }
+      return sum;
     },
+    onSuccess: reported,
     onError: failed("Could not reveal the emails"),
   });
 
@@ -139,8 +189,40 @@ export default function ContactOutPage() {
       }
       return next;
     });
-  const pages = result ? Math.max(1, Math.ceil(result.total / result.page_size)) : 1;
-  const go = (page: number) => searched && search.mutate({ f: searched, page });
+  const pages = result ? Math.min(MAX_PAGES, Math.max(1, Math.ceil(result.total / result.page_size))) : 1;
+  const busy = search.isPending || loadingAll !== null || revealing !== null;
+  const go = (page: number) => {
+    const seen = cache.current.get(page);
+    if (seen && result) setResult({ ...result, page, people: seen });
+    else if (searched) search.mutate({ f: searched, page });
+  };
+  // Ticking everyone the search found: the pages not seen yet are loaded first (search credits), one at a time.
+  const missing = result ? Array.from({ length: pages }, (_, i) => i + 1).filter((n) => !cache.current.has(n)) : [];
+  const missingCredits = result ? missing.reduce((sum, n) => sum + Math.max(0, Math.min(result.page_size, result.total - (n - 1) * result.page_size)), 0) : 0;
+  const reachable = result ? Math.min(result.total, MAX_PAGES * result.page_size) : 0;
+  const tickAll = async () => {
+    if (!searched) return;
+    const f = searched;
+    const todo = missing;
+    stopAll.current = false;
+    toggle([...cache.current.values()].flat().filter(selectable), true);
+    setLoadingAll({ done: 0, of: todo.length });
+    try {
+      for (const [i, n] of todo.entries()) {
+        if (stopAll.current) break;
+        const r = await api.post<ContactOutPage>("/dev-search/contactout/search", { ...f, page: n });
+        cache.current.set(n, r.people);
+        toggle(r.people.filter(selectable), true);
+        setLoadingAll({ done: i + 1, of: todo.length });
+        if (r.people.length === 0) break; // fewer than the total said
+      }
+    } catch (err) {
+      failed("Could not load every page")(err);
+    } finally {
+      setLoadingAll(null);
+      void qc.invalidateQueries({ queryKey: ["dev-search", "contactout"] }); // the credits left
+    }
+  };
 
   return (
     <>
@@ -228,7 +310,7 @@ export default function ContactOutPage() {
                   </div>
                   <div className="flex flex-wrap items-center gap-3">
                     <Button type="button" variant="outline" disabled={!anyFilter || count.isPending} loading={count.isPending} onClick={() => count.mutate()}>Count (free)</Button>
-                    <Button type="submit" disabled={!anyFilter || search.isPending} loading={search.isPending && search.variables?.page === 1}><Search /> Search</Button>
+                    <Button type="submit" disabled={!anyFilter || busy} loading={search.isPending && search.variables?.page === 1}><Search /> Search</Button>
                     {counted && (
                       <span className="text-sm text-muted-foreground">
                         About <strong className="text-foreground">{counted.total.toLocaleString()}</strong> people match; about {counted.with_email.toLocaleString()} with an email.
@@ -248,15 +330,31 @@ export default function ContactOutPage() {
                   <CardDescription>Page {result.page} of {pages.toLocaleString()}. Tick the ones you want, then reveal their emails.</CardDescription>
                 </div>
                 <div className="flex items-center gap-2">
-                  <Button variant="outline" size="sm" disabled={result.page <= 1 || search.isPending} onClick={() => go(result.page - 1)} title="The previous page (uses search credits again)"><ChevronLeft /> Previous</Button>
-                  <Button variant="outline" size="sm" disabled={result.page >= pages || search.isPending} onClick={() => go(result.page + 1)} title={`The next page: up to ${result.page_size} search credits`}>Next <ChevronRight /></Button>
+                  {pages > 1 && (
+                    <Button variant="outline" size="sm" disabled={busy} onClick={() => (missing.length ? setConfirmAll(true) : void tickAll())} title="Tick everyone this search found who can be saved, on every page">
+                      <CheckCheck /> Tick all {reachable.toLocaleString()}
+                    </Button>
+                  )}
+                  <Button variant="outline" size="sm" disabled={result.page <= 1 || busy} onClick={() => go(result.page - 1)} title="The previous page (seen already: no credits)"><ChevronLeft /> Previous</Button>
+                  <Button variant="outline" size="sm" disabled={result.page >= pages || busy} onClick={() => go(result.page + 1)} title={cache.current.has(result.page + 1) ? "The next page (seen already: no credits)" : `The next page: up to ${result.page_size} search credits`}>Next <ChevronRight /></Button>
                 </div>
               </CardHeader>
-              {ticked.size > 0 && (
+              {(ticked.size > 0 || loadingAll || revealing) && (
                 <div className="flex flex-wrap items-center gap-3 border-y bg-muted/40 px-4 py-2 text-sm" role="toolbar" aria-label="The people ticked">
-                  <span className="font-medium tabular">{ticked.size} ticked</span>
-                  <Button size="sm" disabled={reveal.isPending} onClick={() => setConfirmReveal(true)}><Mail /> Reveal emails and save</Button>
-                  <Button size="sm" variant="ghost" onClick={() => setTicked(new Map())}>Untick all</Button>
+                  <span className="font-medium tabular">{ticked.size.toLocaleString()} ticked</span>
+                  {loadingAll ? (
+                    <>
+                      <span className="text-muted-foreground tabular" aria-live="polite">Loading page {Math.min(loadingAll.done + 1, loadingAll.of).toLocaleString()} of {loadingAll.of.toLocaleString()}…</span>
+                      <Button size="sm" variant="ghost" onClick={() => (stopAll.current = true)}>Stop</Button>
+                    </>
+                  ) : revealing ? (
+                    <span className="text-muted-foreground tabular" aria-live="polite">Revealing… {revealing.done.toLocaleString()} of {revealing.of.toLocaleString()} done</span>
+                  ) : (
+                    <>
+                      <Button size="sm" disabled={busy} onClick={() => setConfirmReveal(true)}><Mail /> Reveal emails and save</Button>
+                      <Button size="sm" variant="ghost" onClick={() => setTicked(new Map())}>Untick all</Button>
+                    </>
+                  )}
                 </div>
               )}
               <CardContent className="p-0">
@@ -326,7 +424,24 @@ export default function ContactOutPage() {
           </p>
         }
         confirmLabel="Reveal and save"
-        onConfirm={() => reveal.mutateAsync()}
+        onConfirm={() => reveal.mutate()}
+      />
+      <ConfirmDialog
+        open={confirmAll}
+        onOpenChange={setConfirmAll}
+        title={`Tick all ${reachable.toLocaleString()} people?`}
+        description={
+          <div className="flex flex-col gap-2">
+            <p>
+              The {missing.length.toLocaleString()} page{missing.length === 1 ? "" : "s"} not seen yet are loaded first: up to <strong>{missingCredits.toLocaleString()}</strong> search credit{missingCredits === 1 ? "" : "s"}
+              {s?.credits?.search !== null && s?.credits?.search !== undefined && ` (${s.credits.search.toLocaleString()} left)`}. You can stop part way.
+            </p>
+            <p>People already in the list or without an email aren&apos;t ticked. No email credits are spent until you reveal.</p>
+            {result && result.total > reachable && <p>ContactOut shows only the first {reachable.toLocaleString()} of the {result.total.toLocaleString()}: narrow the search to reach the rest.</p>}
+          </div>
+        }
+        confirmLabel="Load and tick all"
+        onConfirm={() => void tickAll()}
       />
     </>
   );
