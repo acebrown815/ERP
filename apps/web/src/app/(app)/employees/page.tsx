@@ -18,6 +18,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { Checkbox, Input, Select, Textarea } from "@/components/ui/input";
 import { Badge, Card } from "@/components/ui/misc";
 import { api, ApiError } from "@/lib/api";
+import { useServerSort } from "@/lib/server-sort";
 import { useDepartments, useEmployees } from "@/lib/queries";
 import { useCan } from "@/lib/session";
 import type { Department, Employee, Page, User } from "@/lib/types";
@@ -165,9 +166,10 @@ export default function EmployeesPage() {
   const [status, setStatus] = useState("active");
   const [hired, setHired] = useState("");
   const [dialog, setDialog] = useState<{ employee: Employee | null } | null>(null);
+  const sort = useServerSort(() => setPage(1));
   const employees = useQuery({
-    queryKey: ["employees", page, q, status, hired],
-    queryFn: () => api.get<Page<Employee>>("/employees", { page, page_size: 25, q, status, hired: hired || undefined }),
+    queryKey: ["employees", page, q, status, hired, sort.params],
+    queryFn: () => api.get<Page<Employee>>("/employees", { page, page_size: 25, q, status, hired: hired || undefined, ...sort.params }),
     placeholderData: keepPreviousData,
   });
   const columns = useMemo<ColumnDef<Employee, unknown>[]>(
@@ -186,14 +188,14 @@ export default function EmployeesPage() {
         ),
       },
       { accessorKey: "number", header: "Number", cell: ({ getValue }) => <span className="font-mono text-xs">{getValue() as string}</span> },
-      { id: "dept", header: "Department", cell: ({ row }) => departments.data?.find((d) => d.id === row.original.department_id)?.name ?? "—" },
-      { id: "type", header: "Type", cell: ({ row }) => {
+      { id: "dept", header: "Department", accessorFn: (e) => e.department_id, cell: ({ row }) => departments.data?.find((d) => d.id === row.original.department_id)?.name ?? "—" },
+      { id: "type", header: "Type", accessorFn: (e) => e.employment_type_category_id, cell: ({ row }) => {
         const t = types.data?.find((c) => c.id === row.original.employment_type_category_id);
         return t ? (row.original.employment_type_other_text ? `${t.name}: ${row.original.employment_type_other_text}` : t.name) : "—";
       } },
       { accessorKey: "start_date", header: "Started", cell: ({ row }) => formatDate(row.original.start_date) },
       { accessorKey: "status", header: "Status", cell: ({ row }) => <Badge variant={STATUS[row.original.status]?.variant}>{STATUS[row.original.status]?.label}</Badge> },
-      { id: "user", header: "Sign-in", cell: ({ row }) => (row.original.user_id ? <Badge variant="outline">Linked</Badge> : row.original.is_hired_manager ? <Badge variant="warning" className="whitespace-nowrap">Not linked</Badge> : <span className="text-xs text-muted-foreground">—</span>) },
+      { id: "user", header: "Sign-in", accessorFn: (e) => !!e.user_id, cell: ({ row }) => (row.original.user_id ? <Badge variant="outline">Linked</Badge> : row.original.is_hired_manager ? <Badge variant="warning" className="whitespace-nowrap">Not linked</Badge> : <span className="text-xs text-muted-foreground">—</span>) },
       ...(can("employees.manage")
         ? [{ id: "edit", header: "", cell: ({ row }: { row: { original: Employee } }) => (
             <Button variant="ghost" size="sm" onClick={() => setDialog({ employee: row.original })}>Edit</Button>
@@ -225,6 +227,7 @@ export default function EmployeesPage() {
         </div>
         <DataTable columns={columns} data={employees.data?.items} isLoading={employees.isLoading} error={employees.error} getRowId={(e) => e.id}
           pagination={employees.data && { page, pageSize: 25, total: employees.data.total, onPageChange: setPage }}
+          sort={sort.prop}
           empty={<EmptyState title="No employees" description="Add people here or import a CSV under Settings → Data & Backups." />} />
       </Card>
       {dialog && <EmployeeDialog employee={dialog.employee} onClose={() => setDialog(null)} />}

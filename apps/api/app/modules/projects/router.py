@@ -1,19 +1,23 @@
 import uuid
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Query, Response
 from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import lookup
 from app.core.db import get_session
 from app.core.errors import Forbidden
 from app.core.pagination import Page, PageParams, page_params, paginate
+from app.core.sorting import DescParam, SortParam, apply_sort
 from app.modules.auth.api import CurrentUser, require, require_any
+from app.modules.categories import api as categories
 from app.modules.employees import api as employees
 from app.modules.projects import service
+from app.modules.projects.models import Project
 from app.modules.rbac.api import Scope
 
 router = APIRouter(prefix="/projects", tags=["projects"])
@@ -158,6 +162,26 @@ async def _out(
     return out
 
 
+def _project_sorts() -> dict[str, Any]:
+    P = Project
+
+    def person(col: Any) -> Any:
+        E = employees.Employee
+        return select(func.lower(E.full_name)).where(E.id == col).scalar_subquery()
+
+    statuses = ("planned", "active", "on_hold", "completed", "cancelled")
+    return {
+        "name": func.lower(P.name),
+        "number": P.number,
+        "type": categories.name_sql(P.project_type_category_id),
+        "manager": person(P.manager_employee_id),
+        "hire": person(P.hire_employee_id),
+        "value": P.contract_value,
+        "deadline": P.deadline,
+        "status": case({s: i for i, s in enumerate(statuses)}, value=P.status),
+    }
+
+
 @router.get("", response_model=Page[ProjectOut])
 async def list_projects(
     params: PageParams = Depends(page_params),
@@ -166,6 +190,8 @@ async def list_projects(
     customer_party_id: uuid.UUID | None = None,
     hire_employee_id: uuid.UUID | None = None,
     manager_employee_id: uuid.UUID | None = None,
+    sort: SortParam = None,
+    desc: DescParam = False,
     user: CurrentUser = Depends(require("projects.read", Scope.PROJECT)),
     session: AsyncSession = Depends(get_session),
 ) -> Page[ProjectOut]:
@@ -178,8 +204,12 @@ async def list_projects(
         hire_employee_id=hire_employee_id,
         manager_employee_id=manager_employee_id,
     )
-    rows, total = await paginate(session, stmt, params)
     viewer = await service.viewer_for(session, user)
+    sorts = _project_sorts()
+    if viewer.restricted:  # They never see a project's value, so they can't sort by it either.
+        del sorts["value"]
+    stmt = apply_sort(stmt, sort, desc, sorts, unique=Project.id)
+    rows, total = await paginate(session, stmt, params)
     lapsed = await service.lapsed_ids(session, list(rows))
     return Page(
         items=[await _out(session, user, viewer, p, lapsed) for p in rows],

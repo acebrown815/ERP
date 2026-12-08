@@ -10,6 +10,7 @@ import { PageHeader } from "@/components/erp/page-header";
 import { EmptyState, ErrorState, TableSkeleton } from "@/components/erp/states";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/misc";
+import { SortTH, useSort } from "@/components/ui/sort";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { lastDays, useSeesAllBids, useStats, type EmployeeRow, type Range } from "@/lib/bidding";
 import { formatDate } from "@/lib/utils";
@@ -26,6 +27,14 @@ export default function BiddingOverviewPage() {
   const [range, setRange] = useState<Range>(() => lastDays(30));
   const stats = useStats(range);
   const s = stats.data;
+  const table = useSort(s?.employees, {
+    employee: (r) => r.name,
+    applied: (r) => r.applied,
+    per_day: (r) => (r.days_active ? r.applied / r.days_active : null),
+    score: (r) => r.avg_score,
+    range: (r) => r.min_score,
+    last: (r) => r.last_date,
+  });
 
   if (!all) {
     return <EmptyState title="Team numbers are for managers" description="Your own numbers are on My Bidding." action={<Button asChild><Link href="/bidding/me">My Bidding</Link></Button>} />;
@@ -97,18 +106,18 @@ export default function BiddingOverviewPage() {
             <Table>
               <THead>
                 <TR>
-                  <TH>Employee</TH>
-                  <TH className="text-right">Applied</TH>
-                  <TH className="text-right">Per active day</TH>
-                  <TH className="text-right">Avg score</TH>
-                  <TH className="text-right">Range</TH>
+                  <SortTH sort={table.head("employee")}>Employee</SortTH>
+                  <SortTH sort={table.head("applied")} className="text-right">Applied</SortTH>
+                  <SortTH sort={table.head("per_day")} className="text-right">Per active day</SortTH>
+                  <SortTH sort={table.head("score")} className="text-right">Avg score</SortTH>
+                  <SortTH sort={table.head("range")} className="text-right">Range</SortTH>
                   <TH>Top resumes</TH>
-                  <TH>Last bid</TH>
+                  <SortTH sort={table.head("last")}>Last bid</SortTH>
                   <TH>Trend</TH>
                 </TR>
               </THead>
               <TBody>
-                {bidders.map((r) => (
+                {table.rows.map((r) => (
                   <TR key={r.employee_id ?? r.name}>
                     <TD>
                       <Name row={r} />

@@ -9,11 +9,15 @@ import { PageHeader } from "@/components/erp/page-header";
 import { EmptyState, ErrorState, TableSkeleton } from "@/components/erp/states";
 import { periodRange } from "@/components/salary/shared";
 import { Card } from "@/components/ui/misc";
-import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
+import { SortTH, useSort } from "@/components/ui/sort";
+import { Table, TBody, TD, THead, TR } from "@/components/ui/table";
 import { api } from "@/lib/api";
 import { formatAmount, sign } from "@/lib/money";
 import { useCompany } from "@/lib/queries";
+import type { Sorter } from "@/lib/sort";
 import type { RevenueReport } from "@/lib/types";
+
+type Row = RevenueReport["rows"][number];
 
 export default function RevenueContributionsPage() {
   const base = useCompany().data?.base_currency ?? "USD";
@@ -25,6 +29,9 @@ export default function RevenueContributionsPage() {
     enabled: ready,
   });
   const r = q.data;
+  // One sortable column per salary period, by its position.
+  const byPeriod: Record<string, Sorter<Row>> = Object.fromEntries((r?.periods ?? []).map((_, i) => [`p${i}`, (row: Row) => row.by_period[i]]));
+  const table = useSort<Row, string>(r?.rows, { employee: (row) => row.employee_name, total: (row) => row.total, ...byPeriod });
   return (
     <>
       <PageHeader
@@ -44,18 +51,20 @@ export default function RevenueContributionsPage() {
           <Table>
             <THead>
               <TR>
-                <TH>Employee</TH>
-                {r.periods.map((p) => (
-                  <TH key={p.id} className="text-right">
-                    <span className="block">{p.label}</span>
-                    <span className="block text-[11px] font-normal normal-case tracking-normal">{periodRange(p)}</span>
-                  </TH>
+                <SortTH sort={table.head("employee")}>Employee</SortTH>
+                {r.periods.map((p, i) => (
+                  <SortTH key={p.id} sort={table.head(`p${i}`)} className="text-right">
+                    <span className="flex flex-col items-end">
+                      <span className="block">{p.label}</span>
+                      <span className="block text-[11px] font-normal normal-case tracking-normal">{periodRange(p)}</span>
+                    </span>
+                  </SortTH>
                 ))}
-                <TH className="text-right">Total</TH>
+                <SortTH sort={table.head("total")} className="text-right">Total</SortTH>
               </TR>
             </THead>
             <TBody>
-              {r.rows.map((row) => (
+              {table.rows.map((row) => (
                 <TR key={row.employee_id}>
                   <TD><Link href={`/employees/${row.employee_id}`} className="font-medium hover:underline">{row.employee_name}</Link></TD>
                   {row.by_period.map((v, i) => (

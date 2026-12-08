@@ -6,7 +6,8 @@ import { useState } from "react";
 
 import { ErrorState, TableSkeleton } from "@/components/erp/states";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/misc";
-import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
+import { SortTH, useSort } from "@/components/ui/sort";
+import { Table, TBody, TD, THead, TR } from "@/components/ui/table";
 import { api } from "@/lib/api";
 import { formatAmount, sign } from "@/lib/money";
 import { useCompany, useSalaryPeriods } from "@/lib/queries";
@@ -39,6 +40,19 @@ function Revenue({ employeeId }: { employeeId: string }) {
     enabled: !!selected,
   });
   const r = q.data;
+  const allocations = useSort(r?.allocations, {
+    date: (a) => a.date,
+    payment: (a) => a.payment_number,
+    project: (a) => a.project_name,
+    share: (a) => a.percent,
+    amount: (a) => a.amount,
+  });
+  const expenses = useSort(r?.expenses, {
+    date: (x) => x.date,
+    payment: (x) => x.payment_number,
+    project: (x) => x.project_name,
+    amount: (x) => x.amount,
+  });
   return (
     <Card>
       <CardHeader className="flex-row flex-wrap items-center justify-between gap-3">
@@ -68,9 +82,17 @@ function Revenue({ employeeId }: { employeeId: string }) {
               </ul>
             </div>
             <Table>
-              <THead><TR><TH>Date</TH><TH>Payment</TH><TH>Project</TH><TH className="text-right">Share</TH><TH className="text-right">Amount</TH></TR></THead>
+              <THead>
+                <TR>
+                  <SortTH sort={allocations.head("date")}>Date</SortTH>
+                  <SortTH sort={allocations.head("payment")}>Payment</SortTH>
+                  <SortTH sort={allocations.head("project")}>Project</SortTH>
+                  <SortTH sort={allocations.head("share")} className="text-right">Share</SortTH>
+                  <SortTH sort={allocations.head("amount")} className="text-right">Amount</SortTH>
+                </TR>
+              </THead>
               <TBody>
-                {r.allocations.map((a) => (
+                {allocations.rows.map((a) => (
                   <TR key={`${a.payment_entry_id}`}>
                     <TD>{formatDate(a.date)}</TD>
                     <TD className="font-mono text-xs">{a.payment_number}</TD>
@@ -86,9 +108,16 @@ function Revenue({ employeeId }: { employeeId: string }) {
             <div className="mt-6">
               <p className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">Expenses tagged to this employee</p>
               <Table>
-                <THead><TR><TH>Date</TH><TH>Payment</TH><TH>Project</TH><TH className="text-right">Amount</TH></TR></THead>
+                <THead>
+                  <TR>
+                    <SortTH sort={expenses.head("date")}>Date</SortTH>
+                    <SortTH sort={expenses.head("payment")}>Payment</SortTH>
+                    <SortTH sort={expenses.head("project")}>Project</SortTH>
+                    <SortTH sort={expenses.head("amount")} className="text-right">Amount</SortTH>
+                  </TR>
+                </THead>
                 <TBody>
-                  {r.expenses.map((x) => (
+                  {expenses.rows.map((x) => (
                     <TR key={x.payment_entry_id}>
                       <TD>{formatDate(x.date)}</TD>
                       <TD className="font-mono text-xs">{x.payment_number}</TD>
@@ -146,6 +175,22 @@ function FormulaCard({ salary }: { salary: EmployeeSalary }) {
 export function EmployeeSalaryView({ employeeId, path, showRevenue = true }: { employeeId: string; path: string; showRevenue?: boolean }) {
   const base = useCompany().data?.base_currency ?? "USD";
   const q = useQuery({ queryKey: ["employee-salary", employeeId, path], queryFn: () => api.get<EmployeeSalary>(path) });
+  const statements = useSort(q.data?.statements, {
+    period: (x) => x.period_start,
+    revenue: (x) => x.gross_revenue,
+    expenses: (x) => x.expenses,
+    net: (x) => x.revenue,
+    rate: (x) => (x.formula_name ? x.rate : null),
+    calculated: (x) => x.calculated,
+    paid: (x) => x.paid,
+    status: (x) => x.status,
+  });
+  const payments = useSort(q.data?.payments, {
+    date: (p) => p.paid_on,
+    payment: (p) => p.number,
+    for: (p) => p.period_label,
+    amount: (p) => p.amount,
+  });
   if (q.isError) return <ErrorState error={q.error} onRetry={() => q.refetch()} />;
   const s = q.data;
   if (!s) return <TableSkeleton />;
@@ -183,10 +228,19 @@ export function EmployeeSalaryView({ employeeId, path, showRevenue = true }: { e
           {s.statements.length === 0 ? <p className="text-sm text-muted-foreground">No salary yet.</p> : (
             <Table>
               <THead>
-                <TR><TH>Period</TH><TH className="text-right">Revenue</TH><TH className="text-right">Expenses</TH><TH className="text-right">Net</TH><TH className="text-right">Rate</TH><TH className="text-right">Calculated</TH><TH className="text-right">Paid</TH><TH>Status</TH></TR>
+                <TR>
+                  <SortTH sort={statements.head("period")}>Period</SortTH>
+                  <SortTH sort={statements.head("revenue")} className="text-right">Revenue</SortTH>
+                  <SortTH sort={statements.head("expenses")} className="text-right">Expenses</SortTH>
+                  <SortTH sort={statements.head("net")} className="text-right">Net</SortTH>
+                  <SortTH sort={statements.head("rate")} className="text-right">Rate</SortTH>
+                  <SortTH sort={statements.head("calculated")} className="text-right">Calculated</SortTH>
+                  <SortTH sort={statements.head("paid")} className="text-right">Paid</SortTH>
+                  <SortTH sort={statements.head("status")}>Status</SortTH>
+                </TR>
               </THead>
               <TBody>
-                {s.statements.map((x) => (
+                {statements.rows.map((x) => (
                   <TR key={x.period_id}>
                     <TD>
                       <span className="font-medium">{x.period_label}</span>{" "}
@@ -212,9 +266,16 @@ export function EmployeeSalaryView({ employeeId, path, showRevenue = true }: { e
         <CardContent>
           {s.payments.length === 0 ? <p className="text-sm text-muted-foreground">None yet.</p> : (
             <Table>
-              <THead><TR><TH>Date</TH><TH>Payment</TH><TH>For</TH><TH className="text-right">Amount</TH></TR></THead>
+              <THead>
+                <TR>
+                  <SortTH sort={payments.head("date")}>Date</SortTH>
+                  <SortTH sort={payments.head("payment")}>Payment</SortTH>
+                  <SortTH sort={payments.head("for")}>For</SortTH>
+                  <SortTH sort={payments.head("amount")} className="text-right">Amount</SortTH>
+                </TR>
+              </THead>
               <TBody>
-                {s.payments.map((p) => (
+                {payments.rows.map((p) => (
                   <TR key={p.payment_entry_id}>
                     <TD>{formatDate(p.paid_on)}</TD>
                     <TD className="font-mono text-xs">

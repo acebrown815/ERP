@@ -15,6 +15,7 @@ import { StatusBadge } from "@/components/payments/entry-view";
 import { Button } from "@/components/ui/button";
 import { Badge, Card, CardContent, CardHeader, CardTitle, Skeleton } from "@/components/ui/misc";
 import { api, ApiError } from "@/lib/api";
+import { useServerSort } from "@/lib/server-sort";
 import { formatAmount, formatShort } from "@/lib/money";
 import { currencyPrecision, useCompany, useCurrencies, useParty } from "@/lib/queries";
 import { useCan } from "@/lib/session";
@@ -34,9 +35,11 @@ export default function PartyPage({ params }: { params: Promise<{ id: string }> 
     queryFn: () => api.get<{ received: string; paid: string; count: string }>("/payment-entries/party-summary", { party_id: id }),
     enabled: canSeePayments,
   });
+  // The latest 50; a column sort asks the server, so it covers all of the party's payments.
+  const sort = useServerSort();
   const payments = useQuery({
-    queryKey: ["payment-entries", "party", id],
-    queryFn: () => api.get<Page<PaymentEntry>>("/payment-entries", { party_id: id, page_size: 50 }),
+    queryKey: ["payment-entries", "party", id, sort.params],
+    queryFn: () => api.get<Page<PaymentEntry>>("/payment-entries", { party_id: id, page_size: 50, ...sort.params }),
     enabled: canSeePayments,
   });
   const introducer = useParty(party.data?.introduced_by_party_id);
@@ -58,7 +61,7 @@ export default function PartyPage({ params }: { params: Promise<{ id: string }> 
       { accessorKey: "posting_date", header: "Date", cell: ({ row }) => formatDate(row.original.posting_date) },
       { accessorKey: "number", header: "Number", cell: ({ row }) => <Link className="font-mono text-xs text-primary hover:underline" href={`/accounting/payment-entries/${row.original.id}`}>{row.original.number}</Link> },
       { id: "project", header: "Project", cell: ({ row }) => row.original.project_name ?? "—" },
-      { id: "amount", header: () => <span className="block text-right">Amount</span>, cell: ({ row }) => (
+      { id: "amount", accessorFn: (e) => e.base_amount ?? e.amount, header: () => <span className="block text-right">Amount</span>, cell: ({ row }) => (
         <span className="tabular block text-right">{row.original.direction === "pay" ? "−" : ""}{formatShort(row.original.amount, currencyPrecision(currencies.data, row.original.currency))} {row.original.currency}</span>
       ) },
       { accessorKey: "status", header: "Status", cell: ({ row }) => <StatusBadge status={row.original.status} /> },
@@ -144,7 +147,7 @@ export default function PartyPage({ params }: { params: Promise<{ id: string }> 
       {canSeePayments && (
         <Card className="mt-6">
           <CardHeader><CardTitle>Payments</CardTitle></CardHeader>
-          <DataTable columns={columns} data={payments.data?.items} isLoading={payments.isLoading} error={payments.error} getRowId={(e) => e.id} />
+          <DataTable columns={columns} data={payments.data?.items} isLoading={payments.isLoading} error={payments.error} getRowId={(e) => e.id} sort={sort.prop} />
         </Card>
       )}
       {editing && <PartyDialog kind={kind} party={p} onClose={() => setEditing(false)} />}

@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { ArrowDown, ArrowUp, ArrowUpDown, ChevronDown, ChevronRight, Search } from "lucide-react";
+import { ChevronDown, ChevronRight, Search } from "lucide-react";
 import Link from "next/link";
 import { Fragment, useMemo, useState } from "react";
 
@@ -11,6 +11,7 @@ import { Basis, shortLabel } from "@/components/reports/shared";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge, Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/misc";
+import { SortTH, useSort } from "@/components/ui/sort";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { api } from "@/lib/api";
 import { formatAmount } from "@/lib/money";
@@ -18,13 +19,13 @@ import type { Brokers } from "@/lib/types";
 import { cn, formatDate } from "@/lib/utils";
 
 type Broker = Brokers["brokers"][number];
-type SortKey = "name" | "paying" | "last_90" | "total";
 
-const SORTS: Record<SortKey, (b: Broker) => number | string> = {
-  name: (b) => b.name.toLowerCase(),
-  paying: (b) => (b.introduced ? b.paying / b.introduced : 0),
-  last_90: (b) => num(b.network_last_90),
-  total: (b) => num(b.network_total),
+const SORTS = {
+  name: (b: Broker) => b.name,
+  paying: (b: Broker) => (b.introduced ? b.paying / b.introduced : 0),
+  last_90: (b: Broker) => b.network_last_90,
+  share: (b: Broker) => b.share_pct,
+  total: (b: Broker) => b.network_total,
 };
 
 /** A share as a thin bar with the percentage beside it. */
@@ -40,29 +41,12 @@ function ShareBar({ pct, label }: { pct: number | null; label: string }) {
   );
 }
 
-function SortHead({ label, k, sort, desc, onSort, className, title }: {
-  label: string; k: SortKey; sort: SortKey; desc: boolean; onSort: (k: SortKey) => void; className?: string; title?: string;
-}) {
-  const active = sort === k;
-  const Icon = !active ? ArrowUpDown : desc ? ArrowDown : ArrowUp;
-  return (
-    <TH className={className} title={title} aria-sort={active ? (desc ? "descending" : "ascending") : undefined}>
-      <button type="button" onClick={() => onSort(k)} className={cn("inline-flex items-center gap-1 uppercase hover:text-foreground", active && "text-foreground")}>
-        {label}
-        <Icon className={cn("size-3", !active && "opacity-40")} />
-      </button>
-    </TH>
-  );
-}
-
 /** Customers who introduced others: their network, what it paid month by month, and how much of it still pays. */
 export function BrokersView() {
   const q = useQuery({ queryKey: ["report-brokers"], queryFn: () => api.get<Brokers>("/reports/brokers") });
   const r = q.data;
   const base = r?.base_currency ?? "";
   const [open, setOpen] = useState<Set<string>>(new Set());
-  const [sort, setSort] = useState<SortKey>("last_90");
-  const [desc, setDesc] = useState(true);
   const [search, setSearch] = useState("");
 
   const toggle = (id: string) => setOpen((s) => {
@@ -71,26 +55,17 @@ export function BrokersView() {
     else n.add(id);
     return n;
   });
-  const onSort = (k: SortKey) => {
-    if (k === sort) setDesc(!desc);
-    else {
-      setSort(k);
-      setDesc(k !== "name"); // names A→Z, figures biggest first
-    }
-  };
 
   const needle = search.trim().toLowerCase();
-  const rows = useMemo(() => {
+  const kept = useMemo(() => {
     const all = r?.brokers ?? [];
     // A broker matches by their own name or any customer in their network.
-    const kept = needle ? all.filter((b) => b.name.toLowerCase().includes(needle) || b.customers.some((c) => c.name.toLowerCase().includes(needle))) : all;
-    const key = SORTS[sort];
-    return [...kept].sort((a, b) => {
-      const x = key(a), y = key(b);
-      const c = x < y ? -1 : x > y ? 1 : 0;
-      return desc ? -c : c;
-    });
-  }, [r, needle, sort, desc]);
+    const found = needle ? all.filter((b) => b.name.toLowerCase().includes(needle) || b.customers.some((c) => c.name.toLowerCase().includes(needle))) : all;
+    // The table's own order: the biggest networks over the last 90 days first.
+    return [...found].sort((a, b) => num(b.network_last_90) - num(a.network_last_90));
+  }, [r, needle]);
+  const table = useSort<Broker, keyof typeof SORTS>(kept, SORTS, { key: "last_90", desc: true });
+  const rows = table.rows;
 
   if (q.isError) return <ErrorState error={q.error} onRetry={() => q.refetch()} />;
   if (!r) return <TableSkeleton />;
@@ -150,11 +125,11 @@ export function BrokersView() {
             <THead>
               <TR>
                 <TH className="w-8" />
-                <SortHead label="Broker" k="name" sort={sort} desc={desc} onSort={onSort} />
-                <SortHead label="Still paying" k="paying" sort={sort} desc={desc} onSort={onSort} className="text-right" title="Introduced customers who paid in the last 90 days" />
-                <SortHead label={`Last 90 days (${base})`} k="last_90" sort={sort} desc={desc} onSort={onSort} className="text-right" title="The whole network, last 90 days, against the 90 before" />
-                <TH className="text-right" title="Share of everything received in the last 90 days; for a customer, their share of the broker's network">Share</TH>
-                <SortHead label={`All time (${base})`} k="total" sort={sort} desc={desc} onSort={onSort} className="text-right" title="The broker and everyone beneath them, all time" />
+                <SortTH sort={table.head("name")}>Broker</SortTH>
+                <SortTH sort={table.head("paying")} className="text-right" title="Introduced customers who paid in the last 90 days">Still paying</SortTH>
+                <SortTH sort={table.head("last_90")} className="text-right" title="The whole network, last 90 days, against the 90 before">Last 90 days ({base})</SortTH>
+                <SortTH sort={table.head("share")} className="text-right" title="Share of everything received in the last 90 days; for a customer, their share of the broker's network">Share</SortTH>
+                <SortTH sort={table.head("total")} className="text-right" title="The broker and everyone beneath them, all time">All time ({base})</SortTH>
                 <TH title={r.periods.map((p) => shortLabel(p.label)).join(", ")}>Trend</TH>
               </TR>
             </THead>

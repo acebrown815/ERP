@@ -17,6 +17,7 @@ import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { Card } from "@/components/ui/misc";
 import { api } from "@/lib/api";
+import { useServerSort } from "@/lib/server-sort";
 import { formatAmount, sign } from "@/lib/money";
 import { useHireOptions } from "@/lib/queries";
 import { useCan, useMe } from "@/lib/session";
@@ -46,10 +47,11 @@ function ProjectsList() {
   // Active projects first; "All statuses" (or ?status=) shows the rest.
   const [status, setStatus] = useState(params.get("status") ?? "active");
   const [creating, setCreating] = useState(false);
+  const sort = useServerSort(() => setPage(1));
   const projects = useQuery({
-    queryKey: ["projects", page, q, status, hire, manager],
+    queryKey: ["projects", page, q, status, hire, manager, sort.params],
     queryFn: () =>
-      api.get<Page<Project>>("/projects", { page, page_size: 25, q, status, hire_employee_id: hire || undefined, manager_employee_id: manager || undefined }),
+      api.get<Page<Project>>("/projects", { page, page_size: 25, q, status, hire_employee_id: hire || undefined, manager_employee_id: manager || undefined, ...sort.params }),
     placeholderData: keepPreviousData,
   });
   const ids = projects.data?.items.map((p) => p.id) ?? [];
@@ -87,9 +89,9 @@ function ProjectsList() {
           </Link>
         ),
       },
-      { id: "type", header: "Type", cell: ({ row }) => types.data?.find((t) => t.id === row.original.project_type_category_id)?.name ?? "—" },
-      { id: "manager", header: "Manager", cell: ({ row }) => row.original.manager_name ?? "—" },
-      ...(isHire ? [] : [{ id: "hire", header: "Hire", cell: ({ row }: { row: { original: Project } }) => row.original.hire_name ?? "—" } satisfies ColumnDef<Project, unknown>]),
+      { id: "type", header: "Type", accessorFn: (p) => p.project_type_category_id, cell: ({ row }) => types.data?.find((t) => t.id === row.original.project_type_category_id)?.name ?? "—" },
+      { id: "manager", header: "Manager", accessorFn: (p) => p.manager_name, cell: ({ row }) => row.original.manager_name ?? "—" },
+      ...(isHire ? [] : [{ id: "hire", header: "Hire", accessorFn: (p: Project) => p.hire_name, cell: ({ row }: { row: { original: Project } }) => row.original.hire_name ?? "—" } satisfies ColumnDef<Project, unknown>]),
       {
         id: "progress",
         header: "Progress",
@@ -113,6 +115,7 @@ function ProjectsList() {
         : [
             {
               id: "value",
+              accessorFn: (p: Project) => p.contract_value,
               header: () => <span className="block text-right">Contract</span>,
               cell: ({ row }: { row: { original: Project } }) => (
                 <span className="tabular block text-right">{row.original.contract_value ? `${formatAmount(row.original.contract_value)} ${row.original.currency}` : "—"}</span>
@@ -217,6 +220,7 @@ function ProjectsList() {
           error={projects.error}
           getRowId={(p) => p.id}
           pagination={projects.data && { page, pageSize: 25, total: projects.data.total, onPageChange: setPage }}
+          sort={sort.prop}
           empty={
             status || q
               ? <EmptyState title="No matching projects" description="Try another status, or choose All statuses." />

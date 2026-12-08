@@ -13,8 +13,10 @@ import { EmptyState, ErrorState, TableSkeleton } from "@/components/erp/states";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge, Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/misc";
+import { SortTH } from "@/components/ui/sort";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { api, ApiError } from "@/lib/api";
+import { useServerSortHead } from "@/lib/server-sort";
 import { tokensNotice, tokenState } from "@/lib/github-tokens";
 import type { GithubToken, Page, SharedGithubToken } from "@/lib/types";
 import { formatDateTime } from "@/lib/utils";
@@ -82,9 +84,11 @@ export default function GithubTokensPage() {
     }, 300);
     return () => clearTimeout(t);
   }, [search]);
+  const sort = useServerSortHead<"owner" | "label" | "github_login" | "status" | "proxy" | "expires_at" | "last_used_at">(() => setPage(1));
   const q = useQuery({
-    queryKey: ["dev-search", "tokens", "everyone", "page", { page, pageSize, term }],
-    queryFn: () => api.get<Page<SharedGithubToken>>("/dev-search/tokens/everyone/page", { page, page_size: pageSize, ...(term ? { q: term } : {}) }),
+    queryKey: ["dev-search", "tokens", "everyone", "page", { page, pageSize, term, ...sort.params }],
+    queryFn: () =>
+      api.get<Page<SharedGithubToken>>("/dev-search/tokens/everyone/page", { page, page_size: pageSize, ...(term ? { q: term } : {}), ...sort.params }),
     placeholderData: keepPreviousData,
     refetchInterval: 60000,
   });
@@ -172,14 +176,14 @@ export default function GithubTokensPage() {
               <Table className="table-fixed">
                 <THead>
                   <TR>
-                    <TH>Owner</TH>
-                    <TH>Label</TH>
-                    <TH>GitHub account</TH>
+                    <SortTH sort={sort.head("owner")}>Owner</SortTH>
+                    <SortTH sort={sort.head("label")}>Label</SortTH>
+                    <SortTH sort={sort.head("github_login")}>GitHub account</SortTH>
                     <TH style={{ width: 80 }}>Token</TH>
-                    <TH style={{ width: 200 }}>Status</TH>
-                    <TH style={{ width: 190 }} title="The proxy its requests go through; it moves by itself when that proxy has problems">Proxy</TH>
-                    <TH style={{ width: 150 }}>Expires</TH>
-                    <TH style={{ width: 150 }}>Last used</TH>
+                    <SortTH sort={sort.head("status")} style={{ width: 200 }}>Status</SortTH>
+                    <SortTH sort={sort.head("proxy")} style={{ width: 190 }} title="The proxy its requests go through; it moves by itself when that proxy has problems">Proxy</SortTH>
+                    <SortTH sort={sort.head("expires_at", true)} style={{ width: 150 }}>Expires</SortTH>
+                    <SortTH sort={sort.head("last_used_at", true)} style={{ width: 150 }}>Last used</SortTH>
                     <TH style={{ width: 96 }} />
                   </TR>
                 </THead>

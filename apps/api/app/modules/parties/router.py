@@ -4,13 +4,16 @@ from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from sqlalchemy import func
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import get_session
 from app.core.errors import NotFound
 from app.core.pagination import Page, PageParams, page_params, paginate
+from app.core.sorting import DescParam, SortParam, apply_sort
 from app.modules.auth.api import CurrentUser, require
 from app.modules.parties import service
+from app.modules.parties.models import Party
 from app.modules.projects import api as projects
 from app.modules.rbac.api import Scope
 
@@ -108,11 +111,26 @@ async def list_parties(
     q: Annotated[str | None, Query(max_length=100)] = None,
     is_active: bool | None = None,
     introduced_by: uuid.UUID | None = None,
+    sort: SortParam = None,
+    desc: DescParam = False,
     user: CurrentUser = Depends(require("parties.read", Scope.PROJECT)),
     session: AsyncSession = Depends(get_session),
 ) -> Page[PartyOut]:
     stmt = service.list_stmt(
         kind=kind, q=q, is_active=is_active, only_ids=await _visible_ids(session, user), introduced_by=introduced_by
+    )
+    stmt = apply_sort(
+        stmt,
+        sort,
+        desc,
+        {
+            "name": func.lower(Party.name),
+            "number": Party.number,
+            "contact_name": func.lower(Party.contact_name),
+            "email": func.lower(Party.email),
+            "default_currency": Party.default_currency,
+        },
+        unique=Party.id,
     )
     rows, total = await paginate(session, stmt, params)
     return Page(

@@ -13,6 +13,7 @@ import { EmptyState, ErrorState, TableSkeleton } from "@/components/erp/states";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge, Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/misc";
+import { SortTH, useSort } from "@/components/ui/sort";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { api, ApiError } from "@/lib/api";
 import type { GithubProxies, GithubProxy } from "@/lib/types";
@@ -164,12 +165,21 @@ export function ProxiesSection() {
     const match = (p: GithubProxy) => words.every((w) => `${p.label} ${p.address}`.toLowerCase().includes(w));
     return items.filter(match).sort((a, b) => b.tokens - a.tokens);
   }, [items, search]);
+  // Sorting orders all of them, then pages.
+  const table = useSort(shown, {
+    name: (p) => p.label,
+    address: (p) => p.address,
+    github: (p) => p.usage?.requests,
+    scraper: (p) => p.scraper?.requests || null,
+    status: (p) => (p.resting_until && new Date(p.resting_until) > now ? "Resting" : p.last_ok === null || p.last_ok === undefined ? null : p.last_ok ? "Working" : "Not working"),
+    tokens: (p) => p.tokens,
+  });
   const lastPage = Math.max(1, Math.ceil(shown.length / pageSize));
-  useEffect(() => setPage(1), [search, pageSize]);
+  useEffect(() => setPage(1), [search, pageSize, table.sort]);
   useEffect(() => {
     if (page > lastPage) setPage(lastPage); // a removed proxy can empty the last page
   }, [page, lastPage]);
-  const pageItems = shown.slice((page - 1) * pageSize, page * pageSize);
+  const pageItems = table.rows.slice((page - 1) * pageSize, page * pageSize);
 
   return (
     <section id="proxies" aria-label="Proxies" className="scroll-mt-20">
@@ -215,12 +225,12 @@ export function ProxiesSection() {
               <Table className="table-fixed">
                 <THead>
                   <TR>
-                    <TH style={{ width: 180 }}>Name</TH>
-                    <TH>Address</TH>
-                    <TH style={{ width: 250 }} title="How GitHub answered through it">GitHub, last 24 hours</TH>
-                    <TH style={{ width: 190 }} title="Requests the job scraper sent through it, in the scrapes of the last 24 hours">Job scraper, 24 hours</TH>
-                    <TH style={{ width: 230 }}>Status</TH>
-                    <TH style={{ width: 90 }} title="GitHub tokens whose requests go through it">Tokens</TH>
+                    <SortTH sort={table.head("name")} style={{ width: 180 }}>Name</SortTH>
+                    <SortTH sort={table.head("address")}>Address</SortTH>
+                    <SortTH sort={table.head("github")} style={{ width: 250 }} title="How GitHub answered through it">GitHub, last 24 hours</SortTH>
+                    <SortTH sort={table.head("scraper")} style={{ width: 190 }} title="Requests the job scraper sent through it, in the scrapes of the last 24 hours">Job scraper, 24 hours</SortTH>
+                    <SortTH sort={table.head("status")} style={{ width: 230 }}>Status</SortTH>
+                    <SortTH sort={table.head("tokens")} style={{ width: 90 }} title="GitHub tokens whose requests go through it">Tokens</SortTH>
                     <TH style={{ width: manage ? 96 : 56 }} />
                   </TR>
                 </THead>

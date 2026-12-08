@@ -4,14 +4,17 @@ from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import get_session
 from app.core.errors import Forbidden, NotFound
 from app.core.pagination import Page, PageParams, page_params, paginate
+from app.core.sorting import DescParam, SortParam, apply_sort
 from app.modules.auth.api import CurrentUser, current_user, require, require_any
+from app.modules.categories import api as categories
 from app.modules.employees import service
-from app.modules.employees.models import Employee
+from app.modules.employees.models import Department, Employee
 from app.modules.rbac.api import Scope
 
 router = APIRouter(tags=["employees"])
@@ -128,11 +131,29 @@ async def list_employees(
     status: Status | None = None,
     department_id: uuid.UUID | None = None,
     hired: bool | None = None,
+    sort: SortParam = None,
+    desc: DescParam = False,
     user: CurrentUser = Depends(require("employees.read")),
     session: AsyncSession = Depends(get_session),
 ) -> Page[EmployeeOut]:
     only_user, only_ids = await _scope_filter(session, user)
     stmt = service.list_stmt(q=q, status=status, department_id=department_id, only_user_id=only_user, hired=hired)
+    department = select(func.lower(Department.name)).where(Department.id == Employee.department_id).scalar_subquery()
+    stmt = apply_sort(
+        stmt,
+        sort,
+        desc,
+        {
+            "full_name": func.lower(Employee.full_name),
+            "number": Employee.number,
+            "dept": department,
+            "type": categories.name_sql(Employee.employment_type_category_id),
+            "start_date": Employee.start_date,
+            "status": Employee.status,
+            "user": Employee.user_id.is_not(None),
+        },
+        unique=Employee.id,
+    )
     if only_ids is not None:
         stmt = stmt.where(Employee.id.in_(only_ids))
     rows, total = await paginate(session, stmt, params)

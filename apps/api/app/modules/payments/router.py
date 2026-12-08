@@ -13,6 +13,7 @@ from app.core.errors import Forbidden, NotFound, ValidationFailed
 from app.core.exports import Format, export_response
 from app.core.idempotency import run_idempotent
 from app.core.pagination import Page, PageParams, page_params, paginate
+from app.core.sorting import DescParam, SortParam, apply_sort
 from app.modules.accounting import api as accounting
 from app.modules.attribution import api as attribution
 from app.modules.auth.api import CurrentUser, require, require_any
@@ -555,6 +556,8 @@ async def list_entries(
         str | None, Query(description="Comma-separated ledger accounts; a group includes its children")
     ] = None,
     format: Format = "json",
+    sort: SortParam = None,
+    desc: DescParam = False,
     user: CurrentUser = ReadOwnPayments,
     session: AsyncSession = Depends(get_session),
 ) -> Any:
@@ -582,6 +585,7 @@ async def list_entries(
         # Searching a hidden field would let a hire guess what it says.
         search_description=not (user.restricted),
     )
+    stmt = apply_sort(stmt, sort, desc, service.sorts(), unique=PaymentEntry.id)
     if format != "json":
         rows = list((await session.execute(stmt.limit(20000))).scalars())
         parties = await lookup.resolve(session, "party", (r.party_id for r in rows))

@@ -9,7 +9,8 @@ import { PROJECT_STATUS } from "@/components/projects/project-dialog";
 import { ProgressBar } from "@/components/projects/shared";
 import { Button } from "@/components/ui/button";
 import { Badge, Card, CardContent, CardHeader, CardTitle, Skeleton } from "@/components/ui/misc";
-import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
+import { SortTH, useSort } from "@/components/ui/sort";
+import { Table, TBody, TD, THead, TR } from "@/components/ui/table";
 import { api } from "@/lib/api";
 import { formatAmount } from "@/lib/money";
 import type { Page, PaymentEntry, Project, TaskProgress } from "@/lib/types";
@@ -59,6 +60,21 @@ export function HireOverview() {
   const open = known ? rows.reduce((n, p) => n + p.total - p.done, 0) : undefined;
   const overdue = known ? rows.reduce((n, p) => n + p.overdue, 0) : undefined;
   const active = projects.data?.filter((p) => p.status === "active").length;
+  const progressOf = (p: Project) => rows.find((x) => x.project_id === p.id);
+  const mine = useSort(projects.data, {
+    project: (p) => p.name,
+    manager: (p) => p.manager_name,
+    progress: (p) => p.completion_override ?? progressOf(p)?.percent ?? "0",
+    open: (p) => { const prog = progressOf(p); return prog ? prog.total - prog.done : 0; },
+    deadline: (p) => p.deadline,
+    status: (p) => PROJECT_STATUS[p.status]?.label,
+  });
+  const paid = useSort(payments.data, {
+    date: (pe) => pe.posting_date,
+    project: (pe) => pe.project_name,
+    amount: (pe) => pe.amount,
+    reference: (pe) => pe.reference_no,
+  });
 
   return (
     <>
@@ -79,10 +95,19 @@ export function HireOverview() {
             <p className="text-sm text-muted-foreground">No projects yet. A project appears here once you&apos;ve been connected to it.</p>
           ) : (
             <Table>
-              <THead><TR><TH>Project</TH><TH>Project manager</TH><TH>Progress</TH><TH className="text-right">Open tasks</TH><TH>Deadline</TH><TH>Status</TH></TR></THead>
+              <THead>
+                <TR>
+                  <SortTH sort={mine.head("project")}>Project</SortTH>
+                  <SortTH sort={mine.head("manager")}>Project manager</SortTH>
+                  <SortTH sort={mine.head("progress")}>Progress</SortTH>
+                  <SortTH sort={mine.head("open")} className="text-right">Open tasks</SortTH>
+                  <SortTH sort={mine.head("deadline")}>Deadline</SortTH>
+                  <SortTH sort={mine.head("status")}>Status</SortTH>
+                </TR>
+              </THead>
               <TBody>
-                {projects.data.map((p) => {
-                  const prog = rows.find((x) => x.project_id === p.id);
+                {mine.rows.map((p) => {
+                  const prog = progressOf(p);
                   return (
                     <TR key={p.id}>
                       <TD><Link href={`/projects/${p.id}`} className="font-medium hover:underline">{p.name}</Link></TD>
@@ -110,9 +135,16 @@ export function HireOverview() {
             <p className="text-sm text-muted-foreground">No payments yet.</p>
           ) : (
             <Table>
-              <THead><TR><TH>Date</TH><TH>Project</TH><TH className="text-right">Amount</TH><TH>Reference</TH></TR></THead>
+              <THead>
+                <TR>
+                  <SortTH sort={paid.head("date")}>Date</SortTH>
+                  <SortTH sort={paid.head("project")}>Project</SortTH>
+                  <SortTH sort={paid.head("amount")} className="text-right">Amount</SortTH>
+                  <SortTH sort={paid.head("reference")}>Reference</SortTH>
+                </TR>
+              </THead>
               <TBody>
-                {payments.data.map((pe) => (
+                {paid.rows.map((pe) => (
                   <TR key={pe.id}>
                     <TD className="text-sm"><Link href={`/accounting/payment-entries/${pe.id}`} className="hover:underline">{formatDate(pe.posting_date)}</Link></TD>
                     <TD className="text-sm">{pe.project_name ?? "—"}</TD>

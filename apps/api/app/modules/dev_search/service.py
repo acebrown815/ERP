@@ -541,6 +541,13 @@ SORTS: dict[str, tuple[Any, ...]] = {
     "followers": (DevCandidate.followers.desc(), DevCandidate.created_at.desc(), DevCandidate.id),
     "repos": (DevCandidate.public_repos.desc(), DevCandidate.created_at.desc(), DevCandidate.id),
     "name": (func.lower(func.coalesce(DevCandidate.name, DevCandidate.login)), DevCandidate.id),
+    # The other way round, for the list's column headers.
+    "name_desc": (func.lower(func.coalesce(DevCandidate.name, DevCandidate.login)).desc(), DevCandidate.id),
+    "followers_asc": (DevCandidate.followers.asc(), DevCandidate.created_at.desc(), DevCandidate.id),
+    "email": (func.lower(DevCandidate.email).asc().nulls_last(), DevCandidate.id),
+    "email_desc": (func.lower(DevCandidate.email).desc().nulls_last(), DevCandidate.id),
+    "location": (func.lower(DevCandidate.location).asc().nulls_last(), DevCandidate.id),
+    "location_desc": (func.lower(DevCandidate.location).desc().nulls_last(), DevCandidate.id),
 }
 
 

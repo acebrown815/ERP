@@ -10,5 +10,16 @@ from app.modules.categories.service import (
     set_config_default,
     validate_choice,
 )
+from app.modules.categories.sorting import name_sql
 
-__all__ = ["GROUPS", "by_system_key", "canonical_id", "find", "get", "seed", "set_config_default", "validate_choice"]
+__all__ = [
+    "GROUPS",
+    "by_system_key",
+    "canonical_id",
+    "find",
+    "get",
+    "name_sql",
+    "seed",
+    "set_config_default",
+    "validate_choice",
+]

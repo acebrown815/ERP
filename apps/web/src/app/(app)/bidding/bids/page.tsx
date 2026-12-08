@@ -18,8 +18,10 @@ import { KIND, type Kind, money, pct, STATUS, type Status, StatusBadge, won } fr
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { Badge, Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/misc";
-import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
+import { SortTH, useSort } from "@/components/ui/sort";
+import { Table, TBody, TD, THead, TR } from "@/components/ui/table";
 import { api, ApiError } from "@/lib/api";
+import { useServerSort } from "@/lib/server-sort";
 import type { DataState } from "@/lib/bidding";
 import type { Page, PlatformBid, PlatformBidGroup, PlatformBidOptions, PlatformBidStats } from "@/lib/types";
 import { cn, formatDate } from "@/lib/utils";
@@ -194,6 +196,16 @@ function Overview({ filters, onPlatform, onPerson, canAdd, onAdd }: { filters: F
 
 function Breakdown({ title, description, rows, onPick }: { title: string; description: string; rows: PlatformBidGroup[]; onPick: (id: string) => void }) {
   const max = Math.max(...rows.map((r) => r.bids), 1);
+  const table = useSort(rows, {
+    name: (r) => r.name,
+    bids: (r) => r.bids,
+    replied: (r) => (r.tracked ? r.replied : null),
+    interview: (r) => (r.tracked ? r.interview : null),
+    hired: (r) => (r.tracked ? r.hired : null),
+    response: (r) => r.response_rate,
+    // Amounts in different currencies are simply added: close enough to order by.
+    won: (r) => Object.values(r.won).reduce((n, v) => n + Math.max(0, Number(v) || 0), 0) || null,
+  });
   return (
     <Card>
       <CardHeader>
@@ -204,12 +216,13 @@ function Breakdown({ title, description, rows, onPick }: { title: string; descri
         <Table>
           <THead>
             <TR>
-              <TH>Name</TH><TH>Bids</TH><TH className="text-right">Replied</TH><TH className="text-right">Interview</TH><TH className="text-right">Hired</TH>
-              <TH className="text-right" title="Replied or further, of all bids">Response</TH><TH className="text-right">Won</TH>
+              <SortTH sort={table.head("name")}>Name</SortTH><SortTH sort={table.head("bids")}>Bids</SortTH><SortTH sort={table.head("replied")} className="text-right">Replied</SortTH>
+              <SortTH sort={table.head("interview")} className="text-right">Interview</SortTH><SortTH sort={table.head("hired")} className="text-right">Hired</SortTH>
+              <SortTH sort={table.head("response")} className="text-right" title="Replied or further, of all bids">Response</SortTH><SortTH sort={table.head("won")} className="text-right">Won</SortTH>
             </TR>
           </THead>
           <TBody>
-            {rows.map((r) => (
+            {table.rows.map((r) => (
               <TR key={r.id} className="cursor-pointer hover:bg-muted/50" onClick={() => onPick(r.id)}>
                 <TD className="font-medium">{r.name}</TD>
                 <TD>
@@ -240,9 +253,11 @@ function Bids({ filters, onEdit }: { filters: Filters; onEdit: (b: PlatformBid) 
   const [q, setQ] = useState("");
   const [status, setStatus] = useState("");
   const [kind, setKind] = useState("");
+  const sort = useServerSort(() => setPage(1));
   const bids = useQuery({
-    queryKey: ["platform-bids", "list", filters, page, q, status, kind],
-    queryFn: () => api.get<Page<PlatformBid>>("/platform-bids", { ...filters, page, page_size: 50, q: q || undefined, status: status || undefined, kind: kind || undefined }),
+    queryKey: ["platform-bids", "list", filters, page, q, status, kind, sort.params],
+    queryFn: () =>
+      api.get<Page<PlatformBid>>("/platform-bids", { ...filters, page, page_size: 50, q: q || undefined, status: status || undefined, kind: kind || undefined, ...sort.params }),
     placeholderData: keepPreviousData,
   });
   const move = useMutation({
@@ -256,9 +271,10 @@ function Bids({ filters, onEdit }: { filters: Filters; onEdit: (b: PlatformBid) 
   const columns = useMemo<ColumnDef<PlatformBid, unknown>[]>(
     () => [
       { accessorKey: "bid_date", header: "Date", cell: ({ row }) => <span className="tabular whitespace-nowrap">{formatDate(row.original.bid_date)}</span> },
-      { id: "person", header: "Person", cell: ({ row }) => row.original.employee_name },
+      { id: "person", header: "Person", accessorFn: (b) => b.employee_name, cell: ({ row }) => row.original.employee_name },
       {
         id: "platform",
+        accessorFn: (b) => b.platform_name,
         header: "Platform",
         cell: ({ row }) => (
           <span className="flex flex-col">
@@ -274,6 +290,7 @@ function Bids({ filters, onEdit }: { filters: Filters; onEdit: (b: PlatformBid) 
       },
       {
         id: "job",
+        accessorFn: (b) => b.title,
         header: "Job",
         cell: ({ row }) => (
           <span className="flex max-w-80 flex-col">
@@ -297,6 +314,7 @@ function Bids({ filters, onEdit }: { filters: Filters; onEdit: (b: PlatformBid) 
       },
       {
         id: "amount",
+        accessorFn: (b) => b.amount,
         header: () => <span className="block text-right">Amount</span>,
         cell: ({ row }) => (
           <span className="tabular block whitespace-nowrap text-right">
@@ -307,6 +325,7 @@ function Bids({ filters, onEdit }: { filters: Filters; onEdit: (b: PlatformBid) 
       },
       {
         id: "status",
+        accessorFn: (b) => b.status,
         header: "Status",
         cell: ({ row }) =>
           row.original.source === "job_board" ? (
@@ -354,6 +373,7 @@ function Bids({ filters, onEdit }: { filters: Filters; onEdit: (b: PlatformBid) 
         error={bids.error}
         getRowId={(b) => b.id}
         pagination={bids.data && { page, pageSize: 50, total: bids.data.total, onPageChange: setPage }}
+        sort={sort.prop}
         empty={<EmptyState title="No bids found" description="Try another period, platform, person or status." />}
       />
     </Card>

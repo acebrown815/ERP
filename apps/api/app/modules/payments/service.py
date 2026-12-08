@@ -13,6 +13,7 @@ from app.modules.accounting import api as accounting
 from app.modules.attribution import api as attribution
 from app.modules.audit import api as audit
 from app.modules.categories import api as categories
+from app.modules.parties import api as parties
 from app.modules.payments import posting
 from app.modules.payments.models import PaymentAccount, PaymentEntry
 from app.modules.salary import api as salary
@@ -331,6 +332,19 @@ def list_stmt(
             fields.append(PaymentEntry.description)
         stmt = stmt.where(or_(*(f.ilike(like) for f in fields)))
     return stmt
+
+
+def sorts() -> dict[str, Any]:
+    """What the payment list can be sorted by (core/sorting.py): its columns."""
+    P = parties.Party
+    return {
+        "posting_date": PaymentEntry.posting_date,
+        "number": PaymentEntry.number,
+        "party": select(func.lower(P.name)).where(P.id == PaymentEntry.party_id).scalar_subquery(),
+        # Drafts have no base amount yet: their own amount stands in.
+        "amount": func.coalesce(PaymentEntry.base_amount, PaymentEntry.amount),
+        "status": PaymentEntry.status,
+    }
 
 
 async def apply_fields(

@@ -10,6 +10,7 @@ import { ExportMenu } from "@/components/erp/export-menu";
 import { PageHeader } from "@/components/erp/page-header";
 import { EmptyState, ErrorState, TableSkeleton } from "@/components/erp/states";
 import { Card } from "@/components/ui/misc";
+import { SortTH, useSort } from "@/components/ui/sort";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { api } from "@/lib/api";
 import { lastDays, type Daily, type Range } from "@/lib/bidding";
@@ -24,6 +25,14 @@ export default function DailyReportPage() {
   });
   const r = q.data;
   const period = r && (r.date_from === r.date_to ? formatDate(r.date_from) : `${formatDate(r.date_from)} – ${formatDate(r.date_to)}`);
+  const table = useSort(r?.rows, {
+    employee: (x) => x.name,
+    applied: (x) => x.applied,
+    job_list: (x) => (x.applied ? x.in_job_list : null),
+    score: (x) => x.avg_score,
+    min: (x) => x.min_score,
+    max: (x) => x.max_score,
+  });
 
   return (
     <>
@@ -47,17 +56,17 @@ export default function DailyReportPage() {
               <Table>
                 <THead>
                   <TR>
-                    <TH>Employee</TH>
-                    <TH className="text-right">Applied</TH>
-                    <TH className="text-right">From job list</TH>
-                    <TH className="text-right">Avg score</TH>
-                    <TH className="text-right">Min</TH>
-                    <TH className="text-right">Max</TH>
+                    <SortTH sort={table.head("employee")}>Employee</SortTH>
+                    <SortTH sort={table.head("applied")} className="text-right">Applied</SortTH>
+                    <SortTH sort={table.head("job_list")} className="text-right">From job list</SortTH>
+                    <SortTH sort={table.head("score")} className="text-right">Avg score</SortTH>
+                    <SortTH sort={table.head("min")} className="text-right">Min</SortTH>
+                    <SortTH sort={table.head("max")} className="text-right">Max</SortTH>
                     <TH>Top resumes</TH>
                   </TR>
                 </THead>
                 <TBody>
-                  {r.rows.map((x) => (
+                  {table.rows.map((x) => (
                     <TR key={x.employee_id ?? x.name} className={x.applied === 0 ? "text-muted-foreground" : undefined}>
                       <TD>
                         {x.employee_id ? (

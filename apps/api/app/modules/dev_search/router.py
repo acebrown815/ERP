@@ -22,6 +22,7 @@ from app.core import lookup
 from app.core.db import get_session
 from app.core.errors import ValidationFailed, field_error
 from app.core.pagination import Page, PageParams, page_params, paginate
+from app.core.sorting import DescParam, SortParam, sort_items
 from app.modules.auth.api import CurrentUser, active_user_ids, get_user, require
 from app.modules.dev_search import contactout, importer, proxies, service, sheets
 from app.modules.dev_search.audit_log import record
@@ -234,10 +235,23 @@ async def list_everyones_tokens(
     return await _everyones_tokens(session, user)
 
 
+TOKEN_SORTS: dict[str, Any] = {
+    "owner": lambda t: t.owner_name,
+    "label": lambda t: t.label,
+    "github_login": lambda t: t.github_login,
+    "status": lambda t: t.status if t.owner_active else "~",  # an inactive owner's token: after every status
+    "proxy": lambda t: t.proxy_label,
+    "expires_at": lambda t: t.expires_at,
+    "last_used_at": lambda t: t.last_used_at,
+}
+
+
 @router.get("/tokens/everyone/page", response_model=Page[SharedTokenOut])
 async def page_everyones_tokens(
     q: Annotated[str | None, Query(max_length=200)] = None,
     params: PageParams = Depends(page_params),
+    sort: SortParam = None,
+    desc: DescParam = False,
     user: CurrentUser = User,
     session: AsyncSession = Depends(get_session),
 ) -> Page[SharedTokenOut]:
@@ -253,6 +267,7 @@ async def page_everyones_tokens(
                 for w in words
             )
         ]
+    rows = sort_items(rows, sort, desc, TOKEN_SORTS)
     items = rows[params.offset : params.offset + params.page_size]
     return Page(items=items, total=len(rows), page=params.page, page_size=params.page_size)
 
@@ -472,7 +487,19 @@ def _filter(
     has_website: bool | None = None,
     added_from: date | None = None,
     added_to: date | None = None,
-    sort: Literal["newest", "oldest", "followers", "repos", "name"] = "newest",
+    sort: Literal[
+        "newest",
+        "oldest",
+        "followers",
+        "followers_asc",
+        "repos",
+        "name",
+        "name_desc",
+        "email",
+        "email_desc",
+        "location",
+        "location_desc",
+    ] = "newest",
     # Any of: none / seen / contacted / replied / not_fit (by anyone, or as status_by), or "me:" + one (by me).
     status: Annotated[list[str] | None, Query(max_length=40)] = None,
     status_by: Literal["anyone", "me"] = "anyone",

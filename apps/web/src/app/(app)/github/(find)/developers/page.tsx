@@ -1,7 +1,7 @@
 "use client";
 
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { ColumnDef } from "@tanstack/react-table";
+import type { ColumnDef, SortingState } from "@tanstack/react-table";
 import { Download, FileSpreadsheet, Search, SlidersHorizontal, Trash2, Upload, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -117,7 +117,35 @@ const SORTS = [
   { value: "followers", label: "Most followers" },
   { value: "repos", label: "Most repositories" },
   { value: "name", label: "Name (A–Z)" },
+  { value: "name_desc", label: "Name (Z–A)" },
+  { value: "followers_asc", label: "Fewest followers" },
+  { value: "email", label: "Email (A–Z)" },
+  { value: "email_desc", label: "Email (Z–A)" },
+  { value: "location", label: "Location (A–Z)" },
+  { value: "location_desc", label: "Location (Z–A)" },
 ];
+/** The column headers sort through the same server sorts as the Sort menu: a column, and the other way round. */
+const HEADER_SORTS: Record<string, { asc: string; desc: string }> = {
+  developer: { asc: "name", desc: "name_desc" },
+  email: { asc: "email", desc: "email_desc" },
+  location: { asc: "location", desc: "location_desc" },
+  stats: { asc: "followers_asc", desc: "followers" },
+};
+
+function headerSort(sort: string): SortingState {
+  for (const [id, s] of Object.entries(HEADER_SORTS)) {
+    if (s.asc === sort) return [{ id, desc: false }];
+    if (s.desc === sort) return [{ id, desc: true }];
+  }
+  return [];
+}
+
+/** "" = the default (newest first), kept out of the address. */
+function sortParam(next: SortingState): string {
+  const s = next[0] && HEADER_SORTS[next[0].id];
+  return s ? (next[0]!.desc ? s.desc : s.asc) : "";
+}
+
 type EmailSource = "" | "profile" | "commit" | "contactout" | "csv";
 const SOURCES: { value: EmailSource; label: string; hint: string }[] = [
   { value: "", label: "All emails", hint: "Every developer" },
@@ -362,6 +390,7 @@ function Developers() {
       {
         header: "Developer",
         id: "developer",
+        accessorFn: (c) => c.name ?? c.login,
         cell: ({ row: { original: c } }) => (
           <div className="min-w-0">
             <div className="flex min-w-0 items-center gap-1.5">
@@ -378,6 +407,7 @@ function Developers() {
       {
         header: "Email",
         id: "email",
+        accessorFn: (c) => c.email,
         cell: ({ row: { original: c } }) => (
           <div className="min-w-0">
             <Clip text={c.email} href={`mailto:${c.email}`} newTab={false} />
@@ -419,10 +449,11 @@ function Developers() {
           </div>
         ),
       },
-      { header: "Location", id: "location", size: 140, cell: ({ row: { original: c } }) => <Clip text={c.location ?? "—"} /> },
+      { header: "Location", id: "location", accessorFn: (c) => c.location, size: 140, cell: ({ row: { original: c } }) => <Clip text={c.location ?? "—"} /> },
       {
         header: "GitHub",
         id: "stats",
+        accessorFn: (c) => c.followers,
         size: 120,
         cell: ({ row: { original: c } }) =>
           c.source !== "github" ? (
@@ -587,6 +618,7 @@ function Developers() {
             error={list.error}
             onRetry={() => list.refetch()}
             getRowId={(c) => c.id}
+            sort={{ value: headerSort(sort), onChange: (next) => set({ sort: sortParam(next) }) }}
             empty={
               <p className="py-8 text-center text-sm text-muted-foreground">
                 {anyFilter ? <>No developers match. <button type="button" className="underline" onClick={clearAll}>Clear the filters</button>.</> : <>No developers yet. <Link className="underline" href="/github/searches">Start a search</Link>.</>}

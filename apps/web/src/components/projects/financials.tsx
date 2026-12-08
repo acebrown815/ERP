@@ -7,7 +7,8 @@ import { num, PeriodChart, SERIES, TrendChart } from "@/components/charts/charts
 import { ErrorState, TableSkeleton } from "@/components/erp/states";
 import { shortLabel } from "@/components/reports/shared";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/misc";
-import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
+import { SortTH, useSort } from "@/components/ui/sort";
+import { Table, TBody, TD, THead, TR } from "@/components/ui/table";
 import { api } from "@/lib/api";
 import { formatAmount, sign } from "@/lib/money";
 import type { ProjectFinancials, ProjectTrend, TaskMoney } from "@/lib/types";
@@ -36,6 +37,12 @@ function TaskMoneyView({ projectId, currency }: { projectId: string; currency: s
     queryFn: () => api.get<TaskMoney[]>(`/projects/${projectId}/financials/tasks`),
   });
   const rows = q.data ?? [];
+  const table = useSort(rows, {
+    task: (r) => (r.task_id ? r.title : null),
+    received: (r) => r.received,
+    paid: (r) => r.paid,
+    payments: (r) => r.payments,
+  });
   if (!rows.length) return null;
   const anyPaid = rows.some((r) => sign(r.paid) > 0);
   return (
@@ -48,14 +55,14 @@ function TaskMoneyView({ projectId, currency }: { projectId: string; currency: s
         <Table>
           <THead>
             <TR>
-              <TH>Task</TH>
-              <TH className="text-right">Received</TH>
-              {anyPaid && <TH className="text-right">Paid</TH>}
-              <TH className="text-right">Payments</TH>
+              <SortTH sort={table.head("task")}>Task</SortTH>
+              <SortTH sort={table.head("received")} className="text-right">Received</SortTH>
+              {anyPaid && <SortTH sort={table.head("paid")} className="text-right">Paid</SortTH>}
+              <SortTH sort={table.head("payments")} className="text-right">Payments</SortTH>
             </TR>
           </THead>
           <TBody>
-            {rows.map((r) => (
+            {table.rows.map((r) => (
               <TR key={r.task_id ?? "none"}>
                 <TD>
                   {r.task_id ? (

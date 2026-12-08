@@ -14,8 +14,10 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Checkbox, Input } from "@/components/ui/input";
 import { Badge, Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/misc";
+import { SortTH, useSort } from "@/components/ui/sort";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { api, ApiError } from "@/lib/api";
+import { useServerSortHead } from "@/lib/server-sort";
 import type { JobScrapeLogEntry, JobScrapeOverview, JobScrapeRun, JobScrapeRunDetail, JobScrapeSettings, Page } from "@/lib/types";
 import { formatDateTime } from "@/lib/utils";
 
@@ -136,11 +138,18 @@ function Proxies({ run }: { run: JobScrapeRun }) {
       resting: (p.resting_for as string[] | undefined) ?? [],
     }))
     .sort((a, b) => b.blocked + b.failed - (a.blocked + a.failed) || b.resting.length - a.resting.length || b.requests - a.requests);
+  const troubled = stats.filter((p) => p.blocked || p.failed || p.resting.length);
+  const shown = all ? stats : troubled.slice(0, 5);
+  const table = useSort(shown, {
+    through: (p) => p.label,
+    requests: (p) => p.requests,
+    refused: (p) => p.blocked,
+    failed: (p) => p.failed,
+    resting: (p) => p.resting.length || null,
+  });
   if (!stats.length) return <p className="rounded-md border p-4 text-sm text-muted-foreground">Not started yet.</p>;
   const sum = (k: "requests" | "blocked" | "failed") => stats.reduce((t, p) => t + p[k], 0);
   const resting = stats.filter((p) => p.resting.length).length;
-  const troubled = stats.filter((p) => p.blocked || p.failed || p.resting.length);
-  const shown = all ? stats : troubled.slice(0, 5);
   return (
     <div className="flex flex-col gap-2 rounded-md border p-3 text-sm">
       <p className="flex flex-wrap gap-x-3 gap-y-1">
@@ -162,15 +171,15 @@ function Proxies({ run }: { run: JobScrapeRun }) {
             <Table>
               <THead className="sticky top-0 bg-background">
                 <TR>
-                  <TH>Through</TH>
-                  <TH className="text-right">Requests</TH>
-                  <TH className="text-right">Refused</TH>
-                  <TH className="text-right">Failed</TH>
-                  <TH>Resting for</TH>
+                  <SortTH sort={table.head("through")}>Through</SortTH>
+                  <SortTH sort={table.head("requests")} className="text-right">Requests</SortTH>
+                  <SortTH sort={table.head("refused")} className="text-right">Refused</SortTH>
+                  <SortTH sort={table.head("failed")} className="text-right">Failed</SortTH>
+                  <SortTH sort={table.head("resting")}>Resting for</SortTH>
                 </TR>
               </THead>
               <TBody>
-                {shown.map((p) => (
+                {table.rows.map((p) => (
                   <TR key={p.key}>
                     <TD className="max-w-40 truncate py-1.5 font-medium" title={p.label}>{p.label}</TD>
                     <TD className="tabular py-1.5 text-right">{n(p.requests)}</TD>
@@ -421,9 +430,11 @@ function SettingsCard({ o }: { o: JobScrapeOverview }) {
 function RunsHistory({ names }: { names: Record<string, string> }) {
   const [page, setPage] = useState(1);
   const [open, setOpen] = useState<JobScrapeRun | null>(null);
+  const sort = useServerSortHead<"started" | "by" | "status" | "took">(() => setPage(1));
   const runs = useQuery({
-    queryKey: ["job-scrape", "history", page],
-    queryFn: () => api.get<Page<JobScrapeRun>>("/job-scrape/runs", { page, page_size: 10 }),
+    queryKey: ["job-scrape", "history", page, sort.params],
+    queryFn: () =>
+      api.get<Page<JobScrapeRun>>("/job-scrape/runs", { page, page_size: 10, ...sort.params }),
   });
   const r = runs.data;
   if (!r || r.total === 0) return null;
@@ -435,7 +446,7 @@ function RunsHistory({ names }: { names: Record<string, string> }) {
       <CardContent className="p-0">
         <Table>
           <THead>
-            <TR><TH>Started</TH><TH>By</TH><TH>Status</TH><TH>Sites</TH><TH className="text-right">Saved</TH><TH className="text-right">Problems</TH><TH>Took</TH><TH /></TR>
+            <TR><SortTH sort={sort.head("started", true)}>Started</SortTH><SortTH sort={sort.head("by")}>By</SortTH><SortTH sort={sort.head("status")}>Status</SortTH><TH>Sites</TH><TH className="text-right">Saved</TH><TH className="text-right">Problems</TH><SortTH sort={sort.head("took", true)}>Took</SortTH><TH /></TR>
           </THead>
           <TBody>
             {r.items.map((x) => (

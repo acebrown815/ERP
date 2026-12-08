@@ -15,13 +15,14 @@ import { Gantt } from "@/components/projects/gantt";
 import { ProjectHistoryView } from "@/components/projects/history";
 import { KanbanBoard } from "@/components/projects/kanban";
 import { ProjectDialog, ProjectStatusBadge } from "@/components/projects/project-dialog";
-import { isOverdue, PriorityLabel, ProgressBar, ProjectSelect, TASK_STATUSES, TaskStatusBadge } from "@/components/projects/shared";
+import { isOverdue, PriorityLabel, ProgressBar, ProjectSelect, TASK_SORTERS, TASK_STATUSES, TaskStatusBadge } from "@/components/projects/shared";
 import { TaskPanel } from "@/components/projects/task-panel";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input, Select } from "@/components/ui/input";
 import { Badge, Card, CardContent, CardHeader, CardTitle } from "@/components/ui/misc";
-import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
+import { SortTH, useSort } from "@/components/ui/sort";
+import { Table, TBody, TD, THead, TR } from "@/components/ui/table";
 import { api, ApiError } from "@/lib/api";
 import { formatAmount } from "@/lib/money";
 import { useCan, useMe } from "@/lib/session";
@@ -174,6 +175,7 @@ function TaskList({ projectId, canCreate, onOpen }: { projectId: string; canCrea
   });
   const order = Object.fromEntries(TASK_STATUSES.map((s, i) => [s.key, i]));
   const rows = [...(tasks.data ?? [])].sort((a, b) => (order[a.status] ?? 0) - (order[b.status] ?? 0) || (a.due_date ?? "9").localeCompare(b.due_date ?? "9"));
+  const table = useSort(rows, TASK_SORTERS);
   return (
     <Card>
       <div className="flex flex-col gap-2 border-b p-3 sm:flex-row sm:items-center">
@@ -186,9 +188,17 @@ function TaskList({ projectId, canCreate, onOpen }: { projectId: string; canCrea
       </div>
       {!tasks.data ? <TableSkeleton /> : rows.length === 0 ? <p className="p-6 text-sm text-muted-foreground">No tasks.</p> : (
         <Table>
-          <THead><TR><TH>Task</TH><TH>Status</TH><TH>Assignees</TH><TH>Due</TH><TH className="text-right">Hours</TH></TR></THead>
+          <THead>
+            <TR>
+              <SortTH sort={table.head("task")}>Task</SortTH>
+              <SortTH sort={table.head("status")}>Status</SortTH>
+              <SortTH sort={table.head("assignees")}>Assignees</SortTH>
+              <SortTH sort={table.head("due")}>Due</SortTH>
+              <SortTH sort={table.head("hours")} className="text-right">Hours</SortTH>
+            </TR>
+          </THead>
           <TBody>
-            {rows.map((t) => (
+            {table.rows.map((t) => (
               <TR key={t.id} className="cursor-pointer" onClick={() => onOpen(t.id)}>
                 <TD>
                   <span className={cn("font-medium", t.parent_task_id && "pl-4")}>{t.title}</span>

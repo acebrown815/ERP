@@ -8,12 +8,13 @@ import { Suspense, useState } from "react";
 
 import { PageHeader } from "@/components/erp/page-header";
 import { TableSkeleton } from "@/components/erp/states";
-import { isOverdue, PriorityLabel, TASK_STATUSES, TaskStatusBadge } from "@/components/projects/shared";
+import { isOverdue, PriorityLabel, TASK_SORTERS, TASK_STATUSES, TaskStatusBadge } from "@/components/projects/shared";
 import { TaskPanel } from "@/components/projects/task-panel";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { Card } from "@/components/ui/misc";
-import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
+import { SortTH, useSort } from "@/components/ui/sort";
+import { Table, TBody, TD, THead, TR } from "@/components/ui/table";
 import { api } from "@/lib/api";
 import { useCan } from "@/lib/session";
 import { formatAmount } from "@/lib/money";
@@ -42,6 +43,7 @@ function TasksList() {
     placeholderData: keepPreviousData,
   });
   const rows = [...(tasks.data ?? [])].sort((a, b) => (a.due_date ?? "9999").localeCompare(b.due_date ?? "9999"));
+  const table = useSort(rows, TASK_SORTERS);
   return (
     <>
       <PageHeader
@@ -66,9 +68,18 @@ function TasksList() {
           <p className="p-6 text-sm text-muted-foreground">{who === "me" ? "Nothing assigned to you." : "No tasks."}</p>
         ) : (
           <Table>
-            <THead><TR><TH>Task</TH><TH>Project</TH><TH>Status</TH><TH>Assignees</TH><TH>Due</TH><TH className="text-right">Hours</TH></TR></THead>
+            <THead>
+              <TR>
+                <SortTH sort={table.head("task")}>Task</SortTH>
+                <SortTH sort={table.head("project")}>Project</SortTH>
+                <SortTH sort={table.head("status")}>Status</SortTH>
+                <SortTH sort={table.head("assignees")}>Assignees</SortTH>
+                <SortTH sort={table.head("due")}>Due</SortTH>
+                <SortTH sort={table.head("hours")} className="text-right">Hours</SortTH>
+              </TR>
+            </THead>
             <TBody>
-              {rows.map((t) => (
+              {table.rows.map((t) => (
                 <TR key={t.id} className="cursor-pointer" onClick={() => setOpen(t)}>
                   <TD><span className="font-medium">{t.title}</span><span className="block font-mono text-xs text-muted-foreground">{t.number}</span></TD>
                   <TD className="text-sm">

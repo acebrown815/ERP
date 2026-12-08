@@ -16,6 +16,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input, Select } from "@/components/ui/input";
 import { Badge, Card, CardContent } from "@/components/ui/misc";
+import { SortTH, useSort } from "@/components/ui/sort";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { api, ApiError } from "@/lib/api";
 import { formatAmount, sign, subtract, sum } from "@/lib/money";
@@ -168,6 +169,19 @@ export default function SalaryBoardPage() {
     },
     onError: (err) => toast.error(errorText(err)),
   });
+  const table = useSort(board.data?.rows, {
+    employee: (r) => r.employee_name,
+    revenue: (r) => r.gross_revenue,
+    expenses: (r) => r.expenses,
+    net: (r) => r.revenue,
+    rate: (r) => (r.formula_name ? r.rate : null),
+    formula: (r) => r.formula_amount,
+    adjustments: (r) => r.adjustments_total,
+    calculated: (r) => r.calculated,
+    paid: (r) => r.paid,
+    status: (r) => r.status,
+    balance: (r) => r.balance,
+  });
 
   if (periods.isError) return <ErrorState error={periods.error} onRetry={() => periods.refetch()} />;
   const b = board.data;
@@ -230,22 +244,22 @@ export default function SalaryBoardPage() {
             <THead>
               <TR>
                 <TH className="w-8" />
-                <TH>Employee</TH>
-                <TH className="text-right">Revenue</TH>
-                <TH className="text-right" title="Expenses tagged to the employee">Expenses</TH>
-                <TH className="text-right" title="Revenue minus expenses: what the formula is applied to">Net</TH>
-                <TH className="text-right">Rate</TH>
-                <TH className="text-right">Formula</TH>
-                <TH className="text-right">Adjustments</TH>
-                <TH className="text-right">Calculated</TH>
-                <TH className="text-right">Paid</TH>
-                <TH>Status</TH>
-                <TH className="text-right" title="All periods, as of today">Balance</TH>
+                <SortTH sort={table.head("employee")}>Employee</SortTH>
+                <SortTH sort={table.head("revenue")} className="text-right">Revenue</SortTH>
+                <SortTH sort={table.head("expenses")} className="text-right" title="Expenses tagged to the employee">Expenses</SortTH>
+                <SortTH sort={table.head("net")} className="text-right" title="Revenue minus expenses: what the formula is applied to">Net</SortTH>
+                <SortTH sort={table.head("rate")} className="text-right">Rate</SortTH>
+                <SortTH sort={table.head("formula")} className="text-right">Formula</SortTH>
+                <SortTH sort={table.head("adjustments")} className="text-right">Adjustments</SortTH>
+                <SortTH sort={table.head("calculated")} className="text-right">Calculated</SortTH>
+                <SortTH sort={table.head("paid")} className="text-right">Paid</SortTH>
+                <SortTH sort={table.head("status")}>Status</SortTH>
+                <SortTH sort={table.head("balance")} className="text-right" title="All periods, as of today">Balance</SortTH>
                 <TH className="w-px" />
               </TR>
             </THead>
             <TBody>
-              {b.rows.map((r) => {
+              {table.rows.map((r) => {
                 const expanded = open.has(r.employee_id);
                 const due = subtract(r.calculated, r.paid);
                 const payDue = sign(due) > 0;

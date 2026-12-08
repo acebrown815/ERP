@@ -10,7 +10,8 @@ import { ExportMenu } from "@/components/erp/export-menu";
 import { PageHeader } from "@/components/erp/page-header";
 import { EmptyState, ErrorState, TableSkeleton } from "@/components/erp/states";
 import { Badge, Card, CardContent } from "@/components/ui/misc";
-import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
+import { SortTH, useSort } from "@/components/ui/sort";
+import { Table, TBody, TD, THead, TR } from "@/components/ui/table";
 import { api } from "@/lib/api";
 import { formatAmount, sum } from "@/lib/money";
 import { useMe } from "@/lib/session";
@@ -35,6 +36,18 @@ export default function HiredManagersPage() {
     placeholderData: keepPreviousData,
   });
   const r = q.data;
+  // Sorted rows stay grouped by hire: each hire's group sits where its first row lands.
+  const table = useSort(r?.rows, {
+    hire: (row) => row.hire_name,
+    manager: (row) => row.manager_name,
+    projects: (row) => row.projects,
+    tasks: (row) => row.tasks_completed,
+    open: (row) => row.tasks_open,
+    overdue: (row) => row.tasks_overdue,
+    activity: (row) => row.last_activity,
+    paid: (row) => row.paid,
+    net: (row) => (row.manager_id ? row.manager_net_revenue : null),
+  });
   return (
     <>
       <PageHeader
@@ -50,19 +63,19 @@ export default function HiredManagersPage() {
           <Table>
             <THead>
               <TR>
-                <TH>Hire</TH>
-                <TH>Project manager</TH>
-                <TH className="text-right">Projects</TH>
-                <TH className="text-right" title="Created and completed in the selected dates">Tasks done / added</TH>
-                <TH className="text-right" title="Right now, whatever the dates">Open</TH>
-                <TH className="text-right" title="Right now, whatever the dates">Overdue</TH>
-                <TH>Last activity</TH>
-                <TH className="text-right">Paid</TH>
-                <TH className="text-right" title="Their revenue in the selected dates, after expenses such as this hire">Manager&apos;s net revenue</TH>
+                <SortTH sort={table.head("hire")}>Hire</SortTH>
+                <SortTH sort={table.head("manager")}>Project manager</SortTH>
+                <SortTH sort={table.head("projects")} className="text-right">Projects</SortTH>
+                <SortTH sort={table.head("tasks")} className="text-right" title="Created and completed in the selected dates">Tasks done / added</SortTH>
+                <SortTH sort={table.head("open")} className="text-right" title="Right now, whatever the dates">Open</SortTH>
+                <SortTH sort={table.head("overdue")} className="text-right" title="Right now, whatever the dates">Overdue</SortTH>
+                <SortTH sort={table.head("activity")}>Last activity</SortTH>
+                <SortTH sort={table.head("paid")} className="text-right">Paid</SortTH>
+                <SortTH sort={table.head("net")} className="text-right" title="Their revenue in the selected dates, after expenses such as this hire">Manager&apos;s net revenue</SortTH>
               </TR>
             </THead>
             <TBody>
-              {groupByHire(r.rows).map(({ hireId, rows }) => (
+              {groupByHire(table.rows).map(({ hireId, rows }) => (
                 <Fragment key={hireId}>
                   {rows.map((row) => (
                     <TR key={`${row.hire_id}-${row.manager_id ?? "none"}`}>

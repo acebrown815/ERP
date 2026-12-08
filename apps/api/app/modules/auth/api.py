@@ -11,6 +11,7 @@ from app.modules.auth.service import (
     password_from_mailbox,
     use_mailbox_sign_in,
 )
+from app.modules.auth.sorting import user_name_sql
 
 __all__ = [
     "CurrentUser",
@@ -25,4 +26,5 @@ __all__ = [
     "require",
     "require_any",
     "use_mailbox_sign_in",
+    "user_name_sql",
 ]

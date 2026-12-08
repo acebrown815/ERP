@@ -5,7 +5,8 @@ import { useQuery } from "@tanstack/react-query";
 import { Select } from "@/components/ui/input";
 import { Badge } from "@/components/ui/misc";
 import { api } from "@/lib/api";
-import type { Page, Project } from "@/lib/types";
+import type { Sorter } from "@/lib/sort";
+import type { Page, Project, Task } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 export const TASK_STATUSES = [
@@ -18,6 +19,19 @@ export const TASK_STATUSES = [
 
 
 export const STATUS_LABEL: Record<string, string> = Object.fromEntries(TASK_STATUSES.map((s) => [s.key, s.label]));
+
+const STATUS_ORDER: Record<string, number> = Object.fromEntries(TASK_STATUSES.map((s, i) => [s.key, i]));
+
+/** Click-to-sort columns of a task table. */
+export const TASK_SORTERS = {
+  task: (t: Task) => t.title,
+  project: (t: Task) => t.project_name,
+  // Workflow order. Negated because figures sort biggest first on the first click: backlog → done.
+  status: (t: Task) => (t.status in STATUS_ORDER ? -STATUS_ORDER[t.status]! : null),
+  assignees: (t: Task) => t.assignees[0]?.name,
+  due: (t: Task) => t.due_date,
+  hours: (t: Task) => t.logged_hours,
+} satisfies Record<string, Sorter<Task>>;
 
 const STATUS_VARIANT: Record<string, "default" | "muted" | "warning" | "success"> = {
   backlog: "muted",

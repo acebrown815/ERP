@@ -12,6 +12,7 @@ import { shortLabel } from "@/components/reports/shared";
 import { StatusBadge } from "@/components/payments/entry-view";
 import { HireOverview } from "@/components/hired/hire-overview";
 import { Button } from "@/components/ui/button";
+import { SortTH, useSort } from "@/components/ui/sort";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle, Skeleton } from "@/components/ui/misc";
 import { api, ApiError } from "@/lib/api";
@@ -209,6 +210,14 @@ function AssetsByCurrency({ holdings }: { holdings: Holdings }) {
   const base = holdings.base_currency;
   const shown = holdings.currencies.filter((c) => sign(c.units) !== 0 || sign(c.book_value) !== 0);
   const totalDiff = subtract(holdings.market_total, holdings.book_total);
+  const table = useSort(shown, {
+    currency: (c) => c.currency,
+    units: (c) => c.units,
+    rate: (c) => (c.currency === base ? null : c.rate),
+    market: (c) => c.market_value,
+    book: (c) => c.book_value,
+    diff: (c) => (c.market_value != null ? subtract(c.market_value, c.book_value) : null),
+  });
   const toggle = (code: string) =>
     setOpen((s) => {
       const n = new Set(s);
@@ -236,16 +245,16 @@ function AssetsByCurrency({ holdings }: { holdings: Holdings }) {
             <THead>
               <TR>
                 <TH className="w-8" />
-                <TH>Currency</TH>
-                <TH className="text-right">Amount held</TH>
-                <TH className="text-right">Rate</TH>
-                <TH className="text-right">At today&apos;s rate ({base})</TH>
-                <TH className="text-right">As recorded ({base})</TH>
-                <TH className="text-right">Difference</TH>
+                <SortTH sort={table.head("currency")}>Currency</SortTH>
+                <SortTH sort={table.head("units")} className="text-right">Amount held</SortTH>
+                <SortTH sort={table.head("rate")} className="text-right">Rate</SortTH>
+                <SortTH sort={table.head("market")} className="text-right">At today&apos;s rate ({base})</SortTH>
+                <SortTH sort={table.head("book")} className="text-right">As recorded ({base})</SortTH>
+                <SortTH sort={table.head("diff")} className="text-right">Difference</SortTH>
               </TR>
             </THead>
             <TBody>
-              {shown.map((c) => {
+              {table.rows.map((c) => {
                 const expanded = open.has(c.currency);
                 const diff = c.market_value != null ? subtract(c.market_value, c.book_value) : null;
                 const precision = currencyPrecision(currencies.data, c.currency);

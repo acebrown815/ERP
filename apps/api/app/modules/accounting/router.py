@@ -5,7 +5,7 @@ from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import lookup
@@ -15,6 +15,7 @@ from app.core.exports import Format, export_response
 from app.core.idempotency import run_idempotent
 from app.core.money import quantize
 from app.core.pagination import Page, PageParams, page_params, paginate
+from app.core.sorting import DescParam, SortParam, apply_sort
 from app.modules.accounting import reports, service
 from app.modules.accounting.models import ACCOUNT_TYPES, Account, JournalEntry, JournalLine
 from app.modules.auth.api import CurrentUser, require, require_any
@@ -391,10 +392,30 @@ async def list_journal_entries(
     date_from: date | None = Query(default=None, alias="from"),
     date_to: date | None = Query(default=None, alias="to"),
     q: Annotated[str | None, Query(max_length=40)] = None,
+    sort: SortParam = None,
+    desc: DescParam = False,
     _: CurrentUser = Depends(require_any("journals.post", "reports.financial")),
     session: AsyncSession = Depends(get_session),
 ) -> Page[JournalOut]:
     stmt = select(JournalEntry).order_by(JournalEntry.posting_date.desc(), JournalEntry.number.desc())
+    total_base = (
+        select(func.sum(JournalLine.debit_base))
+        .where(JournalLine.journal_entry_id == JournalEntry.id)
+        .correlate(JournalEntry)
+        .scalar_subquery()
+    )
+    stmt = apply_sort(
+        stmt,
+        sort,
+        desc,
+        {
+            "posting_date": JournalEntry.posting_date,
+            "number": JournalEntry.number,
+            "entry_type": JournalEntry.entry_type,
+            "total": total_base,
+        },
+        unique=JournalEntry.id,
+    )
     if entry_type:
         stmt = stmt.where(JournalEntry.entry_type == entry_type)
     if date_from:

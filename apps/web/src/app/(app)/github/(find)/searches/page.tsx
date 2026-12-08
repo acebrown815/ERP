@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Select, Textarea } from "@/components/ui/input";
 import { Badge, Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/misc";
+import { SortTH, useSort } from "@/components/ui/sort";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { api, ApiError } from "@/lib/api";
 import { tokensNotice } from "@/lib/github-tokens";
@@ -460,6 +461,13 @@ function DuplicateDialog({ check, pending, onCancel, onConfirm }: { check: DevDu
 function AllRuns({ runs, total }: { runs: DevSearchRun[]; total: number }) {
   const act = useRunAction();
   const [activity, setActivity] = useState<DevSearchRun | null>(null);
+  const table = useSort(runs, {
+    by: (r) => r.user_name,
+    conditions: (r) => r.locations.length * r.keywords.length,
+    status: (r) => r.status,
+    progress: (r) => (r.searches_total ? r.searches_done / r.searches_total : null),
+    found: (r) => r.saved,
+  });
   if (runs.length === 0) return null;
   return (
     <Card>
@@ -473,16 +481,16 @@ function AllRuns({ runs, total }: { runs: DevSearchRun[]; total: number }) {
         <Table className="table-fixed">
           <THead>
             <TR>
-              <TH>Started by</TH>
-              <TH>Conditions</TH>
-              <TH style={{ width: 120 }}>Status</TH>
-              <TH style={{ width: 150 }}>Progress</TH>
-              <TH style={{ width: 80 }} className="text-right">Found</TH>
+              <SortTH sort={table.head("by")}>Started by</SortTH>
+              <SortTH sort={table.head("conditions")}>Conditions</SortTH>
+              <SortTH sort={table.head("status")} style={{ width: 120 }}>Status</SortTH>
+              <SortTH sort={table.head("progress")} style={{ width: 150 }}>Progress</SortTH>
+              <SortTH sort={table.head("found")} style={{ width: 80 }} className="text-right">Found</SortTH>
               <TH style={{ width: 150 }} />
             </TR>
           </THead>
           <TBody>
-            {runs.map((r) => {
+            {table.rows.map((r) => {
               const conditions = `${r.locations.join(", ")} × ${r.keywords.join(", ")}`;
               return (
                 <TR key={r.id}>

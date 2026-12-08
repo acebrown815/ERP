@@ -18,6 +18,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input, Select, Textarea } from "@/components/ui/input";
 import { Badge, Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/misc";
+import { SortTH, useSort } from "@/components/ui/sort";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { api, ApiError } from "@/lib/api";
 import { useCan } from "@/lib/session";
@@ -192,6 +193,13 @@ function FormulaView({ id }: { id: string }) {
     onError: (err) => toast.error(errorText(err)),
   });
 
+  const assignments = useSort(f?.assignments, {
+    employee: (a) => a.employee_name,
+    from: (a) => a.effective_from,
+    until: (a) => a.effective_to ?? "9999-12-31", // ongoing: the latest
+    notes: (a) => a.notes,
+  });
+
   if (q.isError) return <ErrorState error={q.error} onRetry={() => q.refetch()} />;
   if (!f) return <TableSkeleton />;
   const shown = f.versions.find((v) => v.id === versionId) ?? f.current ?? f.versions[0];
@@ -272,9 +280,17 @@ function FormulaView({ id }: { id: string }) {
             <p className="text-sm text-muted-foreground">Nobody yet.{manage && " Assign employees so their revenue turns into salary."}</p>
           ) : (
             <Table>
-              <THead><TR><TH>Employee</TH><TH>From</TH><TH>Until</TH><TH>Notes</TH>{manage && <TH className="w-px" />}</TR></THead>
+              <THead>
+                <TR>
+                  <SortTH sort={assignments.head("employee")}>Employee</SortTH>
+                  <SortTH sort={assignments.head("from")}>From</SortTH>
+                  <SortTH sort={assignments.head("until")}>Until</SortTH>
+                  <SortTH sort={assignments.head("notes")}>Notes</SortTH>
+                  {manage && <TH className="w-px" />}
+                </TR>
+              </THead>
               <TBody>
-                {f.assignments.map((a) => (
+                {assignments.rows.map((a) => (
                   <TR key={a.id}>
                     <TD><Link className="font-medium hover:underline" href={`/employees/${a.employee_id}`}>{a.employee_name}</Link></TD>
                     <TD>{formatDate(a.effective_from)}</TD>

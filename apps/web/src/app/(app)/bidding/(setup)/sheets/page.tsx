@@ -14,6 +14,7 @@ import { download, templateCsv } from "@/components/platform-bids/shared";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/input";
 import { Badge, Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/misc";
+import { SortTH, useSort } from "@/components/ui/sort";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { api, ApiError } from "@/lib/api";
 import type { SourceState, Sources } from "@/lib/bidding";
@@ -65,6 +66,16 @@ function SheetTabs({ tabs }: { tabs: Sources["tabs"] }) {
   });
   const o = options.data;
   const byTab = new Map((assigned.data ?? []).map((a) => [a.tab_name.trim().toLowerCase(), a]));
+  const table = useSort(tabs, {
+    tab: (t) => t.name,
+    employee: (t) => t.employee_name,
+    platform: (t) => {
+      const id = byTab.get(t.name.trim().toLowerCase())?.platform_id ?? o?.job_boards_id;
+      return o?.platforms.find((p) => p.id === id)?.name;
+    },
+    rows: (t) => t.applied,
+    last: (t) => t.last_date,
+  });
   const missing = (assigned.data ?? []).filter((a) => !tabs.some((t) => t.name.trim().toLowerCase() === a.tab_name.trim().toLowerCase()));
   return (
     <Card className="overflow-x-auto">
@@ -83,10 +94,16 @@ function SheetTabs({ tabs }: { tabs: Sources["tabs"] }) {
       </CardHeader>
       <Table>
         <THead>
-          <TR><TH>Tab</TH><TH>Employee</TH><TH>Platform</TH><TH className="text-right">Rows</TH><TH>Last bid</TH></TR>
+          <TR>
+            <SortTH sort={table.head("tab")}>Tab</SortTH>
+            <SortTH sort={table.head("employee")}>Employee</SortTH>
+            <SortTH sort={table.head("platform")}>Platform</SortTH>
+            <SortTH sort={table.head("rows")} className="text-right">Rows</SortTH>
+            <SortTH sort={table.head("last")}>Last bid</SortTH>
+          </TR>
         </THead>
         <TBody>
-          {tabs.map((t) => {
+          {table.rows.map((t) => {
             const a = byTab.get(t.name.trim().toLowerCase());
             return (
               <TR key={t.name}>

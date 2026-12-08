@@ -18,6 +18,7 @@ import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { Card } from "@/components/ui/misc";
 import { api } from "@/lib/api";
+import { useServerSort } from "@/lib/server-sort";
 import { formatAmount, formatShort, sign } from "@/lib/money";
 import { currencyPrecision, useAccounts, useCompany, useCurrencies, useEmployees, useParty, usePaymentAccounts } from "@/lib/queries";
 import { useCan, useMe } from "@/lib/session";
@@ -79,9 +80,10 @@ function PaymentEntriesList() {
     setPage(1);
   };
 
+  const sort = useServerSort(() => setPage(1));
   const entries = useQuery({
-    queryKey: ["payment-entries", page, filters],
-    queryFn: () => api.get<Page<PaymentEntry>>("/payment-entries", { page, page_size: PAGE_SIZE, ...filters }),
+    queryKey: ["payment-entries", page, filters, sort.params],
+    queryFn: () => api.get<Page<PaymentEntry>>("/payment-entries", { page, page_size: PAGE_SIZE, ...filters, ...sort.params }),
     placeholderData: keepPreviousData,
   });
   const totals = useQuery({
@@ -323,6 +325,7 @@ function PaymentEntriesList() {
           onRetry={() => entries.refetch()}
           getRowId={(e) => e.id}
           pagination={entries.data && { page, pageSize: PAGE_SIZE, total: entries.data.total, onPageChange: setPage }}
+          sort={sort.prop}
           empty={
             <EmptyState
               title="No payments yet"

@@ -13,6 +13,7 @@ import { EmptyState, ErrorState, TableSkeleton } from "@/components/erp/states";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge, Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/misc";
+import { SortTH, useSort } from "@/components/ui/sort";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { api, ApiError } from "@/lib/api";
 import type { Page, SheetExport, SheetWebhook } from "@/lib/types";
@@ -75,6 +76,21 @@ export default function SheetsPage() {
   const [error, setError] = useState<string | undefined>();
   const [removing, setRemoving] = useState<SheetWebhook | null>(null);
   const refresh = () => qc.invalidateQueries({ queryKey: ["dev-search", "webhooks"] });
+  const sheets = useSort(hooks.data, {
+    name: (h) => h.label,
+    url: (h) => h.url,
+    connection: (h) => (h.last_error ? "Not working" : h.last_used_at ? "Connected" : null),
+    added: (h) => (h.exports ? h.total_added : null),
+    used: (h) => h.last_used_at,
+  });
+  const exported = useSort(exports.data?.items, {
+    when: (e) => e.created_at,
+    sheet: (e) => e.webhook_label,
+    developers: (e) => e.total,
+    added: (e) => e.added,
+    skipped: (e) => e.skipped,
+    status: (e) => e.status,
+  });
 
   const add = useMutation({
     mutationFn: () => api.post<SheetWebhook>("/dev-search/webhooks", { label, url, secret: secret || null }),
@@ -134,16 +150,16 @@ export default function SheetsPage() {
               <Table className="table-fixed">
                 <THead>
                   <TR>
-                    <TH style={{ width: 200 }}>Name</TH>
-                    <TH>Web app URL</TH>
-                    <TH style={{ width: 200 }}>Connection</TH>
-                    <TH style={{ width: 170 }} className="text-right" title="Every export to this sheet so far">Developers added</TH>
-                    <TH style={{ width: 150 }}>Last used</TH>
+                    <SortTH sort={sheets.head("name")} style={{ width: 200 }}>Name</SortTH>
+                    <SortTH sort={sheets.head("url")}>Web app URL</SortTH>
+                    <SortTH sort={sheets.head("connection")} style={{ width: 200 }}>Connection</SortTH>
+                    <SortTH sort={sheets.head("added")} style={{ width: 170 }} className="text-right" title="Every export to this sheet so far">Developers added</SortTH>
+                    <SortTH sort={sheets.head("used")} style={{ width: 150 }}>Last used</SortTH>
                     <TH style={{ width: 96 }} />
                   </TR>
                 </THead>
                 <TBody>
-                  {hooks.data.map((h) => (
+                  {sheets.rows.map((h) => (
                     <TR key={h.id}>
                       <TD className="overflow-hidden">
                         <p className="truncate font-medium" title={h.label}>{h.label}</p>
@@ -254,16 +270,16 @@ export default function SheetsPage() {
               <Table className="table-fixed">
                 <THead>
                   <TR>
-                    <TH style={{ width: 160 }}>When</TH>
-                    <TH>Sheet</TH>
-                    <TH style={{ width: 110 }}>Developers</TH>
-                    <TH style={{ width: 110 }}>Added</TH>
-                    <TH style={{ width: 130 }}>Already there</TH>
-                    <TH style={{ width: 260 }}>Status</TH>
+                    <SortTH sort={exported.head("when")} style={{ width: 160 }}>When</SortTH>
+                    <SortTH sort={exported.head("sheet")}>Sheet</SortTH>
+                    <SortTH sort={exported.head("developers")} style={{ width: 110 }}>Developers</SortTH>
+                    <SortTH sort={exported.head("added")} style={{ width: 110 }}>Added</SortTH>
+                    <SortTH sort={exported.head("skipped")} style={{ width: 130 }}>Already there</SortTH>
+                    <SortTH sort={exported.head("status")} style={{ width: 260 }}>Status</SortTH>
                   </TR>
                 </THead>
                 <TBody>
-                  {exports.data.items.map((e) => (
+                  {exported.rows.map((e) => (
                     <TR key={e.id}>
                       <TD className="text-muted-foreground">{formatDateTime(e.created_at)}</TD>
                       <TD className="overflow-hidden"><p className="truncate" title={e.webhook_label}>{e.webhook_label}</p></TD>

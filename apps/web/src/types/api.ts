@@ -13648,6 +13648,10 @@ export interface operations {
             query?: {
                 q?: string | null;
                 is_active?: boolean | null;
+                /** @description Column to sort by (the list's own keys) */
+                sort?: string | null;
+                /** @description Sort the column descending */
+                desc?: boolean;
                 page?: number;
                 page_size?: number;
             };
@@ -13956,6 +13960,10 @@ export interface operations {
                 action?: string | null;
                 from?: string | null;
                 to?: string | null;
+                /** @description Column to sort by (the list's own keys) */
+                sort?: string | null;
+                /** @description Sort the column descending */
+                desc?: boolean;
                 page?: number;
                 page_size?: number;
             };
@@ -15093,6 +15101,10 @@ export interface operations {
                 from?: string | null;
                 to?: string | null;
                 q?: string | null;
+                /** @description Column to sort by (the list's own keys) */
+                sort?: string | null;
+                /** @description Sort the column descending */
+                desc?: boolean;
                 page?: number;
                 page_size?: number;
             };
@@ -15430,6 +15442,10 @@ export interface operations {
                 q?: string | null;
                 is_active?: boolean | null;
                 introduced_by?: string | null;
+                /** @description Column to sort by (the list's own keys) */
+                sort?: string | null;
+                /** @description Sort the column descending */
+                desc?: boolean;
                 page?: number;
                 page_size?: number;
             };
@@ -15629,6 +15645,10 @@ export interface operations {
                 status?: ("active" | "on_leave" | "terminated") | null;
                 department_id?: string | null;
                 hired?: boolean | null;
+                /** @description Column to sort by (the list's own keys) */
+                sort?: string | null;
+                /** @description Sort the column descending */
+                desc?: boolean;
                 page?: number;
                 page_size?: number;
             };
@@ -15893,6 +15913,10 @@ export interface operations {
                 customer_party_id?: string | null;
                 hire_employee_id?: string | null;
                 manager_employee_id?: string | null;
+                /** @description Column to sort by (the list's own keys) */
+                sort?: string | null;
+                /** @description Sort the column descending */
+                desc?: boolean;
                 page?: number;
                 page_size?: number;
             };
@@ -16343,6 +16367,10 @@ export interface operations {
                 /** @description Comma-separated ledger accounts; a group includes its children */
                 account_ids?: string | null;
                 format?: "json" | "csv" | "xlsx" | "pdf";
+                /** @description Column to sort by (the list's own keys) */
+                sort?: string | null;
+                /** @description Sort the column descending */
+                desc?: boolean;
                 page?: number;
                 page_size?: number;
             };
@@ -20178,6 +20206,10 @@ export interface operations {
     list_bids_api_v1_platform_bids_get: {
         parameters: {
             query?: {
+                /** @description Column to sort by (the list's own keys) */
+                sort?: string | null;
+                /** @description Sort the column descending */
+                desc?: boolean;
                 page?: number;
                 page_size?: number;
                 platform_id?: string | null;
@@ -21041,6 +21073,10 @@ export interface operations {
         parameters: {
             query?: {
                 q?: string | null;
+                /** @description Column to sort by (the list's own keys) */
+                sort?: string | null;
+                /** @description Sort the column descending */
+                desc?: boolean;
                 page?: number;
                 page_size?: number;
             };
@@ -21495,7 +21531,7 @@ export interface operations {
                 has_website?: boolean | null;
                 added_from?: string | null;
                 added_to?: string | null;
-                sort?: "newest" | "oldest" | "followers" | "repos" | "name";
+                sort?: "newest" | "oldest" | "followers" | "followers_asc" | "repos" | "name" | "name_desc" | "email" | "email_desc" | "location" | "location_desc";
                 status?: string[] | null;
                 status_by?: "anyone" | "me";
                 exported?: ("any" | "none" | "me" | "not_me") | null;
@@ -21544,7 +21580,7 @@ export interface operations {
                 has_website?: boolean | null;
                 added_from?: string | null;
                 added_to?: string | null;
-                sort?: "newest" | "oldest" | "followers" | "repos" | "name";
+                sort?: "newest" | "oldest" | "followers" | "followers_asc" | "repos" | "name" | "name_desc" | "email" | "email_desc" | "location" | "location_desc";
                 status?: string[] | null;
                 status_by?: "anyone" | "me";
                 exported?: ("any" | "none" | "me" | "not_me") | null;
@@ -21591,7 +21627,7 @@ export interface operations {
                 has_website?: boolean | null;
                 added_from?: string | null;
                 added_to?: string | null;
-                sort?: "newest" | "oldest" | "followers" | "repos" | "name";
+                sort?: "newest" | "oldest" | "followers" | "followers_asc" | "repos" | "name" | "name_desc" | "email" | "email_desc" | "location" | "location_desc";
                 status?: string[] | null;
                 status_by?: "anyone" | "me";
                 exported?: ("any" | "none" | "me" | "not_me") | null;
@@ -21642,7 +21678,7 @@ export interface operations {
                 has_website?: boolean | null;
                 added_from?: string | null;
                 added_to?: string | null;
-                sort?: "newest" | "oldest" | "followers" | "repos" | "name";
+                sort?: "newest" | "oldest" | "followers" | "followers_asc" | "repos" | "name" | "name_desc" | "email" | "email_desc" | "location" | "location_desc";
                 status?: string[] | null;
                 status_by?: "anyone" | "me";
                 exported?: ("any" | "none" | "me" | "not_me") | null;
@@ -21693,7 +21729,7 @@ export interface operations {
                 has_website?: boolean | null;
                 added_from?: string | null;
                 added_to?: string | null;
-                sort?: "newest" | "oldest" | "followers" | "repos" | "name";
+                sort?: "newest" | "oldest" | "followers" | "followers_asc" | "repos" | "name" | "name_desc" | "email" | "email_desc" | "location" | "location_desc";
                 status?: string[] | null;
                 status_by?: "anyone" | "me";
                 exported?: ("any" | "none" | "me" | "not_me") | null;
@@ -21760,7 +21796,7 @@ export interface operations {
                 has_website?: boolean | null;
                 added_from?: string | null;
                 added_to?: string | null;
-                sort?: "newest" | "oldest" | "followers" | "repos" | "name";
+                sort?: "newest" | "oldest" | "followers" | "followers_asc" | "repos" | "name" | "name_desc" | "email" | "email_desc" | "location" | "location_desc";
                 status?: string[] | null;
                 status_by?: "anyone" | "me";
                 exported?: ("any" | "none" | "me" | "not_me") | null;
@@ -22038,7 +22074,7 @@ export interface operations {
                 has_website?: boolean | null;
                 added_from?: string | null;
                 added_to?: string | null;
-                sort?: "newest" | "oldest" | "followers" | "repos" | "name";
+                sort?: "newest" | "oldest" | "followers" | "followers_asc" | "repos" | "name" | "name_desc" | "email" | "email_desc" | "location" | "location_desc";
                 status?: string[] | null;
                 status_by?: "anyone" | "me";
                 exported?: ("any" | "none" | "me" | "not_me") | null;
@@ -22443,6 +22479,10 @@ export interface operations {
     list_runs_api_v1_job_scrape_runs_get: {
         parameters: {
             query?: {
+                /** @description Column to sort by (the list's own keys) */
+                sort?: string | null;
+                /** @description Sort the column descending */
+                desc?: boolean;
                 page?: number;
                 page_size?: number;
             };

@@ -18,6 +18,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Checkbox, Input } from "@/components/ui/input";
 import { Badge, Card } from "@/components/ui/misc";
 import { api, ApiError } from "@/lib/api";
+import { useServerSort } from "@/lib/server-sort";
 import { useMe } from "@/lib/session";
 import type { Page, Role, User } from "@/lib/types";
 import { formatDateTime } from "@/lib/utils";
@@ -203,9 +204,10 @@ export default function UsersPage() {
   const [editing, setEditing] = useState<User | null>(null);
   const [resetting, setResetting] = useState<User | null>(null);
 
+  const sort = useServerSort(() => setPage(1));
   const users = useQuery({
-    queryKey: ["users", page, q],
-    queryFn: () => api.get<Page<User>>("/users", { page, page_size: PAGE_SIZE, q }),
+    queryKey: ["users", page, q, sort.params],
+    queryFn: () => api.get<Page<User>>("/users", { page, page_size: PAGE_SIZE, q, ...sort.params }),
     placeholderData: keepPreviousData,
   });
 
@@ -328,6 +330,7 @@ export default function UsersPage() {
           onRetry={() => users.refetch()}
           getRowId={(u) => u.id}
           pagination={users.data && { page, pageSize: PAGE_SIZE, total: users.data.total, onPageChange: setPage }}
+          sort={sort.prop}
         />
       </Card>
       <CreateUserDialog open={creating} onOpenChange={setCreating} />

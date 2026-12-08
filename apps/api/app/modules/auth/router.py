@@ -3,11 +3,13 @@ from datetime import UTC, datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, Request, Response
+from sqlalchemy import case, func
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.core.db import get_session
 from app.core.pagination import Page, PageParams, page_params, paginate
+from app.core.sorting import DescParam, SortParam, apply_sort
 from app.modules.auth import service
 from app.modules.auth.deps import CurrentUser, current_user, require, user_grants
 from app.modules.auth.models import User
@@ -150,10 +152,21 @@ async def list_users(
     params: PageParams = Depends(page_params),
     q: Annotated[str | None, Query(max_length=100)] = None,
     is_active: bool | None = None,
+    sort: SortParam = None,
+    desc: DescParam = False,
     _: CurrentUser = Depends(require("users.manage")),
     session: AsyncSession = Depends(get_session),
 ) -> Page[UserOut]:
     stmt = await service.list_users(session, q=q, is_active=is_active)
+    # Status as the page shows it: active, then locked (too many failed sign-ins), then deactivated.
+    status = case((User.is_active.is_(False), 2), (User.locked_until > func.now(), 1), else_=0)
+    stmt = apply_sort(
+        stmt,
+        sort,
+        desc,
+        {"full_name": func.lower(User.full_name), "status": status, "last_login_at": User.last_login_at},
+        unique=User.id,
+    )
     users, total = await paginate(session, stmt, params)
     return Page(items=await _users_out(session, users), total=total, page=params.page, page_size=params.page_size)
 

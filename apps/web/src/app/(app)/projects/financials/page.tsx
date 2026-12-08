@@ -13,7 +13,8 @@ import { PROJECT_STATUS, ProjectStatusBadge } from "@/components/projects/projec
 import { ProgressBar } from "@/components/projects/shared";
 import { Select } from "@/components/ui/input";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/misc";
-import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
+import { SortTH, useSort } from "@/components/ui/sort";
+import { Table, TBody, TD, THead, TR } from "@/components/ui/table";
 import { api } from "@/lib/api";
 import { formatAmount, sign, sum } from "@/lib/money";
 import type { ProjectFinancials } from "@/lib/types";
@@ -29,6 +30,19 @@ export default function ProjectFinancialsPage() {
   // Hours columns only once someone logs time on tasks.
   const hasHours = rows.some((r) => sign(r.logged_hours));
   const total = (k: "revenue" | "direct_expenses" | "salary_paid" | "profit_cash" | "salary_owed" | "profit_incl_owed") => sum(rows.map((r) => r[k]));
+  const table = useSort(rows, {
+    project: (r) => r.name,
+    revenue: (r) => r.revenue,
+    expenses: (r) => r.direct_expenses,
+    salary_paid: (r) => r.salary_paid,
+    profit: (r) => r.profit_cash,
+    salary_owed: (r) => r.salary_owed,
+    profit_owed: (r) => r.profit_incl_owed,
+    budget: (r) => r.budget_remaining,
+    hours: (r) => r.logged_hours,
+    per_hour: (r) => r.revenue_per_hour,
+    progress: (r) => r.completion_pct,
+  });
   return (
     <>
       <PageHeader
@@ -68,21 +82,21 @@ export default function ProjectFinancialsPage() {
           <Table>
             <THead>
               <TR>
-                <TH>Project</TH>
-                <TH className="text-right">Revenue</TH>
-                <TH className="text-right">Expenses</TH>
-                <TH className="text-right">Salary paid</TH>
-                <TH className="text-right">Profit (cash)</TH>
-                <TH className="text-right">Salary owed</TH>
-                <TH className="text-right">Profit after owed</TH>
-                <TH className="text-right">Budget left</TH>
-                {hasHours && <TH className="text-right" title="Hours logged on tasks, and share of the estimate">Hours</TH>}
-                {hasHours && <TH className="text-right">Revenue / hour</TH>}
-                <TH>Progress</TH>
+                <SortTH sort={table.head("project")}>Project</SortTH>
+                <SortTH sort={table.head("revenue")} className="text-right">Revenue</SortTH>
+                <SortTH sort={table.head("expenses")} className="text-right">Expenses</SortTH>
+                <SortTH sort={table.head("salary_paid")} className="text-right">Salary paid</SortTH>
+                <SortTH sort={table.head("profit")} className="text-right">Profit (cash)</SortTH>
+                <SortTH sort={table.head("salary_owed")} className="text-right">Salary owed</SortTH>
+                <SortTH sort={table.head("profit_owed")} className="text-right">Profit after owed</SortTH>
+                <SortTH sort={table.head("budget")} className="text-right">Budget left</SortTH>
+                {hasHours && <SortTH sort={table.head("hours")} className="text-right" title="Hours logged on tasks, and share of the estimate">Hours</SortTH>}
+                {hasHours && <SortTH sort={table.head("per_hour")} className="text-right">Revenue / hour</SortTH>}
+                <SortTH sort={table.head("progress")}>Progress</SortTH>
               </TR>
             </THead>
             <TBody>
-              {rows.map((r) => (
+              {table.rows.map((r) => (
                 <TR key={r.project_id}>
                   <TD>
                     <Link href={`/projects/${r.project_id}?tab=financials`} className="font-medium hover:underline">{r.name}</Link>

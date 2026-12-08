@@ -16,6 +16,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input, Select, Textarea } from "@/components/ui/input";
 import { Badge, Card } from "@/components/ui/misc";
 import { api, ApiError, newIdempotencyKey } from "@/lib/api";
+import { useServerSort } from "@/lib/server-sort";
 import { formatAmount } from "@/lib/money";
 import { useAccounts, useCompany } from "@/lib/queries";
 import { useCan } from "@/lib/session";
@@ -171,9 +172,10 @@ export default function JournalEntriesPage() {
   const [type, setType] = useState("");
   const [dialog, setDialog] = useState<"manual" | "opening" | null>(null);
   const [detail, setDetail] = useState<string | null>(null);
+  const sort = useServerSort(() => setPage(1));
   const entries = useQuery({
-    queryKey: ["journal-entries", page, type],
-    queryFn: () => api.get<Page<JournalEntry>>("/journal-entries", { page, page_size: 25, entry_type: type }),
+    queryKey: ["journal-entries", page, type, sort.params],
+    queryFn: () => api.get<Page<JournalEntry>>("/journal-entries", { page, page_size: 25, entry_type: type, ...sort.params }),
     placeholderData: keepPreviousData,
   });
 
@@ -235,7 +237,8 @@ export default function JournalEntriesPage() {
           </Select>
         </div>
         <DataTable columns={columns} data={entries.data?.items} isLoading={entries.isLoading} error={entries.error}
-          getRowId={(e) => e.id} pagination={entries.data && { page, pageSize: 25, total: entries.data.total, onPageChange: setPage }} />
+          getRowId={(e) => e.id} pagination={entries.data && { page, pageSize: 25, total: entries.data.total, onPageChange: setPage }}
+          sort={sort.prop} />
       </Card>
       {dialog && <NewJournalDialog opening={dialog === "opening"} onClose={() => setDialog(null)} />}
       {detail && <JournalDetail id={detail} onClose={() => setDetail(null)} />}

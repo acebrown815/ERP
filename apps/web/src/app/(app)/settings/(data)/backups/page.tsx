@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Badge, Card, CardContent } from "@/components/ui/misc";
+import { SortTH, useSort } from "@/components/ui/sort";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { api, ApiError } from "@/lib/api";
 import type { Backup, BackupJob, Backups } from "@/lib/types";
@@ -48,6 +49,14 @@ export default function BackupsPage() {
     refetchInterval: (query) => (query.state.data?.job?.state === "running" ? 1500 : false),
   });
   const running = q.data?.job?.state === "running";
+  const table = useSort(q.data?.items, {
+    created: (b) => b.created_at,
+    type: (b) => KIND[b.kind].label,
+    records: (b) => b.rows,
+    files: (b) => b.files,
+    size: (b) => b.size,
+    version: (b) => b.schema_version,
+  });
 
   const create = useMutation({
     mutationFn: () => api.post<BackupJob>("/backups"),
@@ -94,17 +103,17 @@ export default function BackupsPage() {
             <Table>
               <THead>
                 <TR>
-                  <TH>Created</TH>
-                  <TH>Type</TH>
-                  <TH className="text-right">Records</TH>
-                  <TH className="text-right">Files</TH>
-                  <TH className="text-right">Size</TH>
-                  <TH>Version</TH>
+                  <SortTH sort={table.head("created")}>Created</SortTH>
+                  <SortTH sort={table.head("type")}>Type</SortTH>
+                  <SortTH sort={table.head("records")} className="text-right">Records</SortTH>
+                  <SortTH sort={table.head("files")} className="text-right">Files</SortTH>
+                  <SortTH sort={table.head("size")} className="text-right">Size</SortTH>
+                  <SortTH sort={table.head("version")}>Version</SortTH>
                   <TH className="text-right">Actions</TH>
                 </TR>
               </THead>
               <TBody>
-                {q.data.items.map((b) => (
+                {table.rows.map((b) => (
                   <TR key={b.name}>
                     <TD className="whitespace-nowrap" title={b.name}>{formatDateTime(b.created_at)}</TD>
                     <TD><Badge variant={KIND[b.kind].variant}>{KIND[b.kind].label}</Badge></TD>

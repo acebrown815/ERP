@@ -10,9 +10,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core import lookup
 from app.core.db import get_session
 from app.core.pagination import Page, PageParams, page_params, paginate
+from app.core.sorting import DescParam, SortParam, apply_sort
 from app.modules.audit.models import AuditLog
 from app.modules.audit.service import verify_chain
-from app.modules.auth.api import CurrentUser, require
+from app.modules.auth.api import CurrentUser, require, user_name_sql
 from app.modules.rbac.api import Scope
 
 router = APIRouter(prefix="/audit-logs", tags=["audit"])
@@ -54,6 +55,8 @@ async def list_audit_logs(
     action: Annotated[str | None, Query(description="Exact action or prefix ending in '.', e.g. 'category.'")] = None,
     date_from: datetime | None = Query(default=None, alias="from"),
     date_to: datetime | None = Query(default=None, alias="to"),
+    sort: SortParam = None,
+    desc: DescParam = False,
     user: CurrentUser = Depends(require("audit.read")),
     session: AsyncSession = Depends(get_session),
 ) -> Page[AuditLogOut]:
@@ -74,6 +77,17 @@ async def list_audit_logs(
         stmt = stmt.where(AuditLog.at >= date_from)
     if date_to:
         stmt = stmt.where(AuditLog.at < date_to)
+    stmt = apply_sort(
+        stmt,
+        sort,
+        desc,
+        {
+            "at": AuditLog.at,
+            "actor_user_id": user_name_sql(AuditLog.actor_user_id),
+            "action": AuditLog.action,
+            "ip": AuditLog.ip,
+        },
+    )
     rows, total = await paginate(session, stmt, params)
     names = await lookup.resolve(session, "user", (r.actor_user_id for r in rows))
     items = [AuditLogOut.model_validate(r).model_copy(update={"actor_name": names.get(r.actor_user_id)}) for r in rows]

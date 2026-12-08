@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.db import get_session
 from app.core.errors import ValidationFailed, field_error
 from app.core.pagination import Page, PageParams, page_params
+from app.core.sorting import DescParam, SortParam, sort_items
 from app.modules.auth.api import CurrentUser, require
 from app.modules.bidding import api as bidding
 from app.modules.employees import api as employees
@@ -292,10 +293,22 @@ def _filters(
     return service.Filters(platform_id, employee_id, status, kind, q, date_from, date_to)
 
 
+BID_SORTS: dict[str, Any] = {
+    "bid_date": lambda b: b.bid_date,
+    "person": lambda b: b.employee_name,
+    "platform": lambda b: b.platform_name,
+    "job": lambda b: b.title,
+    "amount": lambda b: b.amount,
+    "status": lambda b: b.status,
+}
+
+
 @router.get("/platform-bids", response_model=Page[PlatformBidOut])
 async def list_bids(
     params: PageParams = Depends(page_params),
     f: service.Filters = Depends(_filters),
+    sort: SortParam = None,
+    desc: DescParam = False,
     user: CurrentUser = Read,
     session: AsyncSession = Depends(get_session),
     cache: Any = Cache,
@@ -309,6 +322,7 @@ async def list_bids(
     people = await employees.names(session, list({b.employee_id for b in sheet if b.employee_id}))
     rows += [_job_board_out(b, job_boards, people) for b in sheet]
     rows.sort(key=lambda b: b.bid_date or date.min, reverse=True)  # stable: platform bids keep their newest-first order
+    rows = sort_items(rows, sort, desc, BID_SORTS)
     page = rows[params.offset : params.offset + params.page_size]
     return Page(items=page, total=len(rows), page=params.page, page_size=params.page_size)
 

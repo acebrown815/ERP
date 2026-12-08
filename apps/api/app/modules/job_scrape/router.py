@@ -13,7 +13,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.db import get_session
 from app.core.errors import NotFound
 from app.core.pagination import Page, PageParams, page_params
-from app.modules.auth.api import CurrentUser, get_user, require
+from app.core.sorting import DescParam, SortParam, apply_sort
+from app.modules.auth.api import CurrentUser, get_user, require, user_name_sql
 from app.modules.bidding import api as bidding
 from app.modules.dev_search import api as dev_search
 from app.modules.job_scrape import service
@@ -201,19 +202,26 @@ async def update_settings(
 
 @router.get("/runs", response_model=Page[JobScrapeRunOut])
 async def list_runs(
-    params: PageParams = Depends(page_params), _: CurrentUser = Reader, session: AsyncSession = Depends(get_session)
+    params: PageParams = Depends(page_params),
+    sort: SortParam = None,
+    desc: DescParam = False,
+    _: CurrentUser = Reader,
+    session: AsyncSession = Depends(get_session),
 ) -> Page[JobScrapeRunOut]:
     total = await session.scalar(select(func.count()).select_from(JobScrapeRun)) or 0
-    runs = list(
-        (
-            await session.execute(
-                select(JobScrapeRun)
-                .order_by(JobScrapeRun.created_at.desc())
-                .offset(params.offset)
-                .limit(params.page_size)
-            )
-        ).scalars()
+    stmt = apply_sort(
+        select(JobScrapeRun).order_by(JobScrapeRun.created_at.desc()),
+        sort,
+        desc,
+        {
+            "started": func.coalesce(JobScrapeRun.started_at, JobScrapeRun.created_at),
+            "by": user_name_sql(JobScrapeRun.started_by),
+            "status": JobScrapeRun.status,
+            "took": JobScrapeRun.finished_at - JobScrapeRun.started_at,
+        },
+        unique=JobScrapeRun.id,
     )
+    runs = list((await session.execute(stmt.offset(params.offset).limit(params.page_size))).scalars())
     names = await _names(session, runs)
     return Page(
         items=[JobScrapeRunOut(**_run_out(r, names)) for r in runs],

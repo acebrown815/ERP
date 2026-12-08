@@ -9,6 +9,7 @@ import { SERIES, Sparkline, StatTile } from "@/components/charts/charts";
 import { ErrorState, TableSkeleton } from "@/components/erp/states";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/misc";
+import { SortTH, useSort } from "@/components/ui/sort";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { ApiError } from "@/lib/api";
 import { lastDays, useProfile, useSeesAllBids, useStats, type EmployeeRow, type Stats } from "@/lib/bidding";
@@ -19,6 +20,13 @@ const PEOPLE_SHOWN = 10;
 
 function ByPerson({ rows }: { rows: EmployeeRow[] }) {
   const hidden = rows.length - PEOPLE_SHOWN;
+  // Sorts the people shown (the most bids), not the whole team.
+  const table = useSort(rows.slice(0, PEOPLE_SHOWN), {
+    employee: (r) => r.name,
+    today: (r) => r.by_day.at(-1) ?? 0,
+    applied: (r) => r.applied,
+    score: (r) => r.avg_score,
+  });
   return (
     <Card className="overflow-x-auto">
       <CardHeader><CardTitle>By person</CardTitle><CardDescription>Most bids first, last {DAYS} days</CardDescription></CardHeader>
@@ -26,15 +34,15 @@ function ByPerson({ rows }: { rows: EmployeeRow[] }) {
         <Table>
           <THead>
             <TR>
-              <TH>Employee</TH>
-              <TH className="text-right">Today</TH>
-              <TH className="text-right">Last {DAYS} days</TH>
-              <TH className="text-right">Avg score</TH>
+              <SortTH sort={table.head("employee")}>Employee</SortTH>
+              <SortTH sort={table.head("today")} className="text-right">Today</SortTH>
+              <SortTH sort={table.head("applied")} className="text-right">Last {DAYS} days</SortTH>
+              <SortTH sort={table.head("score")} className="text-right">Avg score</SortTH>
               <TH>Top resumes</TH>
             </TR>
           </THead>
           <TBody>
-            {rows.slice(0, PEOPLE_SHOWN).map((r) => (
+            {table.rows.map((r) => (
               <TR key={r.employee_id ?? r.name}>
                 <TD>
                   {r.employee_id

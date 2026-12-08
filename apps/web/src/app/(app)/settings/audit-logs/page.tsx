@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { Badge, Card } from "@/components/ui/misc";
 import { api } from "@/lib/api";
+import { useServerSort } from "@/lib/server-sort";
 import { useCan } from "@/lib/session";
 import type { AuditEntry, Page } from "@/lib/types";
 import { formatDateTime } from "@/lib/utils";
@@ -58,9 +59,10 @@ export default function AuditLogPage() {
   const [action, setAction] = useState("");
   const [entityId, setEntityId] = useState("");
 
+  const sort = useServerSort(() => setPage(1));
   const logs = useQuery({
-    queryKey: ["audit-logs", page, action, entityId],
-    queryFn: () => api.get<Page<AuditEntry>>("/audit-logs", { page, page_size: PAGE_SIZE, action, entity_id: entityId.trim() }),
+    queryKey: ["audit-logs", page, action, entityId, sort.params],
+    queryFn: () => api.get<Page<AuditEntry>>("/audit-logs", { page, page_size: PAGE_SIZE, action, entity_id: entityId.trim(), ...sort.params }),
     placeholderData: keepPreviousData,
   });
   // Everyone's log, or (an employee) their own: what they did, changes to their records, their hired managers' work.
@@ -192,6 +194,7 @@ export default function AuditLogPage() {
           onRetry={() => logs.refetch()}
           getRowId={(e) => String(e.id)}
           pagination={logs.data && { page, pageSize: PAGE_SIZE, total: logs.data.total, onPageChange: setPage }}
+          sort={sort.prop}
         />
       </Card>
     </>

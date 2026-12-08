@@ -15,6 +15,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox, Input } from "@/components/ui/input";
 import { Badge, Card } from "@/components/ui/misc";
 import { api } from "@/lib/api";
+import { useServerSort } from "@/lib/server-sort";
 import { useCan } from "@/lib/session";
 import type { Page, Party } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -28,9 +29,10 @@ export function PartyList({ kind }: { kind: PartyKind }) {
   // Customers are shown under whoever introduced them, unless searching or asked for a plain list.
   const [flat, setFlat] = useState(false);
   const tree = kind === "customer" && !flat && !q.trim();
+  const sort = useServerSort(() => setPage(1));
   const parties = useQuery({
-    queryKey: ["parties", kind, page, q, showInactive],
-    queryFn: () => api.get<Page<Party>>("/parties", { kind, page, page_size: 25, q, is_active: showInactive ? undefined : true }),
+    queryKey: ["parties", kind, page, q, showInactive, sort.params],
+    queryFn: () => api.get<Page<Party>>("/parties", { kind, page, page_size: 25, q, is_active: showInactive ? undefined : true, ...sort.params }),
     placeholderData: keepPreviousData,
     enabled: !tree,
   });
@@ -95,6 +97,7 @@ export function PartyList({ kind }: { kind: PartyKind }) {
         </div>
         {tree ? <CustomerTree showInactive={showInactive} /> : <DataTable columns={columns} data={parties.data?.items} isLoading={parties.isLoading} error={parties.error}
           getRowId={(p) => p.id} pagination={parties.data && { page, pageSize: 25, total: parties.data.total, onPageChange: setPage }}
+          sort={sort.prop}
           empty={<EmptyState title={`No ${label.many.toLowerCase()} yet`} description="Add them here, or import a CSV under Settings → Data & Backups." />} />}
       </Card>
       {creating && <PartyDialog kind={kind} party={null} onClose={() => setCreating(false)} />}
