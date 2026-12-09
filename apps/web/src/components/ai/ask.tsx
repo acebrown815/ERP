@@ -23,7 +23,7 @@ export const EXAMPLES: Record<string, string> = {
   money_by_period: "How did income and expenses go over the last 3 months?",
   expenses_by_category: "What did we spend most on in the last 90 days?",
   customers: "Which customers paid us less this quarter than the one before?",
-  cash_forecast: "How much cash do we expect in the next 60 days?",
+  cash_forecast: "How much cash do we expect over the next 3 months?",
   projects: "Which active projects have had no income lately?",
   watchlist: "What's on the Watchlist that needs attention this week?",
   bids: "How are our bids doing on each platform this month?",

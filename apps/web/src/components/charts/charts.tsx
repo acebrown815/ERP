@@ -22,7 +22,7 @@ import { cn } from "@/lib/utils";
 /** Categorical slots, always assigned in this order (globals.css: --chart-1..4). */
 export const SERIES = ["var(--chart-1)", "var(--chart-2)", "var(--chart-3)", "var(--chart-4)"] as const;
 
-export type Series = { key: string; label: string; color: string; stack?: string };
+export type Series = { key: string; label: string; color: string; stack?: string; dashed?: boolean };
 export type Row = Record<string, string | number | null>;
 
 /** Display only: amounts arrive as decimal strings. */
@@ -57,7 +57,7 @@ function TooltipBox({ active, payload, label, unit }: { active?: boolean; payloa
     <div className="rounded-md border bg-card px-3 py-2 text-xs shadow-lg">
       <p className="mb-1 font-medium text-foreground">{label}</p>
       <ul className="flex flex-col gap-0.5">
-        {payload.map((p) => (
+        {payload.filter((p) => p.value !== null && p.value !== undefined).map((p) => (
           <li key={String(p.dataKey)} className="flex items-center justify-between gap-4">
             <span className="flex items-center gap-1.5 text-muted-foreground">
               <span className="size-2 rounded-sm" style={{ background: p.color }} aria-hidden />
@@ -119,7 +119,8 @@ export function PeriodChart({
 }
 
 /** One or more lines over periods. */
-export function TrendChart({ data, xKey = "label", lines, height = 240, unit, label, yDomain }: { data: Row[]; xKey?: string; lines: Series[]; height?: number; unit?: string; label: string; yDomain?: [number, number] }) {
+/** Lines over time. A series' gaps (null) are left open; `markX` draws a labelled line at one x (e.g. today). */
+export function TrendChart({ data, xKey = "label", lines, height = 240, unit, label, yDomain, markX }: { data: Row[]; xKey?: string; lines: Series[]; height?: number; unit?: string; label: string; yDomain?: [number, number]; markX?: { x: string; label: string } }) {
   return (
     <figure className="flex flex-col gap-2" aria-label={label}>
       {lines.length > 1 && <Legend series={lines.map((l) => ({ ...l, line: true }))} />}
@@ -130,9 +131,10 @@ export function TrendChart({ data, xKey = "label", lines, height = 240, unit, la
             <XAxis dataKey={xKey} {...axis} axisLine={{ stroke: "var(--chart-grid)" }} interval="preserveStartEnd" minTickGap={8} />
             <YAxis {...axis} axisLine={false} width={44} tickFormatter={(v: number) => compact(v)} {...(yDomain ? { domain: yDomain, allowDecimals: false } : {})} />
             <ReferenceLine y={0} stroke="var(--chart-axis)" strokeOpacity={0.5} />
+            {markX && <ReferenceLine x={markX.x} stroke="var(--chart-axis)" strokeDasharray="4 4" label={{ value: markX.label, position: "insideTopLeft", fontSize: 11, fill: "var(--chart-axis)" }} />}
             <Tooltip content={(p) => <TooltipBox {...p} unit={unit} />} cursor={{ stroke: "var(--chart-axis)", strokeDasharray: "3 3" }} />
             {lines.map((l) => (
-              <Line key={l.key} dataKey={l.key} name={l.label} stroke={l.color} strokeWidth={2} dot={{ r: 3, strokeWidth: 0, fill: l.color }} activeDot={{ r: 5 }} type="monotone" />
+              <Line key={l.key} dataKey={l.key} name={l.label} stroke={l.color} strokeWidth={2} strokeDasharray={l.dashed ? "5 4" : undefined} dot={{ r: 3, strokeWidth: 0, fill: l.color }} activeDot={{ r: 5 }} type="monotone" />
             ))}
           </LineChart>
         </ResponsiveContainer>

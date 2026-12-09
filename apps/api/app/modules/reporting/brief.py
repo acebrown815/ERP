@@ -214,12 +214,15 @@ def forecast_lines(fc: forecasting.ForecastOut, base: str) -> list[str]:
     """The cash forecast in a few lines: cash now, the horizons, who is no longer counted on, the open bids."""
     out = [
         f"[FORECAST] Cash now {_money(fc.cash_now, base)}; salary owed now {_money(fc.salary_owed, base)}. "
-        f"Usual money out {_money(fc.out_per_day * 30, base)} per 30 days ({fc.out_basis})",
+        f"Usual money out {_money(fc.out_per_day * 30, base)} per 30 days and owner drawings "
+        f"{_money(fc.draw_per_day * 30, base)} ({fc.out_basis})",
+        f"- money in: {fc.new_business_basis} Low = customers paying now only; expected = also new business.",
     ]
     for h in fc.horizons:
         out.append(
             f"- next {h.days} days: money in low {_money(h.in_low, base)} / expected {_money(h.in_expected, base)} / "
-            f"high {_money(h.in_high, base)}; money out {_money(h.out, base)}; cash at the end low "
+            f"high {_money(h.in_high, base)}; money out {_money(h.out, base)}, drawings {_money(h.drawings, base)}; "
+            f"cash at the end low "
             f"{_money(h.cash_low, base)} / expected {_money(h.cash_expected, base)} / high {_money(h.cash_high, base)}"
         )
     if fc.first_negative_week_low:

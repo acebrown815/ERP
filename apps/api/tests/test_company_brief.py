@@ -80,10 +80,10 @@ def test_cash_week_by_week_in_three_cases() -> None:
         Payment(TODAY + timedelta(days=8), D(50), "rough"),
         Payment(TODAY + timedelta(days=1), D(30), "overdue"),
     ]
-    rows = weekly(TODAY, 4, incoming, D(10), D(200), D(1000))
-    assert [(r.in_low, r.in_expected) for r in rows] == [(100, 130), (0, 50), (0, 0), (0, 0)]
+    rows = weekly(TODAY, 4, incoming, D(10), D(200), D(1000))  # nothing learnt: rhythms in full, no new business
+    assert [(r.in_low, r.in_expected) for r in rows] == [(130, 130), (50, 50), (0, 0), (0, 0)]
     assert [r.in_high - r.in_expected for r in rows] == [0, 0, 100, 100]  # bids from the third week on
-    assert rows[-1].cash_low == 1000 + 100 - 280
+    assert rows[-1].cash_low == 1000 + 180 - 280
     assert rows[-1].cash_expected == 1000 + 180 - 280
     assert rows[-1].cash_high == 1000 + 180 + 200 - 280
 
@@ -168,7 +168,7 @@ async def history(admin: httpx.AsyncClient) -> dict[str, str]:
 
 async def test_the_forecast_counts_each_customers_rhythm(admin: httpx.AsyncClient, client_as: ClientFactory) -> None:
     data = await history(admin)
-    res = await admin.get(f"{API}/reports/forecast", params={"days": 90})
+    res = await admin.get(f"{API}/reports/forecast")
     assert res.status_code == 200, res.text
     f = res.json()
     assert D(f["cash_now"]) == 12000 and len(f["weeks"]) == 13
@@ -178,7 +178,18 @@ async def test_the_forecast_counts_each_customers_rhythm(admin: httpx.AsyncClien
     assert D(steady["expected_in_horizon"]) == 4000 and steady["next_expected"] == TODAY.isoformat()
     assert by_name["Gone Co"]["confidence"] is None and by_name["Gone Co"]["missed"] >= 2
     ninety = next(h for h in f["horizons"] if h["days"] == 90)
-    assert D(ninety["in_low"]) == D(ninety["in_expected"]) == 4000
+    assert D(ninety["rhythm"]) == 4000  # in full; low and expected take what past forecasts say comes of it
+    assert len(f["realised"]) == 13 and len(f["history"]) == 13
+    assert D(ninety["in_low"]) <= D(ninety["in_expected"]) <= D(ninety["in_high"])
+    assert D(f["history"][-1]["cash"]) == 12000
+    without = (await admin.get(f"{API}/reports/forecast", params={"drawings": "false"})).json()
+    assert without["drawings_included"] is False and all(D(w["drawings"]) == 0 for w in without["weeks"])
+
+    check = await admin.get(f"{API}/reports/forecast/check", params={"weeks": 8})
+    assert check.status_code == 200, check.text
+    c = check.json()
+    assert c["made_on"] == ago(56).isoformat() and D(c["actual_in"]) == 1000  # Steady Co, 30 days ago
+    assert D(c["actual_cash"]) == 12000
     assert f["customers"][0]["party_id"] == data["steady"]
 
     staff = await client_as("employee")

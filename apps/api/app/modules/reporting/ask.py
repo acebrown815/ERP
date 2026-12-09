@@ -202,8 +202,8 @@ async def _money(ctx: Ctx, args: dict[str, Any]) -> str:
 
 
 async def _forecast(ctx: Ctx, args: dict[str, Any]) -> str:
-    days = _int(args, "days", 90, 30, 180)
-    fc = await forecasting.compute(ctx.session, days)
+    fc = await forecasting.compute(ctx.session)
+    days = fc.days
     out = brief.forecast_lines(fc, ctx.base)
     counted = [c for c in fc.customers if c.confidence is not None]
     if counted:
@@ -211,10 +211,10 @@ async def _forecast(ctx: Ctx, args: dict[str, Any]) -> str:
         out += [
             f"- {c.name} ({c.confidence}): about {_m(c.typical_amount, ctx.base)} every {c.gap_days or '?'} days, "
             f"next {c.next_expected.isoformat() if c.next_expected else '?'}, {_m(c.expected_in_horizon, ctx.base)} "
-            f"in the period"
+            f"in the period if they keep their rhythm"
             for c in sorted(counted, key=lambda c: (c.confidence != "steady", -c.expected_in_horizon))[:15]
         ]
-    out.append(f"Page: /reports/forecast?days={days}")
+    out.append("Page: /reports/forecast")
     return "\n".join(out)
 
 
@@ -692,9 +692,10 @@ TOOLS: list[AskTool] = [
     AskTool(
         ai.Tool(
             "cash_forecast",
-            "Cash now and expected over the next days: money in (low, expected and high cases, from each customer's "
-            "payment rhythm and open bids), money out, cash at the end, and which customers are counted on.",
-            _obj(days={"type": "integer", "description": "30-180 (default 90)"}),
+            "Cash now and expected over the next 3 months: money in (low, expected and high cases, from each "
+            "customer's payment rhythm at the share that usually comes, new business at the recent run rate, and "
+            "open bids), money out with owner drawings, cash at the end, and which customers are counted on.",
+            _obj(),
         ),
         "Cash forecast",
         FINANCE,

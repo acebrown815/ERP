@@ -2526,9 +2526,29 @@ export interface paths {
         };
         /**
          * Forecast
-         * @description Money expected in and out over the next `days`, in three cases, and the cash left week by week.
+         * @description Money expected in and out over the next 13 weeks, in three cases, and the cash left week by week.
          */
         get: operations["forecast_api_v1_reports_forecast_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reports/forecast/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Forecast Check
+         * @description The forecast made `weeks` ago (drawings counted) against what came in, went out and was left since.
+         */
+        get: operations["forecast_check_api_v1_reports_forecast_check_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -8313,6 +8333,56 @@ export interface components {
             /** Weighted */
             weighted: string | null;
         };
+        /**
+         * ForecastCheck
+         * @description The forecast as it would have been made on `made_on`, beside what happened over the same weeks.
+         */
+        ForecastCheck: {
+            /** Base Currency */
+            base_currency: string;
+            /**
+             * Made On
+             * Format: date
+             */
+            made_on: string;
+            /**
+             * Until
+             * Format: date
+             */
+            until: string;
+            /** Weeks */
+            weeks: number;
+            /** Cash Then */
+            cash_then: string;
+            /** Rhythm */
+            rhythm: string;
+            /** In Low */
+            in_low: string;
+            /** In Expected */
+            in_expected: string;
+            /** In High */
+            in_high: string;
+            /** New Business */
+            new_business: string;
+            /** Out */
+            out: string;
+            /** Drawings */
+            drawings: string;
+            /** Cash Low */
+            cash_low: string;
+            /** Cash Expected */
+            cash_expected: string;
+            /** Cash High */
+            cash_high: string;
+            /** Actual In */
+            actual_in: string;
+            /** Actual Out */
+            actual_out: string;
+            /** Actual Drawings */
+            actual_drawings: string;
+            /** Actual Cash */
+            actual_cash: string;
+        };
         /** ForecastCustomer */
         ForecastCustomer: {
             /**
@@ -8352,14 +8422,20 @@ export interface components {
         ForecastHorizon: {
             /** Days */
             days: number;
+            /** Rhythm */
+            rhythm: string;
             /** In Low */
             in_low: string;
             /** In Expected */
             in_expected: string;
             /** In High */
             in_high: string;
+            /** New Business */
+            new_business: string;
             /** Out */
             out: string;
+            /** Drawings */
+            drawings: string;
             /** Cash Low */
             cash_low: string;
             /** Cash Expected */
@@ -8386,8 +8462,18 @@ export interface components {
             out_per_day: string;
             /** Out Basis */
             out_basis: string;
+            /** Draw Per Day */
+            draw_per_day: string;
+            /** Drawings Included */
+            drawings_included: boolean;
+            /** Realised */
+            realised: (string | null)[];
+            /** New Business Basis */
+            new_business_basis: string;
             /** Weeks */
             weeks: components["schemas"]["ForecastWeek"][];
+            /** History */
+            history: components["schemas"]["PastWeek"][];
             /** Horizons */
             horizons: components["schemas"]["ForecastHorizon"][];
             /** Customers */
@@ -8398,6 +8484,8 @@ export interface components {
             pipeline_total: string;
             /** Pipeline Basis */
             pipeline_basis: string;
+            /** Has Pipeline */
+            has_pipeline: boolean;
             /** First Negative Week */
             first_negative_week: string | null;
             /** First Negative Week Low */
@@ -8415,14 +8503,20 @@ export interface components {
              * Format: date
              */
             end: string;
+            /** Rhythm */
+            rhythm: string;
             /** In Low */
             in_low: string;
             /** In Expected */
             in_expected: string;
             /** In High */
             in_high: string;
+            /** New Business */
+            new_business: string;
             /** Out */
             out: string;
+            /** Drawings */
+            drawings: string;
             /** Cash Low */
             cash_low: string;
             /** Cash Expected */
@@ -10705,6 +10799,30 @@ export interface components {
             introduced_by_party_id?: string | null;
             /** Is Active */
             is_active?: boolean | null;
+        };
+        /**
+         * PastWeek
+         * @description A week that has gone: what came in from customers, went out, and the cash at its end.
+         */
+        PastWeek: {
+            /**
+             * Start
+             * Format: date
+             */
+            start: string;
+            /**
+             * End
+             * Format: date
+             */
+            end: string;
+            /** Money In */
+            money_in: string;
+            /** Out */
+            out: string;
+            /** Drawings */
+            drawings: string;
+            /** Cash */
+            cash: string;
         };
         /**
          * PatternOut
@@ -19796,7 +19914,7 @@ export interface operations {
     forecast_api_v1_reports_forecast_get: {
         parameters: {
             query?: {
-                days?: number;
+                drawings?: boolean;
             };
             header?: never;
             path?: never;
@@ -19811,6 +19929,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ForecastOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    forecast_check_api_v1_reports_forecast_check_get: {
+        parameters: {
+            query?: {
+                weeks?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ForecastCheck"];
                 };
             };
             /** @description Validation Error */
