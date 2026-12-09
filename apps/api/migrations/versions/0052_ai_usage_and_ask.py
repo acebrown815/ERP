@@ -55,7 +55,7 @@ def upgrade() -> None:
             ["user_id"], ["users.id"], name=op.f("fk_ai_feedback_user_id_users"), ondelete="CASCADE"
         ),
         sa.PrimaryKeyConstraint("id", name=op.f("pk_ai_feedback")),
-        sa.UniqueConstraint("feature", "subject_id", "user_id", name=op.f("uq_ai_feedback_feature")),
+        sa.UniqueConstraint("feature", "subject_id", "user_id", name=op.f("uq_ai_feedback_feature_subject_id_user_id")),
     )
     op.create_table(
         "ask_questions",
