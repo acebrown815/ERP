@@ -5102,6 +5102,9 @@ export interface components {
             question: string;
             /** Conversation Id */
             conversation_id?: string | null;
+            /** Pages */
+            pages?: components["schemas"]["PageRef"][];
+            page?: components["schemas"]["PageRef"] | null;
         };
         /** AskOut */
         AskOut: {
@@ -10331,6 +10334,15 @@ export interface components {
             last_seen: string;
             /** Resolved On */
             resolved_on: string | null;
+        };
+        /** PageRef */
+        PageRef: {
+            /** Label */
+            label: string;
+            /** Href */
+            href: string;
+            /** Group */
+            group?: string | null;
         };
         /** Page[AuditLogOut] */
         Page_AuditLogOut_: {

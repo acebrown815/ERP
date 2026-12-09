@@ -287,6 +287,13 @@ async def my_performance(
 ) -> MyPerformanceOut:
     """Your own performance: your months, the projects and customers your revenue comes from, and what to watch.
     Only your own money; customers and projects are described by their state, never the company's totals."""
+    out = await performance(session, user)
+    await session.commit()
+    return out
+
+
+async def performance(session: AsyncSession, user: CurrentUser) -> MyPerformanceOut:
+    """My Performance for this user (also Ask the ERP's my_performance lookup)."""
     person = await employees.for_user(session, user.id)
     if person is None or person.is_hired_manager:
         raise NotFound("Your sign-in isn't linked to an employee record with revenue")
@@ -317,7 +324,6 @@ async def my_performance(
             signals.append(Signal(severity="high", kind="project", title=f"{p.project} has had no income for 3 months"))
     signals.extend(await _own_incidents(session, user, person))
     signals.sort(key=lambda s: SEVERITY_RANK.get(s.severity, 3))
-    await session.commit()
     return MyPerformanceOut(
         employee_id=person.id,
         name=person.full_name,

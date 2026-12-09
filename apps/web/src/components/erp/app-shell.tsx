@@ -4,6 +4,7 @@ import { ChevronDown, KeyRound, LogOut, Menu, Moon, PanelLeftClose, PanelLeftOpe
 import Link from "next/link";
 import { useEffect, useState, type ReactNode } from "react";
 
+import { AskBubble } from "@/components/ai/ask-bubble";
 import { ChangePasswordDialog } from "@/components/erp/change-password-dialog";
 import { NotificationsBell } from "@/components/erp/notifications-bell";
 import { Sidebar } from "@/components/erp/sidebar";
@@ -188,6 +189,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         </header>
         <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 lg:px-8">{children}</main>
       </div>
+      <AskBubble />
     </div>
   );
 }

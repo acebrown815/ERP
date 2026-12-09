@@ -21,8 +21,9 @@ from app.modules.ai import service as ai_service
 from app.modules.ai.models import AiCall
 from app.modules.reporting.aitext import Masker
 from tests.conftest import ClientFactory
-from tests.factories import employee
+from tests.factories import customer, employee, project, receipt_body
 from tests.test_ai_plans import use_ai
+from tests.test_payments import create_and_submit
 
 D = Decimal
 API = "/api/v1"
@@ -257,7 +258,7 @@ async def test_questions_are_answered_from_the_reports_without_names(
     assert q["status"] == "ready", q
     assert q["answer"] == "Income is in [Overview](/reports/overview). Employee B is fine; someone owns it."
     assert q["calls"] == [{"tool": "money_by_period", "label": "Money per month", "ok": True}]
-    assert q["conversation_id"] == q["id"] and q["prompt_version"] == "1"
+    assert q["conversation_id"] == q["id"] and q["prompt_version"] == "2"
     [sent] = fake_ask.users
     assert "Employee B" not in sent and re.search(r"How is Person \d+ doing", sent)
     assert {"money_by_period", "watchlist", "projects", "bids", "team"} <= set(fake_ask.tools[0])
@@ -275,11 +276,103 @@ async def test_questions_are_answered_from_the_reports_without_names(
     tools = {t["name"] for t in (await finance.get(f"{API}/reports/ask/setup")).json()["tools"]}
     assert "money_by_period" in tools and "team" not in tools  # finance doesn't review weekly reports
 
-    staff = await client_as("employee")  # sees everyone's platform bids, and nothing else the tools read
-    assert [t["name"] for t in (await staff.get(f"{API}/reports/ask/setup")).json()["tools"]] == ["bids"]
-    nobody = await client_as(None)
+    staff = await client_as("employee")  # everyone's platform bids, and their own figures
+    assert [t["name"] for t in (await staff.get(f"{API}/reports/ask/setup")).json()["tools"]] == [
+        "bids",
+        "my_performance",
+        "my_money",
+    ]
+    nobody = await client_as(None)  # no lookups, but questions about using the ERP, or general ones, still work
     assert (await nobody.get(f"{API}/reports/ask/setup")).json()["tools"] == []
-    assert (await nobody.post(f"{API}/reports/ask", json=question)).status_code == 403
+    assert (await nobody.post(f"{API}/reports/ask", json=question)).status_code == 202
 
     assert (await admin.delete(f"{API}/reports/ask/conversations/{q['id']}")).status_code == 204
     assert (await admin.get(f"{API}/reports/ask")).json() == []
+
+
+class FakeLookups:
+    """Calls the lookups it is told to and keeps what they returned."""
+
+    def __init__(self, calls: list[tuple[str, dict[str, Any]]]) -> None:
+        self.calls = calls
+        self.tools: list[str] = []
+        self.results: dict[str, str] = {}
+
+    async def __call__(self, cfg: Any, *, user: str, tools: list, call: Any, **_: Any) -> ai_service.ToolRun:
+        self.tools = [t.name for t in tools]
+        self.user = user
+        for name, args in self.calls:
+            try:
+                self.results[name] = await call(name, args)
+            except ValueError as e:
+                self.results[name] = f"Error: {e}"
+        return ai_service.ToolRun("Done.", "claude-haiku-5-5", [])
+
+
+async def test_employees_ask_about_their_own_figures(
+    admin: httpx.AsyncClient, client_as: ClientFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await use_ai(admin)
+    me = await client_as("employee")
+    b = await employee("Employee B", user_id=me.user_id)  # type: ignore[attr-defined]
+    other = await employee("Colleague C")
+    mine_co, theirs_co = await customer("Mine Co"), await customer("Theirs Co")
+    mine = await project("Mine App", mine_co, [(b, D(100))])
+    theirs = await project("Theirs App", theirs_co, [(other, D(100))])
+    for party, proj, amount in ((mine_co, mine, "2000.00"), (theirs_co, theirs, "9000.00")):
+        day = (TODAY - timedelta(days=10)).isoformat()
+        await create_and_submit(
+            admin, await receipt_body(party_id=party, project_id=proj, posting_date=day, amount=amount)
+        )
+
+    fake = FakeLookups([("my_performance", {}), ("my_money", {}), ("customers", {}), ("money_by_period", {})])
+    monkeypatch.setattr(ai_service, "run_tools", fake)
+    monkeypatch.setattr(ai_api, "run_tools", fake)
+    setup = (await me.get(f"{API}/reports/ask/setup")).json()
+    assert [t["name"] for t in setup["tools"]] == ["bids", "my_performance", "my_money"]
+    res = await me.post(
+        f"{API}/reports/ask",
+        json={
+            "question": "How am I doing?",
+            "pages": [{"label": "My Performance", "href": "/reports/me", "group": "Performance"}],
+            "page": {"label": "Employee B", "href": "/reports/me"},
+        },
+    )
+    assert (await me.get(f"{API}/reports/ask/{res.json()['id']}")).json()["status"] == "ready"
+    assert "- Performance › My Performance: /reports/me" in fake.user
+    assert re.search(r'asking from the page "Person \d+" \(/reports/me\)', fake.user)  # names masked here too
+    assert re.search(r"The person asking is Person \d+\.", fake.user) and "Employee B" not in fake.user
+    bad = {"question": "Hi", "pages": [{"label": "Evil", "href": "https://evil.example"}]}
+    assert (await me.post(f"{API}/reports/ask", json=bad)).status_code == 422  # only the ERP's own paths
+
+    perf, money = fake.results["my_performance"], fake.results["my_money"]
+    assert "Your own figures" in perf and "Mine App" in perf and "2,000.00" in perf
+    assert "Mine Co: 2,000.00" in money
+    for text in (perf, money):
+        assert "Theirs" not in text and "9,000.00" not in text and "11,000.00" not in text
+    assert fake.results["customers"] == "Error: There is no customers lookup"  # the company's figures aren't offered
+    assert fake.results["money_by_period"] == "Error: There is no money_by_period lookup"
+
+    # Finance sees the company's figures, not "my" ones.
+    finance = await client_as("finance_manager")
+    names = {t["name"] for t in (await finance.get(f"{API}/reports/ask/setup")).json()["tools"]}
+    assert {"customers", "expenses_by_category"} <= names and not any(n.startswith("my_") for n in names)
+
+
+async def test_a_project_manager_asks_about_their_own_projects(
+    admin: httpx.AsyncClient, client_as: ClientFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await use_ai(admin)
+    pm = await client_as("project_manager")
+    p = await employee("Manager P", user_id=pm.user_id)  # type: ignore[attr-defined]
+    await project("Their Own", None, [(p, D(100))])
+    await project("Someone Else's", None, [])
+
+    fake = FakeLookups([("projects", {}), ("project", {"name": "Someone Else's"})])
+    monkeypatch.setattr(ai_service, "run_tools", fake)
+    monkeypatch.setattr(ai_api, "run_tools", fake)
+    await pm.post(f"{API}/reports/ask", json={"question": "Which projects am I on?"})
+    assert {"projects", "project", "my_performance", "my_money", "my_weekly_reports"} <= set(fake.tools)
+    assert "1 project you are on" in fake.results["projects"] and "Their Own" in fake.results["projects"]
+    assert "Someone Else" not in fake.results["projects"]
+    assert fake.results["project"].startswith('No project called "Someone Else\'s" among the projects you are on')
