@@ -396,6 +396,64 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/ai/feedback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Rate
+         * @description Your rating of one answer; rating again replaces it.
+         */
+        put: operations["rate_api_v1_ai_feedback_put"];
+        post?: never;
+        /** Unrate */
+        delete: operations["unrate_api_v1_ai_feedback_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/feedback/mine": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * My Ratings
+         * @description Your ratings of these answers, to show which thumb you pressed.
+         */
+        get: operations["my_ratings_api_v1_ai_feedback_mine_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/settings/ai/usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Usage */
+        get: operations["usage_api_v1_settings_ai_usage_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/categories/groups": {
         parameters: {
             query?: never;
@@ -2498,6 +2556,81 @@ export interface paths {
          */
         post: operations["make_company_brief_api_v1_reports_brief_post"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reports/ask/setup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Ask Setup */
+        get: operations["ask_setup_api_v1_reports_ask_setup_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reports/ask": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * My Questions
+         * @description Your recent questions, newest first.
+         */
+        get: operations["my_questions_api_v1_reports_ask_get"];
+        put?: never;
+        /**
+         * Ask
+         * @description Starts answering; ask for it with GET /reports/ask/{id} until its status isn't running.
+         */
+        post: operations["ask_api_v1_reports_ask_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reports/ask/{question_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Question */
+        get: operations["get_question_api_v1_reports_ask__question_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reports/ask/conversations/{conversation_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Forget Conversation */
+        delete: operations["forget_conversation_api_v1_reports_ask_conversations__conversation_id__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -4954,6 +5087,63 @@ export interface components {
             /** Status */
             status: string;
         };
+        /** AskCall */
+        AskCall: {
+            /** Tool */
+            tool: string;
+            /** Label */
+            label: string;
+            /** Ok */
+            ok: boolean;
+        };
+        /** AskIn */
+        AskIn: {
+            /** Question */
+            question: string;
+            /** Conversation Id */
+            conversation_id?: string | null;
+        };
+        /** AskOut */
+        AskOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Conversation Id
+             * Format: uuid
+             */
+            conversation_id: string;
+            /** Question */
+            question: string;
+            /** Status */
+            status: string;
+            /** Answer */
+            answer: string | null;
+            /** Error */
+            error: string | null;
+            /** Calls */
+            calls: components["schemas"]["AskCall"][];
+            /** Model */
+            model: string | null;
+            /** Prompt Version */
+            prompt_version: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Answered At */
+            answered_at: string | null;
+        };
+        /** AskSetupOut */
+        AskSetupOut: {
+            /** Ai Ready */
+            ai_ready: boolean;
+            /** Tools */
+            tools: components["schemas"]["ToolInfo"][];
+        };
         /** AssignmentCreateIn */
         AssignmentCreateIn: {
             /**
@@ -5574,6 +5764,8 @@ export interface components {
             team_weeks?: number | null;
             /** Team Analysis At */
             team_analysis_at?: string | null;
+            /** Prompt Version */
+            prompt_version?: string | null;
         };
         /** BriefLink */
         BriefLink: {
@@ -5595,6 +5787,8 @@ export interface components {
         };
         /** BriefOut */
         BriefOut: {
+            /** Id */
+            id: string | null;
             /**
              * Week Start
              * Format: date
@@ -6053,6 +6247,24 @@ export interface components {
              * @default
              */
             found_location: string;
+        };
+        /** Comment */
+        Comment: {
+            /** Feature */
+            feature: string;
+            /** Rating */
+            rating: number;
+            /** Comment */
+            comment: string;
+            /** By */
+            by: string;
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Prompt Version */
+            prompt_version: string | null;
         };
         /** CommentIn */
         CommentIn: {
@@ -6729,6 +6941,18 @@ export interface components {
             scraped: number;
             /** Avg Score */
             avg_score: number | null;
+        };
+        /** DayUsage */
+        DayUsage: {
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /** Calls */
+            calls: number;
+            /** Cost Usd */
+            cost_usd: string | null;
         };
         /** DecisionIn */
         DecisionIn: {
@@ -7768,6 +7992,8 @@ export interface components {
              * Format: date-time
              */
             explained_at: string;
+            /** Prompt Version */
+            prompt_version?: string | null;
         };
         /** ExportIn */
         ExportIn: {
@@ -7860,6 +8086,25 @@ export interface components {
             /** Locations */
             locations: components["schemas"]["FacetOut"][];
         };
+        /** FeatureUsage */
+        FeatureUsage: {
+            /** Feature */
+            feature: string;
+            /** Calls */
+            calls: number;
+            /** Failed */
+            failed: number;
+            /** Requests */
+            requests: number;
+            /** Input Tokens */
+            input_tokens: number;
+            /** Output Tokens */
+            output_tokens: number;
+            /** Cost Usd */
+            cost_usd: string | null;
+            /** Avg Seconds */
+            avg_seconds: number;
+        };
         /** FeeRow */
         FeeRow: {
             /** Account Name */
@@ -7933,6 +8178,42 @@ export interface components {
             people: {
                 [key: string]: string;
             };
+        };
+        /** FeedbackIn */
+        FeedbackIn: {
+            /**
+             * Feature
+             * @enum {string}
+             */
+            feature: "company_brief" | "watchlist_explain" | "ask";
+            /**
+             * Subject Id
+             * Format: uuid
+             */
+            subject_id: string;
+            /**
+             * Rating
+             * @enum {integer}
+             */
+            rating: -1 | 1;
+            /** Comment */
+            comment?: string | null;
+            /** Model */
+            model?: string | null;
+            /** Prompt Version */
+            prompt_version?: string | null;
+        };
+        /** FeedbackOut */
+        FeedbackOut: {
+            /**
+             * Subject Id
+             * Format: uuid
+             */
+            subject_id: string;
+            /** Rating */
+            rating: number;
+            /** Comment */
+            comment: string | null;
         };
         /** FinderOut */
         FinderOut: {
@@ -11877,6 +12158,19 @@ export interface components {
             /** Rate */
             rate: string;
         };
+        /** Ratings */
+        Ratings: {
+            /** Feature */
+            feature: string;
+            /** Prompt Version */
+            prompt_version: string | null;
+            /** Model */
+            model: string | null;
+            /** Up */
+            up: number;
+            /** Down */
+            down: number;
+        };
         /** ReadIn */
         ReadIn: {
             /** Ids */
@@ -13453,6 +13747,13 @@ export interface components {
             /** Proxy Note */
             proxy_note?: string | null;
         };
+        /** ToolInfo */
+        ToolInfo: {
+            /** Name */
+            name: string;
+            /** Label */
+            label: string;
+        };
         /** TrendOut */
         TrendOut: {
             /**
@@ -13623,6 +13924,34 @@ export interface components {
             project_id: string;
             /** Link */
             link: string;
+        };
+        /** UsageOut */
+        UsageOut: {
+            /** Days */
+            days: number;
+            /**
+             * Since
+             * Format: date
+             */
+            since: string;
+            /** Calls */
+            calls: number;
+            /** Failed */
+            failed: number;
+            /** Cost Usd */
+            cost_usd: string | null;
+            /** Unpriced Calls */
+            unpriced_calls: number;
+            /** Features */
+            features: components["schemas"]["FeatureUsage"][];
+            /** By Day */
+            by_day: components["schemas"]["DayUsage"][];
+            /** Ratings */
+            ratings: components["schemas"]["Ratings"][];
+            /** Comments */
+            comments: components["schemas"]["Comment"][];
+            /** Last Error */
+            last_error: string | null;
         };
         /** UserCreateIn */
         UserCreateIn: {
@@ -14745,6 +15074,132 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AiTestOut"];
+                };
+            };
+        };
+    };
+    rate_api_v1_ai_feedback_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FeedbackIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeedbackOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    unrate_api_v1_ai_feedback_delete: {
+        parameters: {
+            query: {
+                feature: "company_brief" | "watchlist_explain" | "ask";
+                subject_id: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    my_ratings_api_v1_ai_feedback_mine_get: {
+        parameters: {
+            query: {
+                feature: "company_brief" | "watchlist_explain" | "ask";
+                subject_ids?: string[];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeedbackOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    usage_api_v1_settings_ai_usage_get: {
+        parameters: {
+            query?: {
+                days?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UsageOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -19404,6 +19859,139 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BriefOut"];
+                };
+            };
+        };
+    };
+    ask_setup_api_v1_reports_ask_setup_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AskSetupOut"];
+                };
+            };
+        };
+    };
+    my_questions_api_v1_reports_ask_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AskOut"][];
+                };
+            };
+        };
+    };
+    ask_api_v1_reports_ask_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AskIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AskOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_question_api_v1_reports_ask__question_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                question_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AskOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    forget_conversation_api_v1_reports_ask_conversations__conversation_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

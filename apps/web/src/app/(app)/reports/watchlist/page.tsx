@@ -8,6 +8,7 @@ import { toast } from "sonner";
 
 import { StatTile } from "@/components/charts/charts";
 import { FormField } from "@/components/erp/form-field";
+import { AiFeedback } from "@/components/ai/feedback";
 import { FindingHistory, STATE_LABEL } from "@/components/reports/finding-history";
 import { MyWatchlist } from "@/components/reports/my-watchlist";
 import { Button } from "@/components/ui/button";
@@ -325,6 +326,7 @@ function AiReading({ flag }: { flag: WatchFlag }) {
               {ask.isPending ? "Explaining…" : "Explain again"}
             </button>
           </p>
+          {flag.finding_id && <AiFeedback feature="watchlist_explain" subjectId={flag.finding_id} model={e.model} promptVersion={e.prompt_version} />}
         </div>
       )}
     </div>

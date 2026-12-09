@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CircleCheck, CircleX, Sparkles } from "lucide-react";
+import { CircleCheck, CircleX, Sparkles, ThumbsDown, ThumbsUp } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
@@ -10,9 +10,11 @@ import { PageHeader } from "@/components/erp/page-header";
 import { ErrorState, TableSkeleton } from "@/components/erp/states";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
+import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { Badge, Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/misc";
 import { api, ApiError } from "@/lib/api";
-import type { AiSettings, AiTest } from "@/lib/types";
+import type { AiSettings, AiTest, AiUsage } from "@/lib/types";
+import { formatDate, formatDateTime } from "@/lib/utils";
 
 type Provider = AiSettings["provider"];
 const PROVIDERS: Record<Provider, { label: string; keys: string; placeholder: string }> = {
@@ -123,10 +125,119 @@ export default function AiSettingsPage() {
             <p>When someone saves a weekly report, their <strong className="text-foreground">Plan for next week</strong> is sent to the AI, which lists the lines that commit to work, each one as written (a line listing several tasks stays one item): headings become context, not items.</p>
             <p>Next week, those are the items they mark as done, partly done or not done. A plan is read again only when it changes, and plans saved earlier are read the first time they&apos;re about to be marked.</p>
             <p>On a person&apos;s <strong className="text-foreground">progress page</strong> (theirs, and their reviewers&apos;), a summary of their last 8 weeks of reports: what&apos;s still open, what to focus on next, how they prioritise, and risks. It&apos;s made again only when their reports change; its first line also shows in the team view.</p>
+            <p>Reports also has the weekly <strong className="text-foreground">Company Brief</strong>, <strong className="text-foreground">Explain with AI</strong> on Watchlist findings, and <strong className="text-foreground">Ask the ERP</strong>, which answers questions from the same figures the pages show.</p>
             <p>The reports&apos; text (not people&apos;s names) is sent to the provider above. If the AI can&apos;t be reached, plans are read line by line, as without AI, and the summary waits.</p>
           </CardContent>
         </Card>
       </div>
+      <Usage />
     </>
+  );
+}
+
+const FEATURES: Record<string, string> = {
+  company_brief: "Company Brief",
+  watchlist_explain: "Explain with AI (Watchlist)",
+  ask: "Ask the ERP",
+  company_analysis: "Weekly reports: company analysis",
+  weekly_summary: "Weekly reports: progress summary",
+  report_mentions: "Weekly reports: names mentioned",
+  plan_items: "Weekly reports: plan items",
+  other: "Other (such as the Test button)",
+};
+const feature = (f: string) => FEATURES[f] ?? f;
+const usd = (v: string | number | null | undefined) => (v == null ? "—" : `$${Number(v).toFixed(Number(v) < 1 ? 4 : 2)}`);
+const n = (v: number) => v.toLocaleString();
+
+/** What the AI was asked, what it cost (an estimate from list prices), and how people rated its answers. */
+function Usage() {
+  const [days, setDays] = useState(30);
+  const q = useQuery({ queryKey: ["settings", "ai", "usage", days], queryFn: () => api.get<AiUsage>("/settings/ai/usage", { days }) });
+  const u = q.data;
+  return (
+    <Card className="mt-6">
+      <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-2">
+        <div>
+          <CardTitle>Usage</CardTitle>
+          <CardDescription>
+            Every call to the AI since {u ? formatDate(u.since) : "…"}. Cost is an estimate from the provider&apos;s list prices; the provider&apos;s bill is the real figure.
+          </CardDescription>
+        </div>
+        <Select aria-label="Period" className="w-auto" value={days} onChange={(e) => setDays(Number(e.target.value))}>
+          {[7, 30, 90, 365].map((d) => <option key={d} value={d}>Last {d} days</option>)}
+        </Select>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-6 text-sm">
+        {q.isError ? <ErrorState error={q.error} onRetry={() => q.refetch()} /> : !u ? <TableSkeleton /> : (
+          <>
+            <div className="flex flex-wrap gap-x-8 gap-y-2">
+              <p><span className="text-muted-foreground">Calls</span> <span className="tabular font-medium">{n(u.calls)}</span></p>
+              <p><span className="text-muted-foreground">Failed</span> <span className="tabular font-medium">{n(u.failed)}</span></p>
+              <p>
+                <span className="text-muted-foreground">Estimated cost</span> <span className="tabular font-medium">{usd(u.cost_usd)}</span>
+                {u.unpriced_calls > 0 && <span className="text-xs text-muted-foreground"> (plus {n(u.unpriced_calls)} calls to a model with no known price)</span>}
+              </p>
+            </div>
+            {u.last_error && <p className="rounded-md border border-destructive/40 bg-destructive/5 p-2 text-xs text-destructive">Last error: {u.last_error}</p>}
+            {u.features.length > 0 && (
+              <Table>
+                <THead>
+                  <TR><TH>Feature</TH><TH className="text-right">Calls</TH><TH className="text-right">Failed</TH><TH className="text-right">Tokens in / out</TH><TH className="text-right">Avg time</TH><TH className="text-right">Cost</TH></TR>
+                </THead>
+                <TBody>
+                  {u.features.map((f) => (
+                    <TR key={f.feature}>
+                      <TD>{feature(f.feature)}</TD>
+                      <TD className="tabular text-right">{n(f.calls)}</TD>
+                      <TD className="tabular text-right">{f.failed ? n(f.failed) : "—"}</TD>
+                      <TD className="tabular text-right">{n(f.input_tokens)} / {n(f.output_tokens)}</TD>
+                      <TD className="tabular text-right">{f.avg_seconds.toFixed(1)} s</TD>
+                      <TD className="tabular text-right">{usd(f.cost_usd)}</TD>
+                    </TR>
+                  ))}
+                </TBody>
+              </Table>
+            )}
+            {u.ratings.length > 0 && (
+              <div className="flex flex-col gap-2">
+                <p className="font-medium">Ratings</p>
+                <p className="text-xs text-muted-foreground">Thumbs up and down on answers, by the prompt version and model that made them: after a prompt change, compare the new version with the old.</p>
+                <Table>
+                  <THead><TR><TH>Feature</TH><TH>Prompt version</TH><TH>Model</TH><TH className="text-right">Useful</TH><TH className="text-right">Not useful</TH></TR></THead>
+                  <TBody>
+                    {u.ratings.map((r) => (
+                      <TR key={`${r.feature}-${r.prompt_version}-${r.model}`}>
+                        <TD>{feature(r.feature)}</TD>
+                        <TD>{r.prompt_version ?? "—"}</TD>
+                        <TD>{r.model ?? "—"}</TD>
+                        <TD className="tabular text-right">{n(r.up)}</TD>
+                        <TD className="tabular text-right">{n(r.down)}</TD>
+                      </TR>
+                    ))}
+                  </TBody>
+                </Table>
+              </div>
+            )}
+            {u.comments.length > 0 && (
+              <div className="flex flex-col gap-2">
+                <p className="font-medium">Recent comments</p>
+                <ul className="flex flex-col gap-2">
+                  {u.comments.map((c, i) => (
+                    <li key={i} className="rounded-md border p-2">
+                      <p className="flex items-center gap-2 text-xs text-muted-foreground">
+                        {c.rating > 0 ? <ThumbsUp className="size-3 text-success" aria-label="Useful" /> : <ThumbsDown className="size-3 text-destructive" aria-label="Not useful" />}
+                        {feature(c.feature)}{c.prompt_version && <> · v{c.prompt_version}</>} · {c.by} · {formatDateTime(c.at)}
+                      </p>
+                      <p className="mt-1 whitespace-pre-wrap">{c.comment}</p>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {u.calls === 0 && <p className="text-muted-foreground">No calls to the AI in this period.</p>}
+          </>
+        )}
+      </CardContent>
+    </Card>
   );
 }

@@ -50,6 +50,9 @@ MIN_WEEKS = Decimal("0.5")  # a project's time, at least, to judge its income pe
 STRONG, WEAK = Decimal("1.5"), Decimal("0.5")  # times the middle project's income per person-week
 ZERO = Decimal(0)
 
+# Raise when SYSTEM, SCHEMA or the facts change, so ratings in Settings → AI can be compared by version.
+PROMPT_VERSION = "1"
+
 SYSTEM = """You help the owner of a company see whether the company is moving forward, from its staff's weekly \
 reports. Be concrete, fair and brief: you describe the work, you don't grade people.
 
@@ -776,6 +779,8 @@ async def run(weeks: int, department_id: uuid.UUID | None, money: bool) -> None:
                 schema=SCHEMA,
                 max_tokens=12000,
                 effort="medium",
+                feature="company_analysis",
+                prompt_version=PROMPT_VERSION,
             )
             content = content_of(answer, o)
             row = await stored(session, weeks, department_id, money)

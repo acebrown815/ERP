@@ -55,6 +55,9 @@ FINDINGS_SHOWN = 40
 BID_WEEKS = 4
 WEEKS_LISTED = 26
 
+# Raise when SYSTEM, SCHEMA or the facts change, so ratings in Settings → AI can be compared by version.
+PROMPT_VERSION = "2"
+
 SYSTEM = """You write the weekly brief for the owner of a software services company: one page on how the company is \
 doing and what management should do this week. You get the company's own figures: money per month (salary periods), \
 a cash forecast, customers, bids on freelance and job platforms, the Watchlist (things that left their usual pattern, \
@@ -183,16 +186,9 @@ class Facts(BaseModel):
     team_analysis_at: datetime | None = None
 
 
-async def gather(session: AsyncSession, today: date) -> tuple[Facts, Masker]:
-    """Everything the AI reads, with people masked, and where each reference points."""
-    base = (await settings.base_currency(session)).code
-    staff = await employees.active_in(session)
-    masker = Masker((e.id, e.full_name) for e in staff)
-    refs: dict[str, tuple[str, str]] = dict(FIXED_REFS)
-    out = [f"Today: {today.isoformat()} (week of {week_of(today).isoformat()}). Money is in {base}."]
-
-    # MONEY: per salary period.
-    cols, _ = await recent_periods(session, MONEY_PERIODS)
+async def money_lines(session: AsyncSession, base: str, periods: int) -> list[str]:
+    """Income, expenses, salary paid and profit per salary period, oldest first."""
+    cols, _ = await recent_periods(session, periods)
     at = bucketer(cols)
     n = len(cols)
     flow = {k: [ZERO] * n for k in ("income", "expense", "salary")}
@@ -203,7 +199,7 @@ async def gather(session: AsyncSession, today: date) -> tuple[Facts, Masker]:
         flow["income"][i] += parts["income"]
         flow["expense"][i] -= parts["expense"]
         flow["salary"][i] -= parts["salary"]
-    out += ["", "[MONEY] Per salary period, oldest first (* in progress): income | expenses | salary paid | profit"]
+    out = ["[MONEY] Per salary period, oldest first (* in progress): income | expenses | salary paid | profit"]
     for i, c in enumerate(cols):
         profit = flow["income"][i] - flow["expense"][i] - flow["salary"][i]
         out.append(
@@ -211,11 +207,12 @@ async def gather(session: AsyncSession, today: date) -> tuple[Facts, Masker]:
             f"{_money(flow['income'][i], base)} | {_money(flow['expense'][i], base)} | "
             f"{_money(flow['salary'][i], base)} | {_money(profit, base)}"
         )
+    return out
 
-    # FORECAST
-    fc = await forecasting.compute(session, 90)
-    out += [
-        "",
+
+def forecast_lines(fc: forecasting.ForecastOut, base: str) -> list[str]:
+    """The cash forecast in a few lines: cash now, the horizons, who is no longer counted on, the open bids."""
+    out = [
         f"[FORECAST] Cash now {_money(fc.cash_now, base)}; salary owed now {_money(fc.salary_owed, base)}. "
         f"Usual money out {_money(fc.out_per_day * 30, base)} per 30 days ({fc.out_basis})",
     ]
@@ -242,6 +239,20 @@ async def gather(session: AsyncSession, today: date) -> tuple[Facts, Masker]:
         f"- open bids at interview or offer: {len(fc.pipeline)}; weighted value of the fixed-price ones "
         f"{_money(fc.pipeline_total, base)}"
     )
+    return out
+
+
+async def gather(session: AsyncSession, today: date) -> tuple[Facts, Masker]:
+    """Everything the AI reads, with people masked, and where each reference points."""
+    base = (await settings.base_currency(session)).code
+    staff = await employees.active_in(session)
+    masker = Masker((e.id, e.full_name) for e in staff)
+    refs: dict[str, tuple[str, str]] = dict(FIXED_REFS)
+    out = [f"Today: {today.isoformat()} (week of {week_of(today).isoformat()}). Money is in {base}."]
+
+    out += ["", *await money_lines(session, base, MONEY_PERIODS)]
+    fc = await forecasting.compute(session, 90)
+    out += ["", *forecast_lines(fc, base)]
 
     # Customers: the last 90 days against the 90 before.
     rows = await payments.party_daily_totals(
@@ -295,21 +306,32 @@ async def gather(session: AsyncSession, today: date) -> tuple[Facts, Masker]:
             f"interviews, {f.offer} offers, {f.hired} hired"
         )
 
-    out += [
-        "",
-        f"[BIDS] Platform bids placed from {first.isoformat()} (the last {BID_WEEKS} full weeks and this one): "
-        f"{funnel(cur.total)}. The {BID_WEEKS} weeks before: {funnel(old.total)}. (Job-board applications from the "
-        "bids sheet aren't counted here.)",
-    ]
-    platform_names = {p.id: p.name for p in (await session.execute(select(platform_bids.BidPlatform))).scalars()}
-    for pid, f in sorted(cur.by_platform.items(), key=lambda kv: -kv[1].bids)[:6]:
-        out.append(f"- {platform_names.get(pid, '?')}: {funnel(f)}")
-    people = sorted(cur.by_person.items(), key=lambda kv: -kv[1].bids)[:8]
-    if people:
-        out.append(
-            "By person: "
-            + "; ".join(f"{masker.label(e)}: {f.bids} bids, {f.replied} replied, {f.hired} hired" for e, f in people)
-        )
+    if cur.total.bids == 0 and old.total.bids == 0:
+        # Nothing recorded is not the same as nothing sent: bids may be kept in the bids sheet instead.
+        out += [
+            "",
+            f"[BIDS] No platform bids are recorded in the app for the last {BID_WEEKS * 2} weeks. They may be kept "
+            "elsewhere (the bids sheet), so this says nothing about whether bidding stopped: don't conclude it did. "
+            "At most, suggest recording bids in the app so the pipeline can be seen.",
+        ]
+    else:
+        out += [
+            "",
+            f"[BIDS] Platform bids placed from {first.isoformat()} (the last {BID_WEEKS} full weeks and this one): "
+            f"{funnel(cur.total)}. The {BID_WEEKS} weeks before: {funnel(old.total)}. (Job-board applications from "
+            "the bids sheet aren't counted here.)",
+        ]
+        platform_names = {p.id: p.name for p in (await session.execute(select(platform_bids.BidPlatform))).scalars()}
+        for pid, f in sorted(cur.by_platform.items(), key=lambda kv: -kv[1].bids)[:6]:
+            out.append(f"- {platform_names.get(pid, '?')}: {funnel(f)}")
+        people = sorted(cur.by_person.items(), key=lambda kv: -kv[1].bids)[:8]
+        if people:
+            out.append(
+                "By person: "
+                + "; ".join(
+                    f"{masker.label(e)}: {f.bids} bids, {f.replied} replied, {f.hired} hired" for e, f in people
+                )
+            )
 
     # The Watchlist, as the nightly run left it.
     found = list(
@@ -432,12 +454,20 @@ async def run(week: date) -> bool:
             today = await settings.today(session)
             facts, masker = await gather(session, today)
             answer = await ai.complete_json(
-                cfg, system=SYSTEM, user=facts.text, schema=SCHEMA, max_tokens=10000, effort="medium"
+                cfg,
+                system=SYSTEM,
+                user=facts.text,
+                schema=SCHEMA,
+                max_tokens=10000,
+                effort="medium",
+                feature="company_brief",
+                prompt_version=PROMPT_VERSION,
             )
             content = content_of(answer, facts, masker)
             row = await row_for(session, week)
             if row is None:
                 return False
+            content["prompt_version"] = PROMPT_VERSION
             row.status, row.error, row.content, row.model = "ready", None, content, cfg.model
             row.facts, row.generated_at = masker.unmask(facts.text), datetime.now(UTC)
             await _notify(session, row)
@@ -540,6 +570,7 @@ class BriefContent(BaseModel):
     # The weekly-report AI analysis the team points come from (Weekly Report → Company): its period, when made.
     team_weeks: int | None = None
     team_analysis_at: datetime | None = None
+    prompt_version: str | None = None  # PROMPT_VERSION when it was made (none before versions were kept)
 
 
 class BriefWeek(BaseModel):
@@ -548,6 +579,7 @@ class BriefWeek(BaseModel):
 
 
 class BriefOut(BaseModel):
+    id: uuid.UUID | None  # the week's brief, for ratings (None before one is made)
     week_start: date  # the week shown
     this_week: date
     ai_ready: bool  # AI is set up
@@ -575,6 +607,7 @@ async def _out(session: AsyncSession, week: date | None) -> BriefOut:
     row = await row_for(session, week_of(week))
     now = datetime.now(UTC)
     return BriefOut(
+        id=row.id if row else None,
         week_start=week_of(week),
         this_week=this_week,
         ai_ready=await ai.config(session) is not None,

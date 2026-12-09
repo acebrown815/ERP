@@ -33,6 +33,9 @@ STATUS = {"on_track": "on track", "at_risk": "at risk", "blocked": "blocked"}
 TASKS_LIMIT = 15  # tasks named per project per week
 TASK_STATE = {"backlog": "backlog", "todo": "to do", "in_progress": "in progress", "review": "review", "done": "done"}
 
+# Raise when SYSTEM, SCHEMA or the facts change, so ratings in Settings → AI can be compared by version.
+PROMPT_VERSION = "1"
+
 SYSTEM = """You help a manager and an employee see where the employee's work stands, from the employee's own weekly \
 reports. Be concrete, fair and brief: you summarise their reports, you don't grade the person.
 
@@ -197,7 +200,14 @@ async def generate(
     if not text:
         return None
     answer = await ai.complete_json(
-        cfg, system=SYSTEM, user=f"The weekly reports:\n{text}", schema=SCHEMA, max_tokens=8000, effort="medium"
+        cfg,
+        system=SYSTEM,
+        user=f"The weekly reports:\n{text}",
+        schema=SCHEMA,
+        max_tokens=8000,
+        effort="medium",
+        feature="weekly_summary",
+        prompt_version=PROMPT_VERSION,
     )
     if not isinstance(answer, dict) or not isinstance(answer.get("headline"), str):
         raise ai.AiUnavailable("The AI service's answer wasn't a summary")

@@ -40,6 +40,7 @@ import {
   Radar,
   ScanSearch,
   LineChart,
+  MessageCircleQuestion,
   ListChecks,
   Mail,
   ListTree,
@@ -254,6 +255,8 @@ export const NAV: NavSection[] = [
       { label: "Customer & Supplier Analysis", href: "/reports/parties", icon: ChartColumnBig, anyOf: ["reports.financial", "reports.my_performance"], hideForHire: true },
       { label: "Income & Expenses", href: "/reports/trends", icon: LineChart, anyOf: ["reports.financial", "reports.my_performance"], hideForHire: true },
       { label: "Financial Statements", href: "/accounting/statements", icon: Scale, anyOf: ["reports.financial"] },
+      // Plain-language questions, answered by the AI from read-only lookups this person may make (reporting/ask.py).
+      { label: "Ask the ERP", href: "/reports/ask", icon: MessageCircleQuestion, hideForHire: true, anyOf: ["reports.financial:all", "work_reports.review:all", "projects.read:all", "platform_bids.read:all"] },
     ],
   },
   {

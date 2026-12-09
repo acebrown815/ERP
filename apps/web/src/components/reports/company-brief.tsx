@@ -5,6 +5,7 @@ import { AlertTriangle, ArrowDownRight, ArrowUpRight, ClipboardList, Lightbulb, 
 import Link from "next/link";
 import { useState } from "react";
 
+import { AiFeedback } from "@/components/ai/feedback";
 import { EmptyState, ErrorState, TableSkeleton } from "@/components/erp/states";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/input";
@@ -214,6 +215,7 @@ export function CompanyBriefView() {
               </CardHeader>
               <CardContent>
                 <Brief c={b.content} />
+                {b.id && <AiFeedback className="mt-6" feature="company_brief" subjectId={b.id} model={b.model} promptVersion={b.content.prompt_version} />}
                 {b.facts && (
                   <details className="mt-6 text-sm">
                     <summary className="cursor-pointer text-muted-foreground">What the AI read</summary>

@@ -240,6 +240,8 @@ async def read(session: AsyncSession, cfg: ai.AiConfig, report: WorkReport, know
         schema=SCHEMA,
         max_tokens=6000,
         effort="medium",  # deciding what belongs to which project takes some thought
+        feature="report_mentions",
+        prompt_version=PROMPT_VERSION,
     )
     if not isinstance(answer, dict) or not isinstance(answer.get("names"), list):
         raise ai.AiUnavailable("The AI service's answer wasn't a list of names")

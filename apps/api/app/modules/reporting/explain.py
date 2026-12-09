@@ -40,6 +40,9 @@ REPORT_WEEKS = 8  # weekly reports read around the subject
 PAYMENTS_SHOWN = 12
 QUOTES_SHOWN = 16
 
+# Raise when SYSTEM, SCHEMA or the facts change, so ratings in Settings → AI can be compared by version.
+PROMPT_VERSION = "2"
+
 SYSTEM = """You help a company's management look into one finding of their Watchlist: something about an employee, \
 a customer or a project that left its usual pattern. You get the finding with its figures, and what the company's \
 records say around it: payments, projects, milestones, and lines from staff's weekly reports.
@@ -49,8 +52,9 @@ Say what is most probably behind it, and what to do about it:
 - likely_causes: up to 3, most likely first. Each: the cause, the evidence for it from what you were given (quote \
 dates, amounts, report lines), and how likely it is ("likely" or "possible"). An innocent reason (a client who pays \
 at the end of a milestone, a holiday, a project on hold) counts as much as a worrying one.
-- next_steps: up to 3 concrete steps, most useful first, each naming who should do what (a role, or a person as \
-they appear, e.g. "Person 2").
+- next_steps: up to 3 concrete steps, most useful first, each naming who should do what: a person as they appear \
+in what you were given (e.g. "Person 2"), or else a role ("Finance", "the project manager", "the account owner"). \
+Never put a "Person N" label on someone the records don't show.
 - questions: up to 3 questions to ask, and whom, that would settle what is going on.
 - urgency: "act_now" (money or a client at real risk), "this_week", or "watch" (probably fine; check again later).
 
@@ -148,7 +152,7 @@ async def facts(session: AsyncSession, row: WatchlistFinding, today: date) -> tu
     if history:
         out += ["", "Other findings about the same subject (newest first):"]
         out += [
-            f"- {h.title} ({h.severity}), {h.first_seen.isoformat()} to "
+            f"- {h.title} ({h.severity}): {h.detail} Flagged {h.first_seen.isoformat()} to "
             f"{h.resolved_on.isoformat() if h.resolved_on else 'now'}" + (f"; note: {h.note}" if h.note else "")
             for h in history[:10]
         ]
@@ -270,8 +274,17 @@ async def _reports(
 
 async def explain_row(session: AsyncSession, cfg: ai.AiConfig, row: WatchlistFinding, today: date) -> Explanation:
     text, masker = await facts(session, row, today)
-    answer = await ai.complete_json(cfg, system=SYSTEM, user=text, schema=SCHEMA, max_tokens=4000, effort="medium")
-    row.explanation = content_of(answer, masker)
+    answer = await ai.complete_json(
+        cfg,
+        system=SYSTEM,
+        user=text,
+        schema=SCHEMA,
+        max_tokens=4000,
+        effort="medium",
+        feature="watchlist_explain",
+        prompt_version=PROMPT_VERSION,
+    )
+    row.explanation = {**content_of(answer, masker), "prompt_version": PROMPT_VERSION}
     row.explained_at, row.explain_model = datetime.now(UTC), cfg.model
     await session.flush()
     out = stored(row)

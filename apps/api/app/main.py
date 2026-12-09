@@ -17,6 +17,7 @@ from app.core.logging import configure_logging
 from app.models import import_all_models
 from app.modules.accounting import setup as accounting_setup
 from app.modules.accounting.router import router as accounting_router
+from app.modules.ai.feedback import router as ai_feedback_router
 from app.modules.ai.router import router as ai_router
 from app.modules.attachments.router import router as attachments_router
 from app.modules.audit import setup as audit_setup
@@ -51,6 +52,7 @@ from app.modules.projects.router import milestones_router
 from app.modules.projects.router import router as projects_router
 from app.modules.rbac.router import router as rbac_router
 from app.modules.reporting.analytics import router as analytics_router
+from app.modules.reporting.ask import router as ask_router
 from app.modules.reporting.brief import router as brief_router
 from app.modules.reporting.effectiveness import router as effectiveness_router
 from app.modules.reporting.explain import router as explain_router
@@ -106,6 +108,7 @@ ROUTERS = (
     audit_router,
     settings_router,
     ai_router,
+    ai_feedback_router,
     categories_router,
     attachments_router,
     accounting_router,
@@ -125,6 +128,7 @@ ROUTERS = (
     explain_router,
     forecast_router,
     brief_router,
+    ask_router,
     project_history_router,
     people_router,
     calendar_router,

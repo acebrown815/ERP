@@ -93,7 +93,7 @@ def test_names_are_masked_for_the_ai_and_put_back() -> None:
     m = Masker([(ann, "Ann"), (ann_lee, "Ann Lee")])
     masked = m.mask("Ann Lee helped ann with Annex.")
     assert masked == "Person 2 helped Person 1 with Annex."
-    assert m.unmask_all({"x": ["Person 2 and Person 1", "Person 9"]}) == {"x": ["Ann Lee and Ann", "Person 9"]}
+    assert m.unmask_all({"x": ["Person 2 and Person 1", "Person 9"]}) == {"x": ["Ann Lee and Ann", "someone"]}
 
 
 # ---- through the API ------------------------------------------------------------------------------

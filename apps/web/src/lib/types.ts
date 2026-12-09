@@ -99,6 +99,10 @@ export type ProjectHistoryEvent = S["HistoryEvent"];
 export type Forecast = S["ForecastOut"];
 export type CompanyBriefPage = S["BriefOut"];
 export type FindingExplanation = S["Explanation"];
+export type AskQuestion = S["AskOut"];
+export type AskSetup = S["AskSetupOut"];
+export type AiUsage = S["UsageOut"];
+export type AiRating = S["FeedbackOut"];
 
 // Weekly work reports
 export type WeeklyMine = S["MyWeekOut"];

@@ -40,6 +40,7 @@ class Explanation(BaseModel):
     urgency: Literal["act_now", "this_week", "watch"]
     model: str
     explained_at: datetime
+    prompt_version: str | None = None  # explain.PROMPT_VERSION when it was made (none before versions were kept)
 
 
 def stored(row: WatchlistFinding) -> Explanation | None:

@@ -10,6 +10,7 @@ from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import CheckConstraint, ForeignKey, Index, Numeric, String, Text, func, text
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.db import Base, Timestamps, UUIDPk
@@ -68,3 +69,24 @@ class CompanyBrief(UUIDPk, Base):
     started_at: Mapped[datetime] = mapped_column(server_default=func.now())
     generated_at: Mapped[datetime | None]
     notified_at: Mapped[datetime | None]
+
+
+class AskQuestion(UUIDPk, Base):
+    """A question someone asked the ERP (ask.py) and the AI's answer, worked out in the background from the same report
+    functions the pages use, with that person's permissions. Follow-ups share the first question's `conversation_id`.
+    Private: only the person who asked sees them."""
+
+    __tablename__ = "ask_questions"
+    __table_args__ = (Index("ix_ask_questions_user", "user_id", "created_at"),)
+
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    conversation_id: Mapped[uuid.UUID]
+    question: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(10), default="running")  # running, ready, failed
+    answer: Mapped[str | None] = mapped_column(Text)
+    calls: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB)  # the lookups it made: [{tool, args, ok}]
+    model: Mapped[str | None] = mapped_column(String(100))
+    prompt_version: Mapped[str | None] = mapped_column(String(20))
+    error: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    answered_at: Mapped[datetime | None]
