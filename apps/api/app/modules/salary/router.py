@@ -3,6 +3,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated, Any, Literal
 
+import structlog
 from fastapi import APIRouter, Depends, Query, Response
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -19,6 +20,8 @@ from app.modules.salary import cycle, service
 from app.modules.salary.models import SalaryAdjustment, SalaryPeriod
 from app.modules.settings import api as settings
 from app.modules.tasks import api as tasks
+
+log = structlog.get_logger()
 
 router = APIRouter(tags=["salary"])
 
@@ -361,6 +364,15 @@ async def close_period(
 ) -> Any:
     p = await service.close_period(session, actor_id=actor.id, period_id=period_id)
     await session.commit()
+    # Each department manager is told their group's month is ready (reporting depends on this module).
+    from app.modules.reporting import api as reporting
+
+    try:
+        await reporting.notify_group_months(session, p)
+        await session.commit()
+    except Exception:  # the period is closed either way; a missed notification isn't worth an error
+        await session.rollback()
+        log.exception("salary.group_month_notify_failed", period=p.label)
     return _period_out(p, await settings.today(session))
 
 

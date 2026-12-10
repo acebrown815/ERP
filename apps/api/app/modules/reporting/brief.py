@@ -65,7 +65,7 @@ WEEKS_LISTED = 26
 
 # Raise when SYSTEM, SCHEMA or the facts change, so ratings in Settings → AI can be compared by version.
 PROMPT_VERSION = "2"
-GROUP_PROMPT_VERSION = "2"  # the same for GROUP_SYSTEM and gather_group
+GROUP_PROMPT_VERSION = "3"  # the same for GROUP_SYSTEM and gather_group
 
 SYSTEM = """You write the weekly brief for the owner of a software services company: one page on how the company is \
 doing and what management should do this week. You get the company's own figures: money per month (salary periods), \
@@ -160,7 +160,8 @@ SCHEMA: dict[str, Any] = {
 GROUP_SYSTEM = """You write the weekly brief for a department manager in a software services company: one page on \
 how their group is doing and what they should do this week. Their group is them and the people in the departments \
 they manage. You get the group's own figures only, never the company's: its revenue, expenses, net revenue and \
-salary per month (salary periods) and per person, its projects and tasks, the customers paying the group, the \
+salary per month (salary periods) and per person, its target for the period when the company set one, its \
+projects and tasks, the customers paying the group, the \
 Watchlist findings about the group (things that left their usual pattern, with what was noted), the group's bids \
 and its people's weekly reports.
 
@@ -449,6 +450,22 @@ async def gather_group(session: AsyncSession, today: date, manager: employees.Em
         *(f"- {m.label}: {period(m)}" for m in d.months),
         f"This period's contribution (net revenue less salary): {_money(d.contribution, base)}. Salary owed to the "
         f"group now: {_money(d.salary_owed, base)}.",
+        *(
+            [
+                f"Target for {d.period_label} ({round(d.period_elapsed * 100)}% of the period gone): "
+                + "; ".join(
+                    f"{what} {_money(target, base)}, so far {_money(done, base)}"
+                    for what, target, done in (
+                        ("revenue", d.target_revenue, d.current.gross_revenue),
+                        ("contribution", d.target_contribution, d.contribution),
+                    )
+                    if target is not None
+                )
+                + "."
+            ]
+            if d.target_revenue is not None or d.target_contribution is not None
+            else ["No target is set for the group."]
+        ),
         "",
         f"People this period ({d.period_label}): revenue | expenses | net (the period before) | salary | owed",
     ]

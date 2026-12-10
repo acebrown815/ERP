@@ -1,7 +1,8 @@
 import uuid
 from datetime import date
+from decimal import Decimal
 
-from sqlalchemy import CheckConstraint, ForeignKey, Index, String, Text, text
+from sqlalchemy import CheckConstraint, ForeignKey, Index, Numeric, String, Text, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.db import Authored, Base, UUIDPk
@@ -32,6 +33,39 @@ class Department(UUIDPk, Authored, Base):
     )
     # Paid to the manager on the department's revenue, on top of their own formula. Empty: no department share.
     share_formula_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("comp_formulas.id", ondelete="RESTRICT"))
+
+
+class DepartmentManagerTerm(UUIDPk, Authored, Base):
+    """Who managed a department, from when to when. The department share of an open salary period is earned by each
+    manager on the revenue dated within their own term (and their employment), so a manager replaced or leaving
+    mid-month keeps what they earned; a closed period has frozen it in their statement. The open term (no end) is
+    the department's current manager."""
+
+    __tablename__ = "department_manager_terms"
+    __table_args__ = (
+        CheckConstraint("end_date IS NULL OR end_date >= start_date", name="dates_ordered"),
+        Index("ix_department_manager_terms_department", "department_id", "start_date"),
+        Index("ix_department_manager_terms_manager", "manager_employee_id"),
+    )
+
+    department_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("departments.id", ondelete="CASCADE"))
+    manager_employee_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("employees.id", ondelete="RESTRICT"))
+    start_date: Mapped[date]
+    end_date: Mapped[date | None]
+
+
+class DepartmentTarget(UUIDPk, Authored, Base):
+    """What the company expects of a department's group each salary period, from a date on: revenue credited to the
+    group, and its contribution (net revenue less salary). Either may be empty. The one in force on a period's last
+    day applies to that period."""
+
+    __tablename__ = "department_targets"
+    __table_args__ = (Index("uq_department_targets_department_from", "department_id", "effective_from", unique=True),)
+
+    department_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("departments.id", ondelete="CASCADE"))
+    effective_from: Mapped[date]
+    revenue: Mapped[Decimal | None] = mapped_column(Numeric(18, 4))
+    contribution: Mapped[Decimal | None] = mapped_column(Numeric(18, 4))
 
 
 class Employee(UUIDPk, Authored, Base):

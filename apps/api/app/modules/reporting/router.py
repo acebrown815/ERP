@@ -21,7 +21,7 @@ from app.modules.employees import api as employees
 from app.modules.payments import api as payments
 from app.modules.projects import api as projects
 from app.modules.rbac.api import Scope
-from app.modules.reporting import own
+from app.modules.reporting import own, targets
 from app.modules.reporting.periods import PeriodCol, bucketer, pct, report_periods
 from app.modules.salary import api as salary
 from app.modules.settings import api as settings
@@ -1050,6 +1050,10 @@ class GroupDashboardOut(BaseModel):
     reports_missing: list[str]
     reports_unreviewed: int
     reports_help_open: int
+    # This period's target for the group (Settings → Departments), and the share of the period gone by today.
+    target_revenue: Decimal | None
+    target_contribution: Decimal | None
+    period_elapsed: Decimal
 
 
 @router.get("/dashboard/department", response_model=GroupDashboardOut)
@@ -1125,6 +1129,7 @@ async def group_figures(session: AsyncSession, own: Any) -> GroupDashboardOut:
     counts = await tasks.counts(session, today=today, project_ids=project_ids)
     active, risks, upcoming = await _projects_glance(session, today, project_ids)
     reports = await work_reports.group_reports(session, set(group) - {own.id}, today)
+    month = await targets.group_month(session, own.id, period, today)
     await session.commit()
     return GroupDashboardOut(
         base_currency=(await settings.base_currency(session)).code,
@@ -1148,4 +1153,7 @@ async def group_figures(session: AsyncSession, own: Any) -> GroupDashboardOut:
         reports_missing=sorted((names.get(i, "?") for i in reports.missing), key=str.lower),
         reports_unreviewed=reports.unreviewed,
         reports_help_open=reports.help_open,
+        target_revenue=month.target_revenue,
+        target_contribution=month.target_contribution,
+        period_elapsed=month.elapsed,
     )

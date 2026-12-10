@@ -1,7 +1,8 @@
 """Public facade of the employees module."""
 
-from app.modules.employees.models import Department, Employee
+from app.modules.employees.models import Department, DepartmentTarget, Employee
 from app.modules.employees.service import (
+    ManagerTerm,
     active_hires,
     active_ids,
     active_in,
@@ -25,9 +26,11 @@ from app.modules.employees.service import (
     is_full_time,
     is_restricted,
     list_departments,
+    manager_terms,
     names,
     profile_names,
     set_bidding_profile_names,
+    targets_on,
     team_ids,
     team_ids_for_user,
     visible_ids,
@@ -35,7 +38,9 @@ from app.modules.employees.service import (
 
 __all__ = [
     "Department",
+    "DepartmentTarget",
     "Employee",
+    "ManagerTerm",
     "active_hires",
     "active_ids",
     "active_in",
@@ -59,9 +64,11 @@ __all__ = [
     "is_full_time",
     "is_restricted",
     "list_departments",
+    "manager_terms",
     "names",
     "profile_names",
     "set_bidding_profile_names",
+    "targets_on",
     "team_ids",
     "team_ids_for_user",
     "visible_ids",

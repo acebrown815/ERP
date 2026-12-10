@@ -34,7 +34,7 @@ from app.modules.employees import api as employees
 from app.modules.payments import api as payments
 from app.modules.projects import api as projects
 from app.modules.rbac.api import Scope
-from app.modules.reporting import findings
+from app.modules.reporting import findings, targets
 from app.modules.reporting import income as income_checks
 from app.modules.reporting.models import WatchlistFinding
 from app.modules.reporting.periods import ZERO, PeriodCol, recent_periods
@@ -61,7 +61,7 @@ SPIKE_FACTOR = 3  # a payment over three times the party's usual one
 COST_JUMP_FACTOR = 2  # a cost category at twice its usual level
 
 Severity = Literal["high", "medium", "low"]
-Kind = Literal["employee", "customer", "project", "incident", "income"]
+Kind = Literal["employee", "customer", "project", "incident", "income", "group"]
 SEVERITY_ORDER = {"high": 0, "medium": 1, "low": 2}
 
 
@@ -464,6 +464,8 @@ class Group:
             return employee_id in self.people
         if kind == "project":
             return subject_id in self.projects
+        if kind == "group":  # a group against its target: the manager's own, and those of sub-departments
+            return subject_id in self.people
         return subject_id in self.customers  # customers, and incidents about a party
 
 
@@ -656,6 +658,7 @@ async def compute(session: AsyncSession) -> WatchlistOut:
         *project_flags,
         *await _incidents(session, ctx),
         *await _income(session, ctx),
+        *await _targets(session, ctx),
     ]
     flags.sort(key=lambda f: (SEVERITY_ORDER[f.severity], f.kind, f.subject))
     return WatchlistOut(
@@ -855,6 +858,71 @@ async def _employees(session: AsyncSession, ctx: Ctx) -> list[Flag]:
                         href=f"/employees/{emp}/analysis",
                     )
                 )
+    return out
+
+
+async def _targets(session: AsyncSession, ctx: Ctx) -> list[Flag]:
+    """Groups against their targets (Settings → Departments): behind the pace this period needs (once a third of it
+    has gone), or short of it in the period that just ended. The subject is the group's manager."""
+    out: list[Flag] = []
+    current = await salary.period_for(session, ctx.today)
+    before = await targets.previous_period(session, current)
+    for m in await employees.department_managers(session):
+        name = f"{m.full_name}'s group"
+        href = f"/reports/group-month?manager_id={m.id}"
+        now = await targets.group_month(session, m.id, current, ctx.today)
+        if now.target_revenue is None and now.target_contribution is None:
+            continue
+        subject = f"{name} ({', '.join(now.departments)})" if now.departments else name
+        if now.elapsed >= targets.EARLIEST:
+            for what, done, target in (
+                ("revenue", now.revenue, now.target_revenue),
+                ("contribution", now.contribution, now.target_contribution),
+            ):
+                pace = now.pace(done, target)
+                if pace is None or pace >= targets.BEHIND or target is None:
+                    continue
+                out.append(
+                    Flag(
+                        kind="group",
+                        severity="high" if pace < targets.FAR_BEHIND else "medium",
+                        code=f"behind_{what}",
+                        subject_id=m.id,
+                        subject=subject,
+                        title=f"Behind its {what} target",
+                        detail=(
+                            f"{_money(done, ctx.base)} of the {_money(target, ctx.base)} {what} target for "
+                            f"{now.label}, with {round(now.elapsed * 100)}% of the period gone: "
+                            f"{round(pace * 100)}% of the pace it needs."
+                        ),
+                        usual=target,
+                        now=done,
+                        href=href,
+                    )
+                )
+        if before.status != "closed" or (ctx.today - before.end_date).days > WINDOW_DAYS:
+            continue
+        last = await targets.group_month(session, m.id, before, ctx.today)
+        for what, done, target in (
+            ("revenue", last.revenue, last.target_revenue),
+            ("contribution", last.contribution, last.target_contribution),
+        ):
+            if target is None or done >= target:
+                continue
+            out.append(
+                Flag(
+                    kind="group",
+                    severity="medium",
+                    code=f"missed_{what}",
+                    subject_id=m.id,
+                    subject=subject,
+                    title=f"Missed its {what} target in {last.label}",
+                    detail=f"{_money(done, ctx.base)} against a target of {_money(target, ctx.base)}.",
+                    usual=target,
+                    now=done,
+                    href=f"{href}&period_id={last.period_id}",
+                )
+            )
     return out
 
 

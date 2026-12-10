@@ -58,6 +58,7 @@ from app.modules.reporting.brief import router as brief_router
 from app.modules.reporting.effectiveness import router as effectiveness_router
 from app.modules.reporting.explain import router as explain_router
 from app.modules.reporting.forecast import router as forecast_router
+from app.modules.reporting.group_month import router as group_month_router
 from app.modules.reporting.people import router as people_router
 from app.modules.reporting.project_history import router as project_history_router
 from app.modules.reporting.router import router as reporting_router
@@ -130,6 +131,7 @@ ROUTERS = (
     explain_router,
     forecast_router,
     brief_router,
+    group_month_router,
     ask_router,
     project_history_router,
     people_router,

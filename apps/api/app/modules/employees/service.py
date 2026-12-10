@@ -1,6 +1,7 @@
 import uuid
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
+from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import Select, func, or_, select
@@ -11,7 +12,13 @@ from app.core.errors import Conflict, NotFound, PreconditionFailed, ValidationFa
 from app.modules.audit import api as audit
 from app.modules.auth import api as auth
 from app.modules.categories import api as categories
-from app.modules.employees.models import Department, Employee, EmployeeBiddingProfile
+from app.modules.employees.models import (
+    Department,
+    DepartmentManagerTerm,
+    DepartmentTarget,
+    Employee,
+    EmployeeBiddingProfile,
+)
 from app.modules.parties import api as parties
 from app.modules.rbac import api as rbac
 
@@ -287,6 +294,8 @@ async def update(
             )
     employee.version += 1
     employee.updated_by = actor_id
+    if employee.status == "terminated" and before["status"] != "terminated":
+        await _leaves_departments(session, actor_id, employee)
     # Keep the financial party in sync with the person's name and contact details.
     await parties.update(
         session,
@@ -499,6 +508,198 @@ async def _validate_department(session: AsyncSession, data: dict[str, Any], depa
         await compensation.get_formula(session, formula_id)
 
 
+# ---- managers over time -----------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class ManagerTerm:
+    """A manager's time at a department, cut to their employment: the dates the department share is earned in."""
+
+    department_id: uuid.UUID
+    manager_id: uuid.UUID
+    start: date
+    end: date | None
+
+
+async def manager_terms(session: AsyncSession, start: date, end: date) -> list[ManagerTerm]:
+    """Every manager's term overlapping these dates, cut to these dates and to the manager's employment."""
+    rows = (
+        await session.execute(
+            select(DepartmentManagerTerm, Employee.start_date, Employee.end_date)
+            .join(Employee, Employee.id == DepartmentManagerTerm.manager_employee_id)
+            .where(
+                DepartmentManagerTerm.start_date <= end,
+                or_(DepartmentManagerTerm.end_date.is_(None), DepartmentManagerTerm.end_date >= start),
+            )
+        )
+    ).all()
+    out = []
+    for t, employed_from, employed_to in rows:
+        a = max(t.start_date, employed_from, start)
+        b = min(x for x in (t.end_date, employed_to, end) if x is not None)
+        if a <= b:
+            out.append(ManagerTerm(t.department_id, t.manager_employee_id, a, b))
+    return out
+
+
+async def term_history(session: AsyncSession, department_id: uuid.UUID) -> list[DepartmentManagerTerm]:
+    """A department's managers, newest first."""
+    return list(
+        (
+            await session.execute(
+                select(DepartmentManagerTerm)
+                .where(DepartmentManagerTerm.department_id == department_id)
+                .order_by(DepartmentManagerTerm.start_date.desc())
+            )
+        ).scalars()
+    )
+
+
+async def _today(session: AsyncSession) -> date:
+    from app.modules.settings import api as settings  # settings may depend on this module
+
+    return await settings.today(session)
+
+
+async def _default_from(session: AsyncSession, dept: Department | None, today: date) -> date:
+    """When a manager change takes effect unless a day is given: today when someone hands over; for a department's
+    first manager (nobody earned its share), the start of the salary period today is in."""
+    from app.modules.salary import api as salary  # salary depends on this module
+
+    if dept is not None and dept.manager_employee_id is not None:
+        return today
+    period = await salary.period_for(session, today)
+    return period.start_date if period.status != "closed" else today
+
+
+async def _check_change_date(session: AsyncSession, day: date, today: date) -> None:
+    """A manager change takes effect on `day`: not in the future, and not in a closed salary period (that one froze
+    its department shares)."""
+    from app.modules.salary import api as salary  # salary depends on this module
+
+    if day > today:
+        raise ValidationFailed("Invalid date", errors=[field_error("manager_from", "Can't be in the future")])
+    if (await salary.period_for(session, day)).status == "closed":
+        raise ValidationFailed(
+            "Invalid date",
+            errors=[field_error("manager_from", "That salary period is closed: choose a day in an open one")],
+        )
+
+
+async def _change_manager(
+    session: AsyncSession, actor_id: uuid.UUID, dept: Department, manager_id: uuid.UUID | None, day: date
+) -> None:
+    """The current term ends the day before `day` (or goes, if it started that day or later); a new one starts on
+    `day`."""
+    for t in await term_history(session, dept.id):
+        if t.end_date is not None and t.end_date < day:
+            continue
+        if t.start_date >= day:
+            await session.delete(t)
+        else:
+            t.end_date = day - timedelta(days=1)
+            t.updated_by = actor_id
+    if manager_id is not None:
+        session.add(
+            DepartmentManagerTerm(
+                department_id=dept.id,
+                manager_employee_id=manager_id,
+                start_date=day,
+                created_by=actor_id,
+                updated_by=actor_id,
+            )
+        )
+    await session.flush()
+
+
+async def _leaves_departments(session: AsyncSession, actor_id: uuid.UUID, employee: Employee) -> None:
+    """Someone who left manages nothing: their terms end on their last day (today when none is set) and their
+    departments have no manager until another is chosen. What they earned stays theirs."""
+    last = employee.end_date or await _today(session)
+    for dept in (
+        await session.execute(select(Department).where(Department.manager_employee_id == employee.id))
+    ).scalars():
+        dept.manager_employee_id = None
+        dept.updated_by = actor_id
+        await audit.record(
+            session,
+            actor_id=actor_id,
+            action="department.updated",
+            entity_type="department",
+            entity_id=dept.id,
+            before={"manager_employee_id": str(employee.id)},
+            after={"manager_employee_id": None, "reason": f"{employee.full_name} left"},
+        )
+    for t in (
+        await session.execute(
+            select(DepartmentManagerTerm).where(
+                DepartmentManagerTerm.manager_employee_id == employee.id,
+                or_(DepartmentManagerTerm.end_date.is_(None), DepartmentManagerTerm.end_date > last),
+            )
+        )
+    ).scalars():
+        if t.start_date > last:
+            await session.delete(t)
+        else:
+            t.end_date = last
+            t.updated_by = actor_id
+    await session.flush()
+
+
+# ---- targets -----------------------------------------------------------------------------------------
+
+
+async def targets_on(session: AsyncSession, day: date) -> dict[uuid.UUID, DepartmentTarget]:
+    """Each department's target in force on `day` (a salary period's last day), when it has one."""
+    rows = (
+        await session.execute(
+            select(DepartmentTarget)
+            .where(DepartmentTarget.effective_from <= day)
+            .order_by(DepartmentTarget.department_id, DepartmentTarget.effective_from.desc())
+        )
+    ).scalars()
+    out: dict[uuid.UUID, DepartmentTarget] = {}
+    for t in rows:
+        out.setdefault(t.department_id, t)
+    return {d: t for d, t in out.items() if t.revenue is not None or t.contribution is not None}
+
+
+async def set_target(
+    session: AsyncSession,
+    *,
+    actor_id: uuid.UUID,
+    department_id: uuid.UUID,
+    effective_from: date,
+    revenue: Decimal | None,
+    contribution: Decimal | None,
+) -> None:
+    """The department's target from `effective_from` on (both empty: no target from then)."""
+    if revenue is not None and revenue < 0:
+        raise ValidationFailed("Invalid target", errors=[field_error("target_revenue", "Can't be negative")])
+    row = (
+        await session.execute(
+            select(DepartmentTarget).where(
+                DepartmentTarget.department_id == department_id, DepartmentTarget.effective_from == effective_from
+            )
+        )
+    ).scalar_one_or_none()
+    before = {"revenue": str(row.revenue), "contribution": str(row.contribution)} if row else {}
+    if row is None:
+        row = DepartmentTarget(department_id=department_id, effective_from=effective_from, created_by=actor_id)
+        session.add(row)
+    row.revenue, row.contribution, row.updated_by = revenue, contribution, actor_id
+    await session.flush()
+    await audit.record(
+        session,
+        actor_id=actor_id,
+        action="department.target_set",
+        entity_type="department",
+        entity_id=department_id,
+        before=before or None,
+        after={"from": effective_from.isoformat(), "revenue": str(revenue), "contribution": str(contribution)},
+    )
+
+
 async def create_department(
     session: AsyncSession,
     *,
@@ -507,6 +708,7 @@ async def create_department(
     parent_id: uuid.UUID | None = None,
     manager_employee_id: uuid.UUID | None = None,
     share_formula_id: uuid.UUID | None = None,
+    manager_from: date | None = None,
 ) -> Department:
     data = {
         "name": name.strip(),
@@ -518,6 +720,11 @@ async def create_department(
     dept = Department(**data, created_by=actor_id, updated_by=actor_id)
     session.add(dept)
     await session.flush()
+    if manager_employee_id is not None:
+        today = await _today(session)
+        day = manager_from or await _default_from(session, None, today)
+        await _check_change_date(session, day, today)
+        await _change_manager(session, actor_id, dept, manager_employee_id, day)
     await audit.record(
         session,
         actor_id=actor_id,
@@ -532,14 +739,20 @@ async def create_department(
 async def update_department(
     session: AsyncSession, *, actor_id: uuid.UUID, department_id: uuid.UUID, changes: dict[str, Any]
 ) -> Department:
-    """Change any of DEPARTMENT_FIELDS. The manager and share formula take effect on open salary periods at once;
-    closed periods keep what they froze."""
+    """Change any of DEPARTMENT_FIELDS. A new manager takes over on `manager_from` (today when not given): the one
+    before earns the department share until the day before, so a change mid-month splits the open period's share by
+    those dates. The share formula takes effect on open salary periods at once; closed periods keep what they froze."""
     dept = await get_department(session, department_id)
     before = _department_snapshot(dept)
     merged = {**before, **{k: v for k, v in changes.items() if k in DEPARTMENT_FIELDS}}
     if isinstance(merged["name"], str):
         merged["name"] = merged["name"].strip()
     await _validate_department(session, merged, dept.id)
+    if merged["manager_employee_id"] != before["manager_employee_id"]:
+        today = await _today(session)
+        day = changes.get("manager_from") or await _default_from(session, dept, today)
+        await _check_change_date(session, day, today)
+        await _change_manager(session, actor_id, dept, merged["manager_employee_id"], day)
     for k in DEPARTMENT_FIELDS:
         setattr(dept, k, merged[k])
     dept.updated_by = actor_id

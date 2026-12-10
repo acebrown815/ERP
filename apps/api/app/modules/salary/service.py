@@ -8,7 +8,7 @@ are what a closed period shows from then on, regardless of later changes.
 import uuid
 from collections import defaultdict
 from dataclasses import dataclass, field
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
@@ -202,51 +202,71 @@ async def department_shares(
     """What each department manager earns on top of their own formula: for every topmost department they manage,
     its share formula (at the version in effect on the period's last day) applied to the net revenue of everyone
     under it, sub-departments included, except the manager. Sub-departments' managers earn on their own part too,
-    so shares stack (docs/department-managers-plan.md, decisions 1 and 4)."""
+    so shares stack (docs/department-managers-plan.md, decisions 1 and 4).
+
+    Managers are taken from their dated terms: each earns on the revenue dated within their own term and
+    employment, so when a manager is replaced or leaves mid-period, both are paid for their part. Members are
+    today's (decision 4)."""
     tree = await employees.department_tree(session)
-    managers = {d.manager_employee_id for d in tree.by_id.values() if d.manager_employee_id is not None}
-    if manager_ids is not None:
-        managers &= set(manager_ids)
-    if not managers:
-        return {}
-    plan = {m: [(d, tree.people_under(d.id) - {m}) for d in tree.topmost_managed(m)] for m in managers}
-    people = sorted(set().union(*(ids for parts in plan.values() for _, ids in parts)))
     start, end = period.start_date, period.end_date
+    terms = [
+        t
+        for t in await employees.manager_terms(session, start, end)
+        if t.department_id in tree.by_id and (manager_ids is None or t.manager_id in manager_ids)
+    ]
+    if not terms:
+        return {}
+    # Days on which who manages what changes split the period; within each piece it is fixed.
+    cuts = sorted({start, *(t.start for t in terms), *(t.end + timedelta(days=1) for t in terms if t.end)})
+    pieces = [(a, b - timedelta(days=1)) for a, b in zip(cuts, [*cuts[1:], end + timedelta(days=1)], strict=True)]
     precision = (await settings.base_currency(session)).precision
-    gross = (
-        await attribution.employee_totals(session, date_from=start, date_to=end, employee_ids=people) if people else {}
-    )
-    spent = await expense_totals(session, date_from=start, date_to=end, employee_ids=people) if people else {}
-    net = {e: quantize(gross.get(e) or ZERO, precision) - quantize(spent.get(e) or ZERO, precision) for e in people}
-    formulas = await compensation.resolve_formulas(
-        session, {d.share_formula_id for parts in plan.values() for d, _ in parts if d.share_formula_id}, end
-    )
+    # (manager, department) -> its members' net revenue over the days that manager had it.
+    earned: dict[tuple[uuid.UUID, uuid.UUID], Decimal] = {}
+    for a, b in pieces:
+        if a > b:
+            continue
+        holder = {t.department_id: t.manager_id for t in terms if t.start <= a and (t.end is None or t.end >= b)}
+        plan = [
+            (m, d, tree.people_under(d) - {m})
+            for d, m in holder.items()
+            if not any(holder.get(up) == m for up in tree.ancestors(d))  # counted in a higher one they manage
+        ]
+        people = sorted(set().union(*(ids for _, _, ids in plan)))
+        if not people:
+            for m, d, _ in plan:
+                earned.setdefault((m, d), ZERO)
+            continue
+        gross = await attribution.employee_totals(session, date_from=a, date_to=b, employee_ids=people)
+        spent = await expense_totals(session, date_from=a, date_to=b, employee_ids=people)
+        net = {e: quantize(gross.get(e) or ZERO, precision) - quantize(spent.get(e) or ZERO, precision) for e in people}
+        for m, d, ids in plan:
+            earned[(m, d)] = earned.get((m, d), ZERO) + sum((net[e] for e in ids), ZERO)
+    formula_ids = {fid for _, d in earned if (fid := tree.by_id[d].share_formula_id) is not None}
+    formulas = await compensation.resolve_formulas(session, formula_ids, end)
     out: dict[uuid.UUID, DepartmentShare] = {}
-    for manager, parts in plan.items():
-        share = DepartmentShare()
-        for dept, ids in parts:
-            revenue = max(sum((net[e] for e in ids), ZERO), ZERO)
-            share.revenue += revenue
-            f = formulas.get(dept.share_formula_id) if dept.share_formula_id else None
-            if f is None:
-                share.components.append(
-                    compensation.Component(
-                        "department_share", f"{dept.name}: no department share formula", ZERO, basis=revenue
-                    )
+    for (manager, d), total in sorted(earned.items(), key=lambda kv: tree.by_id[kv[0][1]].name.lower()):
+        dept = tree.by_id[d]
+        share = out.setdefault(manager, DepartmentShare())
+        revenue = max(total, ZERO)
+        share.revenue += revenue
+        f = formulas.get(dept.share_formula_id) if dept.share_formula_id else None
+        if f is None:
+            share.components.append(
+                compensation.Component(
+                    "department_share", f"{dept.name}: no department share formula", ZERO, basis=revenue
                 )
-                continue
-            result = compensation.calculate(f.definition, revenue)
-            share.amount += result.formula_amount
-            share.version_ids.append(f.version_id)
-            for c in result.components:
-                share.components.append(
-                    compensation.Component(
-                        "department_share", f"{dept.name}: {c.label}", c.amount, basis=c.basis, rate=c.rate
-                    )
+            )
+            continue
+        result = compensation.calculate(f.definition, revenue)
+        share.amount += result.formula_amount
+        share.version_ids.append(f.version_id)
+        for c in result.components:
+            share.components.append(
+                compensation.Component(
+                    "department_share", f"{dept.name}: {c.label}", c.amount, basis=c.basis, rate=c.rate
                 )
-        if share.revenue or share.components:
-            out[manager] = share
-    return out
+            )
+    return {m: x for m, x in out.items() if x.revenue or x.components}
 
 
 async def _live(

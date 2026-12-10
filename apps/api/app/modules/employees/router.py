@@ -1,5 +1,6 @@
 import uuid
 from datetime import date, datetime
+from decimal import Decimal
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Query, Response
@@ -119,6 +120,9 @@ class DepartmentOut(BaseModel):
     share_formula_name: str | None = None
     members: int = 0  # placed directly in this department
     members_total: int = 0  # in it or any sub-department
+    # This salary period's target for the group under it (those who see formulas only); empty: none.
+    target_revenue: Decimal | None = None
+    target_contribution: Decimal | None = None
 
 
 class DepartmentIn(BaseModel):
@@ -126,6 +130,9 @@ class DepartmentIn(BaseModel):
     parent_id: uuid.UUID | None = None
     manager_employee_id: uuid.UUID | None = None
     share_formula_id: uuid.UUID | None = None
+    # When the manager takes over (their department share is earned from then). Default: the start of this salary
+    # period for a department's first manager, today for a handover.
+    manager_from: date | None = None
 
 
 class DepartmentPatch(BaseModel):
@@ -133,6 +140,21 @@ class DepartmentPatch(BaseModel):
     parent_id: uuid.UUID | None = None
     manager_employee_id: uuid.UUID | None = None
     share_formula_id: uuid.UUID | None = None
+    manager_from: date | None = None  # with a new manager: see DepartmentIn
+
+
+class ManagerTermOut(BaseModel):
+    manager_employee_id: uuid.UUID
+    manager_name: str
+    start_date: date
+    end_date: date | None  # None: manages it now
+
+
+class TargetIn(BaseModel):
+    """The group's target per salary period, from this salary period on. Both empty: no target from now on."""
+
+    revenue: Decimal | None = Field(default=None, ge=0)
+    contribution: Decimal | None = None
 
 
 async def _scope_filter(session: AsyncSession, user: CurrentUser) -> tuple[uuid.UUID | None, set[uuid.UUID] | None]:
@@ -302,6 +324,7 @@ async def _departments_out(session: AsyncSession, user: CurrentUser) -> list[Dep
     managers = await service.names(session, [d.manager_employee_id for d in depts if d.manager_employee_id])
     sees_formula = user.can("employees.manage") or user.can("comp_formulas.read", Scope.ALL)
     formulas: dict[uuid.UUID, str] = {}
+    targets = await service.targets_on(session, await _period_end(session)) if sees_formula else {}
     if sees_formula:
         for fid in {d.share_formula_id for d in depts if d.share_formula_id}:
             formulas[fid] = (await compensation.get_formula(session, fid)).name
@@ -316,9 +339,19 @@ async def _departments_out(session: AsyncSession, user: CurrentUser) -> list[Dep
             share_formula_name=formulas.get(d.share_formula_id) if d.share_formula_id else None,
             members=len(tree.members.get(d.id, set())),
             members_total=len(tree.people_under(d.id)),
+            target_revenue=targets[d.id].revenue if d.id in targets else None,
+            target_contribution=targets[d.id].contribution if d.id in targets else None,
         )
         for d in sorted(depts, key=lambda x: x.name.lower())
     ]
+
+
+async def _period_end(session: AsyncSession) -> date:
+    """The last day of the salary period today is in."""
+    from app.modules.salary import api as salary  # salary depends on this module
+    from app.modules.settings import api as settings
+
+    return (await salary.period_for(session, await settings.today(session))).end_date
 
 
 async def _department_out(session: AsyncSession, user: CurrentUser, department_id: uuid.UUID) -> DepartmentOut:
@@ -353,6 +386,54 @@ async def update_department(
     """Only the fields sent change; send null to clear the parent, manager or share formula."""
     await service.update_department(
         session, actor_id=actor.id, department_id=department_id, changes=body.model_dump(exclude_unset=True)
+    )
+    await session.commit()
+    return await _department_out(session, actor, department_id)
+
+
+@router.get("/departments/{department_id}/managers", response_model=list[ManagerTermOut])
+async def department_managers_history(
+    department_id: uuid.UUID,
+    _: CurrentUser = Depends(require("employees.manage")),
+    session: AsyncSession = Depends(get_session),
+) -> list[ManagerTermOut]:
+    """Who managed this department from when to when, newest first: each earned its department share for their
+    own dates."""
+    await service.get_department(session, department_id)
+    terms = await service.term_history(session, department_id)
+    names = await service.names(session, [t.manager_employee_id for t in terms])
+    return [
+        ManagerTermOut(
+            manager_employee_id=t.manager_employee_id,
+            manager_name=names.get(t.manager_employee_id, "?"),
+            start_date=t.start_date,
+            end_date=t.end_date,
+        )
+        for t in terms
+    ]
+
+
+@router.put("/departments/{department_id}/target", response_model=DepartmentOut)
+async def set_department_target(
+    department_id: uuid.UUID,
+    body: TargetIn,
+    actor: CurrentUser = Depends(require("employees.manage")),
+    session: AsyncSession = Depends(get_session),
+) -> Any:
+    """The group's revenue and contribution target per salary period, from this salary period on; earlier periods
+    keep theirs."""
+    from app.modules.salary import api as salary  # salary depends on this module
+    from app.modules.settings import api as settings
+
+    await service.get_department(session, department_id)
+    period = await salary.period_for(session, await settings.today(session))
+    await service.set_target(
+        session,
+        actor_id=actor.id,
+        department_id=department_id,
+        effective_from=period.start_date,
+        revenue=body.revenue,
+        contribution=body.contribution,
     )
     await session.commit()
     return await _department_out(session, actor, department_id)

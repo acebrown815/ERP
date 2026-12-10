@@ -203,6 +203,16 @@ function FinanceOverview({ tiles }: { tiles: ReactNode }) {
   );
 }
 
+/** "Target 30,000: 70%, on track" — against how much of the salary period has gone (Settings → Departments). */
+function targetHint(done: string, target: string | null | undefined, elapsed: string): string | null {
+  const t = Number(target);
+  if (target == null || !(t > 0)) return null;
+  const share = Number(done) / t;
+  const pace = Number(elapsed) > 0 ? share / Number(elapsed) : 1;
+  const state = share >= 1 ? "reached" : pace >= 1 ? "on track" : pace >= 0.8 ? "a little behind" : "behind";
+  return `Target ${formatAmount(target)}: ${Math.round(share * 100)}%, ${state}`;
+}
+
 /** A department manager's group at a glance, as FinanceOverview is the company's for administrators: their revenue,
  * expenses and salary (department share included), each person, their projects and their payments. The API scopes it
  * to the manager and the departments they manage (docs/department-managers-plan.md). */
@@ -231,13 +241,13 @@ function GroupOverview({ tiles }: { tiles: ReactNode }) {
       )}
       <TopTiles>
         <Kpi label="Group revenue this month" value={d?.current.gross_revenue} base={base}
-          hint={[span, prev && `${prev.label}: ${formatAmount(prev.gross_revenue)}`].filter(Boolean).join(" · ")} />
+          hint={[d && targetHint(d.current.gross_revenue, d.target_revenue, d.period_elapsed), span, prev && `${prev.label}: ${formatAmount(prev.gross_revenue)}`].filter(Boolean).join(" · ")} />
         <Kpi label="Group expenses this month" value={d?.current.expenses} base={base}
           hint={[d && `Net ${formatAmount(d.current.net_revenue)}`, prev && `${prev.label}: ${formatAmount(prev.expenses)}`].filter(Boolean).join(" · ")} />
         <Kpi label="Group salary this month" value={d?.current.salary} base={base}
           hint={[d && sign(d.current.paid) ? `${formatAmount(d.current.paid)} paid` : "Projected from revenue so far", prev && `${prev.label}: ${formatAmount(prev.salary)}`].filter(Boolean).join(" · ")} />
         <Kpi label="Left for the company" value={d?.contribution} base={base} tone={d && sign(d.contribution) < 0 ? "bad" : "good"}
-          hint="Net revenue minus salary, this month" />
+          hint={[d && targetHint(d.contribution, d.target_contribution, d.period_elapsed), "Net revenue minus salary, this month"].filter(Boolean).join(" · ")} />
         {tiles}
       </TopTiles>
       {d && d.months.some((m) => sign(m.gross_revenue) || sign(m.expenses) || sign(m.salary)) && (

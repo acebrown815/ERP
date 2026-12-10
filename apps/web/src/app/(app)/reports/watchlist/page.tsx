@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Briefcase, Building2, HandCoins, Siren, Sparkles, UserRound, X } from "lucide-react";
+import { Briefcase, Building2, HandCoins, Siren, Sparkles, Target, UserRound, X } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -37,6 +37,8 @@ const KINDS: { key: Kind; label: string; icon: typeof UserRound }[] = [
   { key: "incident", label: "Incidents", icon: Siren },
   // Work with no money coming in for it (reporting/income.py): weekly reports, time logged and won bids.
   { key: "income", label: "Possible unrecorded income", icon: HandCoins },
+  // A department manager's group against its target (Settings → Departments), shown once a target is set.
+  { key: "group", label: "Group targets", icon: Target },
 ];
 
 const SEVERITY = {
@@ -135,8 +137,8 @@ function CompanyWatchlist({ group = false }: { group?: boolean }) {
           )}
           {tab === "findings" && (
           <>
-          <div className="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
-            {KINDS.map((k) => (
+          <div className={cn("mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3", count("group") > 0 ? "xl:grid-cols-6" : "xl:grid-cols-5")}>
+            {KINDS.filter((k) => k.key !== "group" || count("group") > 0).map((k) => (
               <button
                 key={k.key}
                 type="button"

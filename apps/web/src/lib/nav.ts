@@ -249,6 +249,9 @@ export const NAV: NavSection[] = [
     icon: BarChart3,
     items: [
       { label: "Overview", href: "/reports/overview", icon: Lightbulb, anyOf: ["reports.financial", "salary.read:department"] },
+      // One salary period of a department manager's group, to print or send (reporting/group_month.py): the manager's
+      // own; finance picks any group.
+      { label: "Group Month", href: "/reports/group-month", icon: CalendarRange, anyOf: ["reports.financial", "salary.read:department"] },
       // Overview also holds the weekly AI Company Brief (?view=brief). The cash forecast: reporting/forecast.py.
       { label: "Cash Forecast", href: "/reports/forecast", icon: TrendingUp, anyOf: ["reports.financial"] },
       // Finance sees the company; anyone with salary.read sees their own months (or their teams').

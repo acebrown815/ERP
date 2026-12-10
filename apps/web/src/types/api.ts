@@ -1079,6 +1079,48 @@ export interface paths {
         patch: operations["update_department_api_v1_departments__department_id__patch"];
         trace?: never;
     };
+    "/api/v1/departments/{department_id}/managers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Department Managers History
+         * @description Who managed this department from when to when, newest first: each earned its department share for their
+         *     own dates.
+         */
+        get: operations["department_managers_history_api_v1_departments__department_id__managers_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/departments/{department_id}/target": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set Department Target
+         * @description The group's revenue and contribution target per salary period, from this salary period on; earlier periods
+         *     keep theirs.
+         */
+        put: operations["set_department_target_api_v1_departments__department_id__target_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/access/automatic": {
         parameters: {
             query?: never;
@@ -2688,6 +2730,27 @@ export interface paths {
          * @description The department managers, with their newest Group Brief, for finance and administrators to open.
          */
         get: operations["group_brief_managers_api_v1_reports_brief_groups_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reports/group-month": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Group Month
+         * @description A group's month: the asking department manager's, or, for finance and administrators, the group of the
+         *     manager named by `manager_id`. Default: the last closed salary period (the current one before any closed).
+         */
+        get: operations["group_month_api_v1_reports_group_month_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -7161,6 +7224,8 @@ export interface components {
             manager_employee_id?: string | null;
             /** Share Formula Id */
             share_formula_id?: string | null;
+            /** Manager From */
+            manager_from?: string | null;
         };
         /** DepartmentOut */
         DepartmentOut: {
@@ -7191,6 +7256,10 @@ export interface components {
              * @default 0
              */
             members_total: number;
+            /** Target Revenue */
+            target_revenue?: string | null;
+            /** Target Contribution */
+            target_contribution?: string | null;
         };
         /** DepartmentPatch */
         DepartmentPatch: {
@@ -7202,6 +7271,8 @@ export interface components {
             manager_employee_id?: string | null;
             /** Share Formula Id */
             share_formula_id?: string | null;
+            /** Manager From */
+            manager_from?: string | null;
         };
         /** DependencyIn */
         DependencyIn: {
@@ -8490,7 +8561,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "employee" | "customer" | "project" | "incident" | "income";
+            kind: "employee" | "customer" | "project" | "incident" | "income" | "group";
             /**
              * Severity
              * @enum {string}
@@ -9038,6 +9109,12 @@ export interface components {
             reports_unreviewed: number;
             /** Reports Help Open */
             reports_help_open: number;
+            /** Target Revenue */
+            target_revenue: string | null;
+            /** Target Contribution */
+            target_contribution: string | null;
+            /** Period Elapsed */
+            period_elapsed: string;
         };
         /** GroupMemberOut */
         GroupMemberOut: {
@@ -9064,6 +9141,102 @@ export interface components {
             salary: string;
             /** Owed */
             owed: string;
+        };
+        /** GroupMonthFigures */
+        GroupMonthFigures: {
+            /** Label */
+            label: string;
+            /** Revenue */
+            revenue: string;
+            /** Expenses */
+            expenses: string;
+            /** Net */
+            net: string;
+            /** Salary */
+            salary: string;
+            /** Contribution */
+            contribution: string;
+        };
+        /** GroupMonthMember */
+        GroupMonthMember: {
+            /**
+             * Employee Id
+             * Format: uuid
+             */
+            employee_id: string;
+            /** Name */
+            name: string;
+            /** Department */
+            department: string | null;
+            /** Is Manager */
+            is_manager: boolean;
+            /** Revenue */
+            revenue: string;
+            /** Expenses */
+            expenses: string;
+            /** Net */
+            net: string;
+            /** Salary */
+            salary: string;
+            /** Previous Net */
+            previous_net: string | null;
+            /** Previous Salary */
+            previous_salary: string | null;
+        };
+        /** GroupMonthOut */
+        GroupMonthOut: {
+            /**
+             * Manager Id
+             * Format: uuid
+             */
+            manager_id: string;
+            /** Manager Name */
+            manager_name: string;
+            /** Departments */
+            departments: string[];
+            /** Base Currency */
+            base_currency: string;
+            /**
+             * Period Id
+             * Format: uuid
+             */
+            period_id: string;
+            /**
+             * Period Start
+             * Format: date
+             */
+            period_start: string;
+            /**
+             * Period End
+             * Format: date
+             */
+            period_end: string;
+            /** Closed */
+            closed: boolean;
+            /** Elapsed */
+            elapsed: string;
+            current: components["schemas"]["GroupMonthFigures"];
+            previous: components["schemas"]["GroupMonthFigures"] | null;
+            /** Target Revenue */
+            target_revenue: string | null;
+            /** Target Contribution */
+            target_contribution: string | null;
+            /** Members */
+            members: components["schemas"]["GroupMonthMember"][];
+            /** Periods */
+            periods: components["schemas"]["GroupMonthPeriod"][];
+        };
+        /** GroupMonthPeriod */
+        GroupMonthPeriod: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Label */
+            label: string;
+            /** Closed */
+            closed: boolean;
         };
         /** GroupOut */
         GroupOut: {
@@ -10220,6 +10393,23 @@ export interface components {
         MailboxOut: {
             account: components["schemas"]["MailAccountOut"] | null;
             server: components["schemas"]["MailServerOut"];
+        };
+        /** ManagerTermOut */
+        ManagerTermOut: {
+            /**
+             * Manager Employee Id
+             * Format: uuid
+             */
+            manager_employee_id: string;
+            /** Manager Name */
+            manager_name: string;
+            /**
+             * Start Date
+             * Format: date
+             */
+            start_date: string;
+            /** End Date */
+            end_date: string | null;
         };
         /**
          * MarkOut
@@ -13693,6 +13883,16 @@ export interface components {
              * @default false
              */
             platform_tab: boolean;
+        };
+        /**
+         * TargetIn
+         * @description The group's target per salary period, from this salary period on. Both empty: no target from now on.
+         */
+        TargetIn: {
+            /** Revenue */
+            revenue?: number | string | null;
+            /** Contribution */
+            contribution?: number | string | null;
         };
         /** TaskChoiceOut */
         TaskChoiceOut: {
@@ -17247,6 +17447,72 @@ export interface operations {
             };
         };
     };
+    department_managers_history_api_v1_departments__department_id__managers_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                department_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ManagerTermOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_department_target_api_v1_departments__department_id__target_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                department_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TargetIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DepartmentOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     automatic_access_api_v1_access_automatic_get: {
         parameters: {
             query?: never;
@@ -20569,6 +20835,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["GroupBriefManager"][];
+                };
+            };
+        };
+    };
+    group_month_api_v1_reports_group_month_get: {
+        parameters: {
+            query?: {
+                period_id?: string | null;
+                manager_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GroupMonthOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

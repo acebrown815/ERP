@@ -35,6 +35,7 @@ export type EmployeeAccess = S["AccessOut"];
 export type AutomaticAccess = S["AutomaticAccessOut"];
 export type GrantLine = S["GrantOut"];
 export type Department = S["DepartmentOut"];
+export type ManagerTerm = S["ManagerTermOut"];
 export type Project = S["ProjectOut"];
 
 export type PaymentAccount = S["PaymentAccountOut"];
@@ -79,6 +80,7 @@ export type WorkloadRow = S["WorkloadRow"];
 export type Notifications = S["NotificationsOut"];
 export type CompanyDashboard = S["DashboardOut"];
 export type GroupDashboard = S["GroupDashboardOut"];
+export type GroupMonthReport = S["GroupMonthOut"];
 export type Watchlist = S["WatchlistOut"];
 export type Effectiveness = S["EffectivenessOut"];
 export type WatchFlag = S["Flag"];

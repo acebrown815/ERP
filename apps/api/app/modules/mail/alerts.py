@@ -59,8 +59,8 @@ GROUPS = (
     Group(
         "company_brief",
         "Company Brief",
-        "The weekly AI brief on the company on Monday (finance and administrators), or on your group (department "
-        "managers)",
+        "The weekly AI brief on the company on Monday (finance and administrators), or on your group, and your "
+        "group's month when a salary period closes (department managers)",
         True,
     ),
 )
@@ -80,7 +80,7 @@ def group_of(kind: str) -> str | None:
         return "system"
     if kind == "watchlist":
         return "watchlist"
-    if kind in ("company_brief", "group_brief"):
+    if kind in ("company_brief", "group_brief", "group_month"):
         return "company_brief"
     return None
 
