@@ -137,6 +137,7 @@ export default function AiSettingsPage() {
 
 const FEATURES: Record<string, string> = {
   company_brief: "Company Brief",
+  group_brief: "Group Brief (department managers)",
   watchlist_explain: "Explain with AI (Watchlist)",
   ask: "Ask the ERP",
   company_analysis: "Weekly reports: company analysis",

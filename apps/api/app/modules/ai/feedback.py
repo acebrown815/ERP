@@ -21,8 +21,9 @@ router = APIRouter(tags=["ai"])
 
 Admin = Depends(require("settings.manage"))
 
-# Answers people can rate: the Company Brief, an explanation of a Watchlist finding, an answer in Ask the ERP.
-Feature = Literal["company_brief", "watchlist_explain", "ask"]
+# Answers people can rate: the Company Brief, a Group Brief, an explanation of a Watchlist finding, an answer in Ask
+# the ERP.
+Feature = Literal["company_brief", "group_brief", "watchlist_explain", "ask"]
 
 
 class FeedbackIn(BaseModel):

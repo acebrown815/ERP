@@ -48,7 +48,7 @@ function Section({ icon: Icon, title, children, className }: { icon: typeof Spar
   );
 }
 
-function Brief({ c }: { c: Content }) {
+function Brief({ c, group }: { c: Content; group: boolean }) {
   return (
     <div className="flex flex-col gap-6">
       <div>
@@ -110,9 +110,11 @@ function Brief({ c }: { c: Content }) {
       </div>
 
       <div className="grid gap-6 md:grid-cols-2">
-        <Section icon={Wallet} title="Cash over the next 90 days">
+        <Section icon={Wallet} title={group ? "Your group's outlook" : "Cash over the next 90 days"}>
           <p className="text-sm text-muted-foreground">{c.cash_outlook || "—"}</p>
-          <Link href="/reports/forecast" className="mt-1 inline-block text-xs text-primary hover:underline">Cash forecast →</Link>
+          {group
+            ? <Link href="/reports/overview" className="mt-1 inline-block text-xs text-primary hover:underline">Group overview →</Link>
+            : <Link href="/reports/forecast" className="mt-1 inline-block text-xs text-primary hover:underline">Cash forecast →</Link>}
         </Section>
         <Section icon={Lightbulb} title="Opportunities">
           {c.opportunities.length === 0 ? <p className="text-sm text-muted-foreground">None in particular.</p> : (
@@ -129,7 +131,7 @@ function Brief({ c }: { c: Content }) {
         </Section>
       </div>
 
-      <TeamSource c={c} />
+      {!group && <TeamSource c={c} />}
     </div>
   );
 }
@@ -158,21 +160,22 @@ function TeamSource({ c }: { c: Content }) {
 }
 
 /** The weekly AI brief (reporting/brief.py), on Finance Reports → Overview: made on Monday night, or on demand; past
- * weeks stay readable. */
-export function CompanyBriefView() {
+ * weeks stay readable. `group`: a department manager's Group Brief, on their group only. */
+export function CompanyBriefView({ group = false }: { group?: boolean }) {
   const [week, setWeek] = useState<string | null>(null);
   const qc = useQueryClient();
+  const path = group ? "/reports/brief/group" : "/reports/brief";
   const q = useQuery({
-    queryKey: ["report-brief", week],
-    queryFn: () => api.get<CompanyBriefPage>("/reports/brief", week ? { week } : undefined),
+    queryKey: ["report-brief", group, week],
+    queryFn: () => api.get<CompanyBriefPage>(path, week ? { week } : undefined),
     // While it is being made in the background.
     refetchInterval: (query) => (query.state.data?.running ? 4000 : false),
   });
   const make = useMutation({
-    mutationFn: () => api.post<CompanyBriefPage>("/reports/brief"),
+    mutationFn: () => api.post<CompanyBriefPage>(path),
     onSuccess: (data) => {
       setWeek(null);
-      qc.setQueryData(["report-brief", null], data);
+      qc.setQueryData(["report-brief", group, null], data);
     },
   });
   const b = q.data;
@@ -204,7 +207,7 @@ export function CompanyBriefView() {
           {error && (
             <p role="alert" className="rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive">{error}</p>
           )}
-          {busy && <p className="text-sm text-muted-foreground">Making the brief: the AI is reading this week&apos;s figures. This takes up to a minute.</p>}
+          {busy && <p className="text-sm text-muted-foreground">Making the brief: the AI is reading this week&apos;s figures{group ? " for your group" : ""}. This takes up to a minute.</p>}
           {b.content ? (
             <Card>
               <CardHeader>
@@ -214,8 +217,8 @@ export function CompanyBriefView() {
                 </CardDescription>
               </CardHeader>
               <CardContent>
-                <Brief c={b.content} />
-                {b.id && <AiFeedback className="mt-6" feature="company_brief" subjectId={b.id} model={b.model} promptVersion={b.content.prompt_version} />}
+                <Brief c={b.content} group={group} />
+                {b.id && <AiFeedback className="mt-6" feature={group ? "group_brief" : "company_brief"} subjectId={b.id} model={b.model} promptVersion={b.content.prompt_version} />}
                 {b.facts && (
                   <details className="mt-6 text-sm">
                     <summary className="cursor-pointer text-muted-foreground">What the AI read</summary>

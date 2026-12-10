@@ -2,7 +2,8 @@
 someone did about it (seen with a note, or snoozed). A finding that comes back after resolving is a new row, so the
 history shows how often something recurs.
 
-The weekly Company Brief (brief.py) is kept here too: one per week, made by the worker on Monday or on demand."""
+The weekly Company Brief and the Group Briefs (brief.py) are kept here too: one per week each, made by the worker on
+Monday or on demand."""
 
 import uuid
 from datetime import date, datetime
@@ -62,8 +63,21 @@ class CompanyBrief(UUIDPk, Base):
     admin can check the brief against it. Made in the background: `status` running, then ready or failed."""
 
     __tablename__ = "company_briefs"
+    __table_args__ = (
+        # One company brief per week, and one Group Brief per week for each department manager.
+        Index("uq_company_briefs_company_week", "week_start", unique=True, postgresql_where=text("manager_id IS NULL")),
+        Index(
+            "uq_company_briefs_group_week",
+            "week_start",
+            "manager_id",
+            unique=True,
+            postgresql_where=text("manager_id IS NOT NULL"),
+        ),
+    )
 
-    week_start: Mapped[date] = mapped_column(unique=True)
+    week_start: Mapped[date]
+    # The department manager (employee) whose Group Brief this is; None for the Company Brief.
+    manager_id: Mapped[uuid.UUID | None]
     status: Mapped[str] = mapped_column(String(10), default="running")
     content: Mapped[dict[str, Any] | None]
     facts: Mapped[str | None] = mapped_column(Text)

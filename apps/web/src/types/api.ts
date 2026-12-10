@@ -2651,6 +2651,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/reports/brief/group": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Group Brief
+         * @description A week's Group Brief for the department manager asking (the newest when no week is given).
+         */
+        get: operations["group_brief_api_v1_reports_brief_group_get"];
+        put?: never;
+        /**
+         * Make Group Brief
+         * @description Makes this week's Group Brief again, in the background (`running` until it is done).
+         */
+        post: operations["make_group_brief_api_v1_reports_brief_group_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/reports/ask/setup": {
         parameters: {
             query?: never;
@@ -8397,7 +8421,7 @@ export interface components {
              * Feature
              * @enum {string}
              */
-            feature: "company_brief" | "watchlist_explain" | "ask";
+            feature: "company_brief" | "group_brief" | "watchlist_explain" | "ask";
             /**
              * Subject Id
              * Format: uuid
@@ -15538,7 +15562,7 @@ export interface operations {
     unrate_api_v1_ai_feedback_delete: {
         parameters: {
             query: {
-                feature: "company_brief" | "watchlist_explain" | "ask";
+                feature: "company_brief" | "group_brief" | "watchlist_explain" | "ask";
                 subject_id: string;
             };
             header?: never;
@@ -15568,7 +15592,7 @@ export interface operations {
     my_ratings_api_v1_ai_feedback_mine_get: {
         parameters: {
             query: {
-                feature: "company_brief" | "watchlist_explain" | "ask";
+                feature: "company_brief" | "group_brief" | "watchlist_explain" | "ask";
                 subject_ids?: string[];
             };
             header?: never;
@@ -20399,6 +20423,57 @@ export interface operations {
         };
     };
     make_company_brief_api_v1_reports_brief_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BriefOut"];
+                };
+            };
+        };
+    };
+    group_brief_api_v1_reports_brief_group_get: {
+        parameters: {
+            query?: {
+                week?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BriefOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    make_group_brief_api_v1_reports_brief_group_post: {
         parameters: {
             query?: never;
             header?: never;

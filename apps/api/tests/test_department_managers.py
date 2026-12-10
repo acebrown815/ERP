@@ -1,6 +1,7 @@
 """Department managers: nested departments, members-only access and the department share of salary
 (docs/department-managers-plan.md)."""
 
+import re
 import uuid
 from collections.abc import Iterator
 from datetime import date
@@ -474,3 +475,43 @@ async def test_ask_offers_a_manager_their_groups_figures(org) -> None:  # type: 
             raise AssertionError("Dee is outside the group")
         except ValueError:
             pass
+
+
+async def test_a_manager_gets_a_weekly_brief_on_their_group(  # type: ignore[no-untyped-def]
+    org, admin: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from sqlalchemy import select
+
+    from app.modules.ai import api as ai_api
+    from app.modules.ai import service as ai_service
+    from app.modules.calendar.models import Notification
+    from app.modules.reporting import api as reporting
+    from tests.test_ai_plans import use_ai
+    from tests.test_company_brief import FakeAi
+
+    fake = FakeAi()
+    monkeypatch.setattr(ai_service, "complete_json", fake)
+    monkeypatch.setattr(ai_api, "complete_json", fake)
+    ana = org["ana_client"]
+    empty = (await ana.get(f"{API}/reports/brief/group")).json()
+    assert empty["content"] is None and empty["ai_ready"] is False
+    assert (await ana.post(f"{API}/reports/brief/group")).status_code == 422
+    assert (await admin.get(f"{API}/reports/brief/group")).status_code == 403  # finance has the Company Brief
+
+    await use_ai(admin)
+    assert (await ana.post(f"{API}/reports/brief/group")).status_code == 200
+    b = (await ana.get(f"{API}/reports/brief/group")).json()
+    assert b["error"] is None and b["content"]["headline"], b
+    assert b["content"]["changes"][0]["links"][0]["label"] == "Customer ABC"
+    [(which, read)] = fake.asked
+    assert which == "brief" and "Engineering" in read and "[C1] Customer ABC" in read
+    assert "21,000" in read and "29,000" not in read  # the group's money, never the company's
+    assert not {"Ana", "Ben", "Cy", "Dee"} & set(re.findall(r"\b[A-Z][a-z]+\b", read))  # names masked
+    assert "Cy" in (b["facts"] or "")  # what it read, names put back for the manager
+    assert (await admin.get(f"{API}/reports/brief")).json()["content"] is None  # not the Company Brief
+
+    assert await reporting.weekly_group_briefs() == 1  # Ben's; Ana's is made already
+    async with SessionLocal() as s:
+        told = list((await s.execute(select(Notification).where(Notification.kind == "group_brief"))).scalars())
+    assert {str(n.user_id) for n in told} == {ana.user_id, org["ben_client"].user_id}  # type: ignore[attr-defined]
+    assert (await org["ben_client"].get(f"{API}/reports/brief/group")).json()["content"] is not None

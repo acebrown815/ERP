@@ -11,7 +11,7 @@ import { api, ApiError } from "@/lib/api";
 import type { AiRating } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-type Feature = "company_brief" | "watchlist_explain" | "ask";
+type Feature = "company_brief" | "group_brief" | "watchlist_explain" | "ask";
 
 /** Thumbs up or down on one AI answer, with an optional note on what was wrong. Settings → AI shows the totals. */
 export function AiFeedback({

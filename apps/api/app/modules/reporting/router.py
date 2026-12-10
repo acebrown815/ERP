@@ -1056,6 +1056,11 @@ async def group_dashboard(
     own = await employees.for_user(session, user.id)
     if own is None:
         raise NotFound("Your user is not linked to an employee record")
+    return await group_figures(session, own)
+
+
+async def group_figures(session: AsyncSession, own: Any) -> GroupDashboardOut:
+    """The group dashboard's figures for this manager (an employee record), also read by the Group Brief."""
     tree = await employees.department_tree(session)
     managed = tree.topmost_managed(own.id)
     group = [own.id, *sorted(tree.team(own.id))]

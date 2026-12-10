@@ -32,9 +32,14 @@ function TileLink({ href, children }: { href: string; children: React.ReactNode 
 
 const VIEWS = [
   { key: "numbers", label: "Overview" },
-  { key: "brief", label: "Company Brief" },
+  { key: "brief", label: "Company Brief", groupLabel: "Group Brief" },
 ] as const;
 type View = (typeof VIEWS)[number]["key"];
+
+const DESCRIPTION = {
+  companyBrief: "Each week the AI reads the company's money, the cash forecast, customers, bids, the Watchlist and the weekly reports, and writes what changed, the risks and this week's actions. Each point links to the page it rests on. People are sent to the AI as labels, never by name.",
+  groupBrief: "Each week the AI reads your group's money, its people, projects, customers, bids, Watchlist findings and weekly reports, and writes what changed, the risks and your actions for the week. Only your group's figures, never the company's. Each point links to the page it rests on. People are sent to the AI as labels, never by name.",
+};
 
 export default function OverviewPage() {
   return (
@@ -49,27 +54,28 @@ function Overview() {
   const params = useSearchParams();
   const router = useRouter();
   const pathname = usePathname();
-  // Finance and admins see the company; a department manager sees their group (the brief is the company's).
+  // Finance and admins see the company and its Company Brief; a department manager sees their group and its Group
+  // Brief (reporting/brief.py).
   const company = useCan()("reports.financial");
-  const view: View = company && params.get("view") === "brief" ? "brief" : "numbers";
+  const view: View = params.get("view") === "brief" ? "brief" : "numbers";
   const show = (v: View) => router.replace(v === "numbers" ? pathname : `${pathname}?view=${v}`, { scroll: false });
   return (
     <>
       <PageHeader
         title="Overview"
-        description={!company ? <>How your group is doing: you and the people in the departments you manage. Each line links to the report with the detail.<Basis kind="periods" /></> : view === "brief" ? "Each week the AI reads the company's money, the cash forecast, customers, bids, the Watchlist and the weekly reports, and writes what changed, the risks and this week's actions. Each point links to the page it rests on. People are sent to the AI as labels, never by name." : <>How the company is doing, in a few numbers and sentences. Each one links to the report with the detail.<Basis kind="periods" /></>}
+        description={view === "brief" ? (company ? DESCRIPTION.companyBrief : DESCRIPTION.groupBrief) : !company ? <>How your group is doing: you and the people in the departments you manage. Each line links to the report with the detail.<Basis kind="periods" /></> : <>How the company is doing, in a few numbers and sentences. Each one links to the report with the detail.<Basis kind="periods" /></>}
         actions={
-          company && <div className="flex gap-1 rounded-md border p-0.5 text-sm" role="radiogroup" aria-label="Show">
+          <div className="flex gap-1 rounded-md border p-0.5 text-sm" role="radiogroup" aria-label="Show">
             {VIEWS.map((v) => (
               <button key={v.key} type="button" role="radio" aria-checked={view === v.key} onClick={() => show(v.key)}
                 className={cn("rounded px-3 py-1", view === v.key ? "bg-accent font-medium text-accent-foreground" : "text-muted-foreground")}>
-                {v.label}
+                {!company && "groupLabel" in v ? v.groupLabel : v.label}
               </button>
             ))}
           </div>
         }
       />
-      {!company ? <GroupNumbers /> : view === "brief" ? <CompanyBriefView /> : <Numbers />}
+      {view === "brief" ? <CompanyBriefView group={!company} /> : !company ? <GroupNumbers /> : <Numbers />}
     </>
   );
 }

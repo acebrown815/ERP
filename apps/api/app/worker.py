@@ -158,11 +158,13 @@ async def nightly_watchlist_job() -> int:
 
 
 async def weekly_brief_job() -> bool:
-    """Monday: the week's Company Brief, after the Watchlist so it reads today's findings."""
+    """Monday: the week's Company Brief, then each department manager's Group Brief, after the Watchlist so they
+    read today's findings."""
     from app.modules.reporting import api as reporting
 
     made = await reporting.weekly_brief()
-    log.info("brief.weekly", made=made)
+    groups = await reporting.weekly_group_briefs()  # each department manager's, after the company's
+    log.info("brief.weekly", made=made, group_briefs=groups)
     return made
 
 
