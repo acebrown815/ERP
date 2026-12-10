@@ -24,6 +24,10 @@ DEPARTMENT_MANAGER_GRANTS = {
     "comp_formulas.read": D,
     "projects.read": D,
     "projects.manage": D,
+    # Profit and costs of the group's projects (Projects, Project Financials, Project Effectiveness)
+    "projects.read_financials": D,
+    # The hires on projects that group members manage
+    "hired_managers.read": D,
     "tasks.manage": D,
     "tasks.update_own": D,
     "parties.read": D,

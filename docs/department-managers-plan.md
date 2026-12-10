@@ -60,7 +60,21 @@ A manager edits members (not themselves) and only these fields: name, email, pho
 
 `GET /dashboard/department` and the **Dashboard** for a manager: the group's revenue, expenses and net for this month and last, its contribution and salary owed, twelve months of history, each member's figures (the manager first), task counts and at-risk and upcoming projects of the group.
 
-Not included: `projects.read_financials`, `reports.financial`, the audit log, bidding analytics and AI answers about members. These can follow.
+### 3.4 The group's finances (added 2026-12-10)
+
+| Permission | What the manager gets |
+|---|---|
+| `projects.read_financials` | Profit on **Projects**, **Project Financials** and each project's Financials tab, for the group's projects; **Project Effectiveness** over the group's projects (each project's whole income and everyone's time on it) |
+| `hired_managers.read` | **Hired Managers**: the hires on projects that the manager or a member manages |
+| (salary.read at department) | **Reports → Overview** in a group version: contribution, people, salary owed, active projects, the group's months and findings. **Employee Performance** for the group. |
+| (salary.read at department) | **Watchlist** for the group: findings about its people (including possible unrecorded income from their work), their projects and those projects' customers; the manager may mark them seen, snooze and reopen them. Naming unknown clients, the not-clients list and the AI's reading stay with finance. |
+| (reports.my_performance, as a manager) | **Customer & Supplier Analysis** and **Income & Expenses** show the group's share: the revenue credited to the manager and members, and the expenses tagged to or split with them (`scope: "group"`, reporting/own.py). |
+
+Reports menu, for a manager: Weekly Report, My Performance, Employee Performance, Project Effectiveness, Watchlist, Overview, Monthly Summary, Customer & Supplier Analysis and Income & Expenses all cover the group. Cash Forecast, Financial Statements and the Company Brief are about the company's accounts and stay with finance; Ask the ERP answers a manager about their own figures.
+
+Every place that checked `projects.read_financials` without a scope now asks for `all` or filters to the group, so a manager never gets the company view.
+
+Not included: `reports.financial` (the company's accounts, cash flow and forecast, financial statements and the Company Brief), the audit log, bidding analytics and AI answers about members. These can follow.
 
 ## 4. Data model (migration 0053)
 

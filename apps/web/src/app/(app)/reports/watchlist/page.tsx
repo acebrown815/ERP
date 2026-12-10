@@ -45,13 +45,17 @@ const SEVERITY = {
   low: { label: "Minor", variant: "muted" },
 } as const;
 
-/** Finance sees the whole company; anyone else with reports.my_performance sees their own (Settings → Roles). */
+/** Finance sees the whole company; a department manager their group; anyone else with reports.my_performance their
+ * own (Settings → Roles). */
 export default function WatchlistPage() {
   const can = useCan();
-  return can("reports.financial") ? <CompanyWatchlist /> : <MyWatchlist />;
+  if (can("reports.financial")) return <CompanyWatchlist />;
+  return can("salary.read", "department") ? <CompanyWatchlist group /> : <MyWatchlist />;
 }
 
-function CompanyWatchlist() {
+/** The company's findings, or (group) the ones about a department manager's group: its people, their projects and
+ * those projects' customers. Teaching the checks names (and the AI's reading) stays with finance. */
+function CompanyWatchlist({ group = false }: { group?: boolean }) {
   const q = useQuery({ queryKey: ["report-watchlist"], queryFn: () => api.get<Watchlist>("/reports/watchlist") });
   const [kind, setKind] = useState<Kind | null>(null);
   const [seriousOnly, setSeriousOnly] = useState(false);
@@ -87,6 +91,7 @@ function CompanyWatchlist() {
         title="Watchlist"
         description={
           <>
+            {group && <strong>Your group: you, the people in the departments you manage, their projects and those projects&apos; customers. </strong>}
             Employees, customers and projects that left their usual pattern or perform poorly, and sudden incidents. Each is compared with its own usual
             level, so small customers and new people aren&apos;t flagged for being small. <strong>Possible unrecorded income</strong>: work for a
             customer week after week (in weekly reports or time logged) with no money in from them, clients named in reports who aren&apos;t customers
@@ -214,7 +219,7 @@ function CompanyWatchlist() {
                             <div className="mt-2 flex flex-wrap gap-2">
                               {f.state === "open" ? (
                                 <>
-                                  {f.code === "unknown_client" && (
+                                  {!group && f.code === "unknown_client" && (
                                     <>
                                       <Button size="sm" variant="outline" onClick={() => setNaming({ flag: f, as: "project" })}>Part of a project…</Button>
                                       <Button size="sm" variant="outline" onClick={() => setNaming({ flag: f, as: "not_client" })}>Not a client</Button>
@@ -246,7 +251,7 @@ function CompanyWatchlist() {
               })}
             </ul>
           )}
-          <NotClients />
+          {!group && <NotClients />}
           </>
           )}
         </>

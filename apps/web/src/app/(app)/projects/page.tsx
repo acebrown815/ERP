@@ -38,9 +38,9 @@ function ProjectsList() {
     queryFn: () => api.get<{ id: string; full_name: string }[]>("/projects/my-managers"),
     enabled: isHire,
   });
-  // Whole-project profit only for those who see every project's financials (finance, admin). Everyone else,
-  // project managers included, sees what their own payments on each project come to.
-  const allFinancials = useMe().permissions["projects.read_financials"] === "all";
+  // Whole-project profit for those who see project financials: finance and admins for every project, a department
+  // manager for their group's. Everyone else, project managers included, sees what their own payments come to.
+  const allFinancials = can("projects.read_financials", "department");
   const types = useCategories("project_type", true);
   const [page, setPage] = useState(1);
   const [q, setQ] = useState("");

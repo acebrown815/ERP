@@ -73,7 +73,7 @@ function SupplierPayments() {
                 <Label htmlFor="cmp" className="font-normal">Compare with {prev.label}</Label>
               </div>
             )}
-            <p className="w-full text-xs text-muted-foreground">{r?.scope === "own" ? "Expenses tagged to you, and your share of split ones, per supplier, biggest first." : "Submitted payments per supplier or payee, in the base currency, biggest first."}<Basis kind="dates" /></p>
+            <p className="w-full text-xs text-muted-foreground">{r?.scope === "group" ? "Expenses tagged to your group, and its share of split ones, per supplier, biggest first." : r?.scope === "own" ? "Expenses tagged to you, and your share of split ones, per supplier, biggest first." : "Submitted payments per supplier or payee, in the base currency, biggest first."}<Basis kind="dates" /></p>
           </div>
           <ExportMenu path="/reports/party-payments" params={{ direction, from: range.from, to: range.to }} />
         </CardContent>
@@ -135,7 +135,9 @@ function CustomerSupplierAnalysis() {
   const router = useRouter();
   const pathname = usePathname();
   // Without reports.financial the API returns the employee's own share (reporting/own.py).
-  const own = !useCan()("reports.financial");
+  const can = useCan();
+  const own = !can("reports.financial");
+  const group = own && can("salary.read", "department"); // a department manager: their group's share
   const views = VIEWS.filter((v) => !(own && v.financeOnly));
   // In the address (?view=suppliers), so the old Customer Analysis and Brokers links and bookmarks open the right view.
   const view: View = views.find((v) => v.key === params.get("view"))?.key ?? "customers";
@@ -144,7 +146,7 @@ function CustomerSupplierAnalysis() {
     <>
       <PageHeader
         title="Customer & supplier analysis"
-        description={own ? "Your own share: the revenue credited to you per customer, and the expenses tagged to you per supplier." : "Who pays you and how dependable they are; who you pay and how that changes; and who brings you customers."}
+        description={group ? "Your group's share: the revenue credited to you and your members per customer, and the expenses tagged to you per supplier." : own ? "Your own share: the revenue credited to you per customer, and the expenses tagged to you per supplier." : "Who pays you and how dependable they are; who you pay and how that changes; and who brings you customers."}
         actions={
           <div className="flex gap-1 rounded-md border p-0.5 text-sm" role="radiogroup" aria-label="Show">
             {views.map((v) => (

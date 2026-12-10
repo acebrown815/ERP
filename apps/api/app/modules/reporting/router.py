@@ -30,7 +30,8 @@ from app.modules.tasks import api as tasks
 router = APIRouter(tags=["reports"])
 
 ZERO = Decimal(0)
-Financials = Depends(require("projects.read_financials", Scope.ALL))
+# Every project's, or a department manager's group's (each endpoint checks the project or filters the list).
+Financials = Depends(require("projects.read_financials"))
 
 
 class ProjectFinancialsOut(BaseModel):
@@ -198,8 +199,13 @@ async def project_profitability(
     user: CurrentUser = Financials,
     session: AsyncSession = Depends(get_session),
 ) -> Any:
-    """Every project's financials, most profitable first."""
-    stmt = projects.list_stmt(q=None, status=status, customer_party_id=None, only_ids=None)
+    """Every project's financials, most profitable first. A department manager: their group's projects."""
+    only = (
+        None
+        if user.scope_for("projects.read_financials") == Scope.ALL
+        else await projects.visible_project_ids(session, user)
+    )
+    stmt = projects.list_stmt(q=None, status=status, customer_party_id=None, only_ids=only)
     rows = list((await session.execute(stmt.limit(500))).scalars())
     out = sorted(await _financials(session, rows, date_from, date_to), key=lambda r: -r.profit_cash)
     await session.commit()
@@ -344,7 +350,7 @@ class PartyReportOut(BaseModel):
     base_currency: str
     rows: list[PartyRow]
     total: Decimal
-    scope: Literal["company", "own"] = "company"  # own: the employee's share only (reporting/own.py)
+    scope: Literal["company", "own", "group"] = "company"  # own, group: an employee's, a group's share
 
 
 @router.get("/reports/party-payments", response_model=PartyReportOut)
@@ -406,7 +412,7 @@ async def party_payments(
         base_currency=base,
         rows=out,
         total=total,
-        scope="company" if me is None else "own",
+        scope=own.scope_of(me),
     )
 
 
@@ -457,6 +463,12 @@ async def hired_managers(
     everyone = user.scope_for("hired_managers.read") == Scope.ALL
     if not everyone and own is None:
         raise NotFound("Your user is not linked to an employee record")
+    # Whose projects' hires: their own, and a department manager's members' too.
+    managers_seen: set[uuid.UUID] = set()
+    if own is not None and not everyone:
+        managers_seen = {own.id}
+        if user.scope_for("hired_managers.read") == Scope.DEPARTMENT:
+            managers_seen |= await employees.team_ids(session, own.id)
 
     today = await settings.today(session)
     hires = {h.id: h for h in await employees.all_hires(session)}
@@ -471,7 +483,7 @@ async def hired_managers(
     if everyone:
         pairs |= {(h, None) for h in hires if not any(pair[0] == h for pair in pairs)}
     else:
-        pairs = {pair for pair in pairs if own is not None and pair[1] == own.id}
+        pairs = {pair for pair in pairs if pair[1] in managers_seen}
 
     project_ids = [p.id for rows in on_projects.values() for p in rows]
     activity = await tasks.activity(session, project_ids, date_from=date_from, date_to=date_to, today=today)

@@ -402,7 +402,8 @@ type PaymentTotals = { count: number; received: string; paid: string; base_curre
 /** Posted payments that name this task (Payment Entries → Classification → Task). Finance only; hidden when none. */
 function Payments({ task }: { task: TaskDetail }) {
   const can = useCan();
-  const allowed = can("projects.read_financials", "all") || can("reports.financial", "all") || can("payments.create", "all");
+  // A department manager sees the task's payments that involve their group.
+  const allowed = can("projects.read_financials", "department") || can("reports.financial", "all") || can("payments.create", "department");
   const filters = { task_id: task.id, status: "submitted" };
   const list = useQuery({
     queryKey: ["payment-entries", "task", task.id],

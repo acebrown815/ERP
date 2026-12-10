@@ -25,14 +25,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import lookup
 from app.core.db import get_session
-from app.core.errors import NotFound, ValidationFailed, field_error
+from app.core.errors import Forbidden, NotFound, ValidationFailed, field_error
 from app.modules.accounting import api as accounting
 from app.modules.attribution import api as attribution
-from app.modules.auth.api import CurrentUser, require
+from app.modules.auth.api import CurrentUser, require, require_any
 from app.modules.categories import api as categories
 from app.modules.employees import api as employees
 from app.modules.payments import api as payments
 from app.modules.projects import api as projects
+from app.modules.rbac.api import Scope
 from app.modules.reporting import findings
 from app.modules.reporting import income as income_checks
 from app.modules.reporting.models import WatchlistFinding
@@ -76,6 +77,7 @@ class Flag(BaseModel):
     now: Decimal | None = None
     href: str
     evidence: list[str] = []  # what it rests on, e.g. lines of weekly reports (income.py)
+    employee_id: uuid.UUID | None = None  # whose work it is about, for possible unrecorded income (income.py)
     # Remembered (reporting/findings.py): what someone did about it, and since when.
     finding_id: uuid.UUID | None = None
     state: str = "open"  # open, seen, snoozed
@@ -442,33 +444,86 @@ class Ctx:
 
 
 Report = Depends(require("reports.financial"))
+# Finance: the company. A department manager: their group (docs/department-managers-plan.md).
+ReportOrGroup = Depends(require_any("reports.financial", "salary.read"))
+
+
+@dataclass
+class Group:
+    """What a department manager's Watchlist covers: them and their members, the projects those people are
+    connected to, and those projects' customers."""
+
+    people: set[uuid.UUID]
+    projects: set[uuid.UUID]
+    customers: set[uuid.UUID]
+
+    def covers(self, kind: str, subject_id: uuid.UUID | None, employee_id: uuid.UUID | None = None) -> bool:
+        if kind == "employee":
+            return subject_id in self.people
+        if kind == "income":  # who did the work with no money in for it
+            return employee_id in self.people
+        if kind == "project":
+            return subject_id in self.projects
+        return subject_id in self.customers  # customers, and incidents about a party
+
+
+async def group_of(session: AsyncSession, user: CurrentUser) -> Group | None:
+    """None for finance (the company); a department manager's group; otherwise refused."""
+    if user.can("reports.financial"):
+        return None
+    me = await employees.for_user(session, user.id)
+    if user.restricted or me is None or user.scope_for("salary.read") != Scope.DEPARTMENT:
+        raise Forbidden("Requires permission reports.financial")
+    people = {me.id} | await employees.team_ids(session, me.id)
+    project_ids = await projects.connected_project_ids(session, people)
+    return Group(people, project_ids, await projects.customer_ids_for(session, project_ids))
+
+
+def for_group(out: WatchlistOut, group: Group) -> WatchlistOut:
+    return out.model_copy(
+        update={
+            "flags": [f for f in out.flags if group.covers(f.kind, f.subject_id, f.employee_id)],
+            "customers": [c for c in out.customers if c.subject_id in group.customers],
+            "projects": [p for p in out.projects if p.subject_id in group.projects],
+        }
+    )
 
 
 @router.get("/reports/watchlist", response_model=WatchlistOut)
-async def watchlist(_: CurrentUser = Report, session: AsyncSession = Depends(get_session)) -> WatchlistOut:
+async def watchlist(user: CurrentUser = ReportOrGroup, session: AsyncSession = Depends(get_session)) -> WatchlistOut:
     """What left its usual pattern up to today, what performs poorly, and what happened suddenly; each finding with
-    what someone did about it. Viewing it records today's findings (reporting/findings.py)."""
+    what someone did about it. Viewing it records today's findings (reporting/findings.py). A department manager:
+    what is about their group."""
+    group = await group_of(session, user)
     out = await refresh(session)
     await session.commit()
-    return out
+    return for_group(out, group) if group else out
 
 
 @router.get("/reports/watchlist/history", response_model=list[HistoryOut])
 async def watchlist_history(
-    subject_id: uuid.UUID | None = None, _: CurrentUser = Report, session: AsyncSession = Depends(get_session)
+    subject_id: uuid.UUID | None = None, user: CurrentUser = ReportOrGroup, session: AsyncSession = Depends(get_session)
 ) -> list[HistoryOut]:
-    """Everything the Watchlist has found, including what has gone away; for one subject when given."""
-    return [HistoryOut.model_validate(r) for r in await findings.history(session, subject_id=subject_id)]
+    """Everything the Watchlist has found, including what has gone away; for one subject when given. A department
+    manager: their group's (possible unrecorded income only while it is current, on the Findings list)."""
+    group = await group_of(session, user)
+    rows = await findings.history(session, subject_id=subject_id)
+    if group:
+        rows = [r for r in rows if r.kind != "income" and group.covers(r.kind, r.subject_id)]
+    return [HistoryOut.model_validate(r) for r in rows]
 
 
 @router.post("/reports/watchlist/findings/{finding_id}", response_model=HistoryOut)
 async def act_on_finding(
     finding_id: uuid.UUID,
     body: ActIn,
-    user: CurrentUser = Report,
+    user: CurrentUser = ReportOrGroup,
     session: AsyncSession = Depends(get_session),
 ) -> HistoryOut:
-    """Seen (with a note), snoozed for some days, or open again."""
+    """Seen (with a note), snoozed for some days, or open again. A department manager: their group's findings."""
+    group = await group_of(session, user)
+    if group and finding_id not in {f.finding_id for f in for_group(await refresh(session), group).flags}:
+        raise NotFound("Finding not found")
     row = await findings.act(
         session,
         finding_id=finding_id,
@@ -928,6 +983,7 @@ async def _income(session: AsyncSession, ctx: Ctx) -> list[Flag]:
             detail=f.detail,
             href=f.href,
             evidence=f.evidence,
+            employee_id=f.employee_id,
         )
         for f in await income_checks.find(session, ctx.today)
     ]

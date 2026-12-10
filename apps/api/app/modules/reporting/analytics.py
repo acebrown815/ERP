@@ -20,7 +20,6 @@ from app.modules.auth.api import CurrentUser, require, require_any
 from app.modules.categories import api as categories
 from app.modules.payments import api as payments
 from app.modules.projects import api as projects
-from app.modules.rbac.api import Scope
 from app.modules.reporting import own
 from app.modules.reporting.periods import ZERO, PeriodCol, bucketer, completed, pct, recent_periods, report_periods
 from app.modules.settings import api as settings
@@ -30,7 +29,8 @@ router = APIRouter(tags=["reports"])
 Report = Depends(require("reports.financial"))
 # The company with reports.financial; otherwise an employee's own share (reporting/own.py).
 ReportOrOwn = Depends(require_any("reports.financial", "reports.my_performance"))
-Financials = Depends(require("projects.read_financials", Scope.ALL))
+# Every project's, or a department manager's group's (each endpoint checks the project).
+Financials = Depends(require("projects.read_financials"))
 Periods = Annotated[int, Query(ge=2, le=36)]
 # Or a time range: every salary period it touches, in full (reporting/periods.py).
 FromDate = Annotated[date | None, Query(alias="from")]
@@ -289,7 +289,7 @@ class CustomersOut(BaseModel):
     concentration: Concentration
     lapsing_days: int
     lapsed_days: int
-    scope: Literal["company", "own"] = "company"  # own: the employee's share only (reporting/own.py)
+    scope: Literal["company", "own", "group"] = "company"  # own, group: an employee's, a group's share
 
 
 def _customer_status(first: date | None, last: date | None, today: date, current: PeriodCol) -> str:
@@ -407,7 +407,7 @@ async def customer_analysis(
         ),
         lapsing_days=LAPSING_DAYS,
         lapsed_days=LAPSED_DAYS,
-        scope="company" if me is None else "own",
+        scope=own.scope_of(me),
     )
 
 
@@ -437,7 +437,7 @@ class TrendsOut(BaseModel):
     categories: list[TrendRow]
     parties: list[TrendRow]  # suppliers (expense) or customers (income)
     totals: list[Decimal]
-    scope: Literal["company", "own"] = "company"  # own: the employee's share only (reporting/own.py)
+    scope: Literal["company", "own", "group"] = "company"  # own, group: an employee's, a group's share
 
 
 def _change(values: list[Decimal], compare: list[int]) -> tuple[Decimal | None, Decimal | None]:
@@ -553,7 +553,7 @@ async def trends(
         categories=cat_rows,
         parties=party_rows,
         totals=totals,
-        scope="company" if me is None else "own",
+        scope=own.scope_of(me),
     )
 
 

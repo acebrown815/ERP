@@ -2137,7 +2137,7 @@ export interface paths {
         };
         /**
          * Project Profitability
-         * @description Every project's financials, most profitable first.
+         * @description Every project's financials, most profitable first. A department manager: their group's projects.
          */
         get: operations["project_profitability_api_v1_reports_project_profitability_get"];
         put?: never;
@@ -2410,7 +2410,8 @@ export interface paths {
         /**
          * Watchlist
          * @description What left its usual pattern up to today, what performs poorly, and what happened suddenly; each finding with
-         *     what someone did about it. Viewing it records today's findings (reporting/findings.py).
+         *     what someone did about it. Viewing it records today's findings (reporting/findings.py). A department manager:
+         *     what is about their group.
          */
         get: operations["watchlist_api_v1_reports_watchlist_get"];
         put?: never;
@@ -2430,7 +2431,8 @@ export interface paths {
         };
         /**
          * Watchlist History
-         * @description Everything the Watchlist has found, including what has gone away; for one subject when given.
+         * @description Everything the Watchlist has found, including what has gone away; for one subject when given. A department
+         *     manager: their group's (possible unrecorded income only while it is current, on the Findings list).
          */
         get: operations["watchlist_history_api_v1_reports_watchlist_history_get"];
         put?: never;
@@ -2452,7 +2454,7 @@ export interface paths {
         put?: never;
         /**
          * Act On Finding
-         * @description Seen (with a note), snoozed for some days, or open again.
+         * @description Seen (with a note), snoozed for some days, or open again. A department manager: their group's findings.
          */
         post: operations["act_on_finding_api_v1_reports_watchlist_findings__finding_id__post"];
         delete?: never;
@@ -6829,7 +6831,7 @@ export interface components {
              * @default company
              * @enum {string}
              */
-            scope: "company" | "own";
+            scope: "company" | "own" | "group";
         };
         /** CycleIn */
         CycleIn: {
@@ -8368,6 +8370,8 @@ export interface components {
              * @default []
              */
             evidence: string[];
+            /** Employee Id */
+            employee_id?: string | null;
             /** Finding Id */
             finding_id?: string | null;
             /**
@@ -10913,7 +10917,7 @@ export interface components {
              * @default company
              * @enum {string}
              */
-            scope: "company" | "own";
+            scope: "company" | "own" | "group";
         };
         /** PartyRow */
         PartyRow: {
@@ -14169,7 +14173,7 @@ export interface components {
              * @default company
              * @enum {string}
              */
-            scope: "company" | "own";
+            scope: "company" | "own" | "group";
         };
         /** TrialBalanceOut */
         TrialBalanceOut: {

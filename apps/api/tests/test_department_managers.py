@@ -13,7 +13,7 @@ from app.core import clock
 from app.core.db import SessionLocal
 from app.modules.employees import api as employees
 from tests.conftest import ClientFactory
-from tests.factories import category_id, customer, employee, receipt_body
+from tests.factories import category_id, customer, employee, project, receipt_body
 from tests.test_employee_payments import expense_body
 from tests.test_payments import PE, create_and_submit, idem
 from tests.test_salary import assign, board, default_formula, period
@@ -333,3 +333,54 @@ async def test_group_dashboard(admin, org) -> None:  # type: ignore[no-untyped-d
     backend = (await org["ben_client"].get(f"{API}/dashboard/department")).json()
     assert [m["name"] for m in backend["members"]] == ["Ben", "Cy"]
     assert (await admin.get(f"{API}/dashboard/department")).status_code == 403
+
+
+async def test_manager_sees_their_groups_project_finances(org) -> None:  # type: ignore[no-untyped-def]
+    """Profit on Projects and Project Financials, the group's Project Effectiveness and Overview months."""
+    party = await customer("Customer XYZ")
+    mine = await project("Backend site", party, [(org["cy"], None)], manager_id=org["cy"])
+    theirs = await project("Sales site", party, [(org["dee"], None)], manager_id=org["dee"])
+    ana = org["ana_client"]
+    rows = (await ana.get(f"{API}/reports/project-profitability")).json()
+    assert [r["project_id"] for r in rows] == [mine]
+    assert (await ana.get(f"{API}/projects/{mine}/financials")).status_code == 200
+    assert (await ana.get(f"{API}/projects/{theirs}/financials")).status_code == 404
+    assert (await ana.get(f"{API}/projects/{theirs}/financials/trend")).status_code == 404
+    effect = await ana.get(f"{API}/reports/project-effectiveness")
+    assert effect.status_code == 200, effect.text
+    assert theirs not in {r["project_id"] for r in effect.json()["rows"]}
+    assert (
+        await ana.get(f"{API}/reports/hired-managers", params={"from": "2026-10-25", "to": "2026-11-24"})
+    ).status_code == 200
+    group = ",".join([org["ana"], org["ben"], org["cy"]])
+    months = await ana.get(f"{API}/reports/monthly-summary", params={"periods": 0, "employee_ids": group})
+    assert months.status_code == 200 and Decimal(months.json()["rows"][-1]["income"]) == Decimal("21000"), months.text
+    outside = await ana.get(f"{API}/reports/monthly-summary", params={"periods": 0, "employee_ids": org["dee"]})
+    assert outside.status_code in (403, 404)
+    # A sub-department manager: their own group only.
+    ben = org["ben_client"]
+    assert [r["project_id"] for r in (await ben.get(f"{API}/reports/project-profitability")).json()] == [mine]
+
+
+async def test_group_watchlist_and_shares(org, client_as: ClientFactory) -> None:  # type: ignore[no-untyped-def]
+    """The Watchlist, Customer & supplier analysis and Income & expenses show a manager their group's."""
+    ana = org["ana_client"]
+    w = await ana.get(f"{API}/reports/watchlist")
+    assert w.status_code == 200, w.text
+    group = {org["ana"], org["ben"], org["cy"]}
+    for f in w.json()["flags"]:
+        assert f["kind"] != "employee" or f["subject_id"] in group
+    assert (await ana.get(f"{API}/reports/watchlist/history")).status_code == 200
+    assert (await ana.get(f"{API}/reports/watchlist/not-clients")).status_code == 403  # finance teaches the checks
+    staff = await client_as("employee")
+    assert (await staff.get(f"{API}/reports/watchlist")).status_code == 403
+
+    span = {"direction": "receive", "from": "2026-01-01", "to": "2026-12-31"}
+    mine = (await ana.get(f"{API}/reports/party-payments", params=span)).json()
+    assert mine["scope"] == "group" and Decimal(mine["total"]) == Decimal("21000"), mine  # not Dee's 8,000
+    ben_view = (await org["ben_client"].get(f"{API}/reports/party-payments", params=span)).json()
+    assert ben_view["scope"] == "group" and Decimal(ben_view["total"]) == Decimal("15000")
+    customers = (await ana.get(f"{API}/reports/customers", params={"periods": 3})).json()
+    assert customers["scope"] == "group"
+    trends = (await ana.get(f"{API}/reports/trends", params={"kind": "income", "periods": 3})).json()
+    assert trends["scope"] == "group"

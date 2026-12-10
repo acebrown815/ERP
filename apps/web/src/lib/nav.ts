@@ -235,10 +235,10 @@ export const NAV: NavSection[] = [
       { label: "My Performance", href: "/reports/me", icon: Activity, anyOf: ["reports.my_performance"], hideForHire: true, hideForAdmin: true },
       // Everyone's figures side by side. Someone who sees only their own salary would see one row, which My
       // Performance shows better, so it isn't in their menu.
-      { label: "Employee Performance", href: "/reports/employee-performance", icon: Award, anyOf: ["salary.read:all"] },
+      { label: "Employee Performance", href: "/reports/employee-performance", icon: Award, anyOf: ["salary.read:department"] },
       // Time from weekly reports against each project's income (reporting/effectiveness.py). Finance: every project.
       // Employees (reports.my_performance): their own projects, their own time and the revenue credited to them.
-      { label: "Project Effectiveness", href: "/reports/project-effectiveness", icon: Timer, anyOf: ["projects.read_financials:all", "reports.my_performance"], hideForHire: true },
+      { label: "Project Effectiveness", href: "/reports/project-effectiveness", icon: Timer, anyOf: ["projects.read_financials:department", "reports.my_performance"], hideForHire: true },
       // Finance: the whole company. Others: what concerns them (reports.my_performance).
       { label: "Watchlist", href: "/reports/watchlist", icon: Radar, anyOf: ["reports.financial", "reports.my_performance"], hideForHire: true },
     ],
@@ -247,7 +247,7 @@ export const NAV: NavSection[] = [
     label: "Finance Reports",
     icon: BarChart3,
     items: [
-      { label: "Overview", href: "/reports/overview", icon: Lightbulb, anyOf: ["reports.financial"] },
+      { label: "Overview", href: "/reports/overview", icon: Lightbulb, anyOf: ["reports.financial", "salary.read:department"] },
       // Overview also holds the weekly AI Company Brief (?view=brief). The cash forecast: reporting/forecast.py.
       { label: "Cash Forecast", href: "/reports/forecast", icon: TrendingUp, anyOf: ["reports.financial"] },
       // Finance sees the company; anyone with salary.read sees their own months (or their teams').

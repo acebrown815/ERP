@@ -9,7 +9,7 @@ from fastapi.routing import APIRoute
 
 from app.main import app
 from app.modules.auth.api import current_user
-from app.modules.rbac.defaults import DEFAULT_ROLES, RESTRICTED_GRANTS
+from app.modules.rbac.defaults import DEFAULT_ROLES, DEPARTMENT_MANAGER_GRANTS, RESTRICTED_GRANTS
 from app.modules.rbac.permissions import PERMISSIONS, Scope
 
 NAV = Path(__file__).resolve().parents[2] / "web" / "src" / "lib" / "nav.ts"
@@ -58,7 +58,9 @@ def test_the_menu_names_real_permissions_and_scopes() -> None:
         assert key in PERMISSIONS, f"nav.ts names unknown permission {key!r}"
         assert PERMISSIONS[key].assignable or key in RESTRICTED_GRANTS, f"{key!r} can't be given through a role"
         if scope:
-            assert Scope(scope) in PERMISSIONS[key].scopes, f"{key!r} has no {scope!r} scope"
+            # "department" comes with managing a department (rbac/defaults.py), not through a role.
+            given = Scope(scope) == Scope.DEPARTMENT and DEPARTMENT_MANAGER_GRANTS.get(key) == Scope.DEPARTMENT
+            assert given or Scope(scope) in PERMISSIONS[key].scopes, f"{key!r} has no {scope!r} scope"
 
 
 def test_default_roles_only_grant_what_settings_roles_can() -> None:

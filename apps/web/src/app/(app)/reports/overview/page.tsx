@@ -15,7 +15,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { api } from "@/lib/api";
 import { formatAmount, sign, sum } from "@/lib/money";
 import { overviewFindings, type Tone } from "@/lib/overview";
-import type { CashFlow, CompanyDashboard, CustomerAnalysis, MonthlySummary, Page, ProjectFinancials, Trends, Watchlist } from "@/lib/types";
+import { useCan } from "@/lib/session";
+import type { CashFlow, CompanyDashboard, CustomerAnalysis, GroupDashboard, MonthlySummary, Page, ProjectFinancials, Trends, Watchlist } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 const TONE: Record<Tone, { icon: typeof Info; className: string; label: string }> = {
@@ -48,15 +49,17 @@ function Overview() {
   const params = useSearchParams();
   const router = useRouter();
   const pathname = usePathname();
-  const view: View = params.get("view") === "brief" ? "brief" : "numbers";
+  // Finance and admins see the company; a department manager sees their group (the brief is the company's).
+  const company = useCan()("reports.financial");
+  const view: View = company && params.get("view") === "brief" ? "brief" : "numbers";
   const show = (v: View) => router.replace(v === "numbers" ? pathname : `${pathname}?view=${v}`, { scroll: false });
   return (
     <>
       <PageHeader
         title="Overview"
-        description={view === "brief" ? "Each week the AI reads the company's money, the cash forecast, customers, bids, the Watchlist and the weekly reports, and writes what changed, the risks and this week's actions. Each point links to the page it rests on. People are sent to the AI as labels, never by name." : <>How the company is doing, in a few numbers and sentences. Each one links to the report with the detail.<Basis kind="periods" /></>}
+        description={!company ? <>How your group is doing: you and the people in the departments you manage. Each line links to the report with the detail.<Basis kind="periods" /></> : view === "brief" ? "Each week the AI reads the company's money, the cash forecast, customers, bids, the Watchlist and the weekly reports, and writes what changed, the risks and this week's actions. Each point links to the page it rests on. People are sent to the AI as labels, never by name." : <>How the company is doing, in a few numbers and sentences. Each one links to the report with the detail.<Basis kind="periods" /></>}
         actions={
-          <div className="flex gap-1 rounded-md border p-0.5 text-sm" role="radiogroup" aria-label="Show">
+          company && <div className="flex gap-1 rounded-md border p-0.5 text-sm" role="radiogroup" aria-label="Show">
             {VIEWS.map((v) => (
               <button key={v.key} type="button" role="radio" aria-checked={view === v.key} onClick={() => show(v.key)}
                 className={cn("rounded px-3 py-1", view === v.key ? "bg-accent font-medium text-accent-foreground" : "text-muted-foreground")}>
@@ -66,7 +69,7 @@ function Overview() {
           </div>
         }
       />
-      {view === "brief" ? <CompanyBriefView /> : <Numbers />}
+      {!company ? <GroupNumbers /> : view === "brief" ? <CompanyBriefView /> : <Numbers />}
     </>
   );
 }
@@ -153,52 +156,113 @@ function Numbers() {
             />
           </div>
 
-          <div className="grid gap-6 xl:grid-cols-[3fr_2fr]">
-            <Card>
-              <CardHeader>
-                <CardTitle>What to know</CardTitle>
-                <CardDescription>{loadingMore ? "Still reading the other reports…" : "From the reports below, most recent month first."}</CardDescription>
-              </CardHeader>
-              <CardContent>
-                <ul className="flex flex-col divide-y">
-                  {findings.map((f, i) => {
-                    const t = TONE[f.tone];
-                    return (
-                      <li key={i} className="flex items-start gap-3 py-3 text-sm">
-                        <t.icon className={cn("mt-0.5 size-4 shrink-0", t.className)} aria-label={t.label} />
-                        <span className="min-w-0 flex-1">{f.text}</span>
-                        <Link href={f.href} className="shrink-0 whitespace-nowrap text-xs text-primary hover:underline">{f.link} →</Link>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </CardContent>
-            </Card>
-
-            <Card>
-              <CardHeader>
-                <CardTitle>{recent.length === 1 ? "This month" : `The last ${recent.length} months`}</CardTitle>
-                <CardDescription>
-                  Income, costs and profit. {formatAmount(sum(recent.map((r) => r.income)))} {base} in over {recent.length === 1 ? "this month" : "these months"}.
-                </CardDescription>
-              </CardHeader>
-              <CardContent>
-                <PeriodChart
-                  label="Income, expenses, salary paid and profit per month"
-                  data={recent.map((r) => ({ label: shortLabel(r.label), income: num(r.income), expenses: num(r.expenses), salary: num(r.salary_paid), profit: num(r.profit) }))}
-                  unit={base}
-                  bars={[
-                    { key: "income", label: "Income", color: SERIES[0] },
-                    { key: "expenses", label: "Expenses", color: SERIES[1], stack: "cost" },
-                    { key: "salary", label: "Salary paid", color: SERIES[2], stack: "cost" },
-                  ]}
-                  line={{ key: "profit", label: "Profit", color: SERIES[3] }}
-                />
-              </CardContent>
-            </Card>
-          </div>
+          <FindingsAndMonths findings={findings} recent={recent} base={base} loadingMore={loadingMore} />
         </>
       )}
+    </>
+  );
+}
+
+/** What to know, and the months chart: the same for the company and for a group. */
+function FindingsAndMonths({ findings, recent, base, loadingMore }: { findings: ReturnType<typeof overviewFindings>; recent: MonthlySummary["rows"]; base: string; loadingMore: boolean }) {
+  return (
+    <div className="grid gap-6 xl:grid-cols-[3fr_2fr]">
+      <Card>
+        <CardHeader>
+          <CardTitle>What to know</CardTitle>
+          <CardDescription>{loadingMore ? "Still reading the other reports…" : "From the reports below, most recent month first."}</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <ul className="flex flex-col divide-y">
+            {findings.map((f, i) => {
+              const t = TONE[f.tone];
+              return (
+                <li key={i} className="flex items-start gap-3 py-3 text-sm">
+                  <t.icon className={cn("mt-0.5 size-4 shrink-0", t.className)} aria-label={t.label} />
+                  <span className="min-w-0 flex-1">{f.text}</span>
+                  <Link href={f.href} className="shrink-0 whitespace-nowrap text-xs text-primary hover:underline">{f.link} →</Link>
+                </li>
+              );
+            })}
+          </ul>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>{recent.length === 1 ? "This month" : `The last ${recent.length} months`}</CardTitle>
+          <CardDescription>
+            Income, costs and profit. {formatAmount(sum(recent.map((r) => r.income)))} {base} in over {recent.length === 1 ? "this month" : "these months"}.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <PeriodChart
+            label="Income, expenses, salary paid and profit per month"
+            data={recent.map((r) => ({ label: shortLabel(r.label), income: num(r.income), expenses: num(r.expenses), salary: num(r.salary_paid), profit: num(r.profit) }))}
+            unit={base}
+            bars={[
+              { key: "income", label: "Income", color: SERIES[0] },
+              { key: "expenses", label: "Expenses", color: SERIES[1], stack: "cost" },
+              { key: "salary", label: "Salary paid", color: SERIES[2], stack: "cost" },
+            ]}
+            line={{ key: "profit", label: "Profit", color: SERIES[3] }}
+          />
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
+
+/** A department manager's group: their months, salary owed and projects, from the group dashboard. */
+function GroupNumbers() {
+  const dashboard = useQuery({ queryKey: ["dashboard", "department"], queryFn: () => api.get<GroupDashboard>("/dashboard/department") });
+  const ids = dashboard.data?.members.map((m) => m.employee_id) ?? [];
+  const months = useQuery({
+    queryKey: ["report-monthly", "group", ids],
+    queryFn: () => api.get<MonthlySummary>("/reports/monthly-summary", { periods: 0, employee_ids: ids.join(",") }),
+    enabled: ids.length > 0,
+  });
+  const projects = useQuery({ queryKey: ["overview", "projects"], queryFn: () => api.get<ProjectFinancials[]>("/reports/project-profitability", { status: "active" }) });
+  const watchlist = useQuery({ queryKey: ["report-watchlist"], queryFn: () => api.get<Watchlist>("/reports/watchlist") });
+
+  const d = dashboard.data;
+  const m = months.data;
+  const base = d?.base_currency ?? "";
+  const rows = m?.rows ?? [];
+  const findings = m ? overviewFindings({ base, months: rows, projects: projects.data, salaryOwed: d?.salary_owed, watchlist: watchlist.data?.flags }) : [];
+  const error = dashboard.isError ? dashboard : months.isError ? months : null;
+  if (error) return <ErrorState error={error.error} onRetry={() => error.refetch()} />;
+  if (!d || !m) return <TableSkeleton />;
+  if (rows.length === 0) return <EmptyState title="Nothing to report yet" description="The overview starts once the first salary period has payments for your group." />;
+  return (
+    <>
+      <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <StatTile
+          label="Contribution this month"
+          value={formatAmount(d.contribution)}
+          unit={base}
+          tone={sign(d.contribution) < 0 ? "bad" : undefined}
+          hint={<TileLink href="/dashboard">{`Net revenue ${formatAmount(d.current.net_revenue)} less salary ${formatAmount(d.current.salary)}`}</TileLink>}
+        />
+        <StatTile
+          label="People"
+          value={String(d.members.length)}
+          hint={<TileLink href="/employees">{d.departments.join(", ") || "You and your members"}</TileLink>}
+        />
+        <StatTile
+          label="Salary owed"
+          value={formatAmount(d.salary_owed)}
+          unit={base}
+          hint={<TileLink href="/employees/salary">Earned and not paid yet</TileLink>}
+        />
+        <StatTile
+          label="Active projects"
+          value={String(d.projects_active)}
+          tone={d.at_risk.length > 0 ? "bad" : undefined}
+          hint={<TileLink href="/projects/financials">{`${d.at_risk.length} at risk · ${d.tasks_overdue} task${d.tasks_overdue === 1 ? "" : "s"} overdue`}</TileLink>}
+        />
+      </div>
+      <FindingsAndMonths findings={findings} recent={rows.slice(-12)} base={base} loadingMore={projects.isLoading || watchlist.isLoading} />
     </>
   );
 }

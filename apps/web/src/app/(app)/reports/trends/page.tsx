@@ -136,12 +136,16 @@ export default function TrendsPage() {
   const t = q.data;
   const base = t?.base_currency ?? "";
   // Without reports.financial the API returns the employee's own share (reporting/own.py).
-  const own = !useCan()("reports.financial");
+  const can = useCan();
+  const own = !can("reports.financial");
+  const group = own && can("salary.read", "department"); // a department manager: their group's share
   return (
     <>
       <PageHeader
         title="Income & expenses"
-        description={own
+        description={group
+          ? <>Your group&apos;s share, month by month: the revenue credited to you and your members, and the expenses tagged to or split with you, per account and category and per customer or supplier.<Basis kind="periods" /></>
+          : own
           ? <>Your own share, month by month: the revenue credited to you, and the expenses tagged to you or split with you, per account and category and per customer or supplier.<Basis kind="periods" /></>
           : <>Month by month per account and category, and per supplier or customer, with what changed most.<Basis kind="periods" /></>}
         actions={

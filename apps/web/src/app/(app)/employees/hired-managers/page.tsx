@@ -28,7 +28,8 @@ function groupByHire(rows: HiredManagerRow[]): { hireId: string; rows: HiredMana
 export default function HiredManagersPage() {
   const me = useMe();
   const everyone = me.permissions["hired_managers.read"] === "all";
-  const seesPayments = me.permissions["payments.create"] === "all" || "reports.financial" in me.permissions;
+  const group = me.permissions["hired_managers.read"] === "department";
+  const seesPayments = ["all", "department"].includes(me.permissions["payments.create"] ?? "") || "reports.financial" in me.permissions;
   const [range, setRange] = useState<Range>(monthRange());
   const q = useQuery({
     queryKey: ["report-hired-managers", range],
@@ -52,7 +53,7 @@ export default function HiredManagersPage() {
     <>
       <PageHeader
         title="Hired managers"
-        description={everyone ? "What each hire is doing and being paid, per project manager." : "What your hires are doing and being paid, on your projects."}
+        description={everyone ? "What each hire is doing and being paid, per project manager." : group ? "What the hires on your group's projects are doing and being paid, per project manager." : "What your hires are doing and being paid, on your projects."}
         actions={<ExportMenu path="/reports/hired-managers" params={{ from: range.from, to: range.to }} />}
       />
       <Card className="mb-4"><CardContent className="py-4"><DateRange {...range} onChange={setRange} /></CardContent></Card>

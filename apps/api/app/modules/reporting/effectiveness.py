@@ -33,6 +33,7 @@ from app.modules.auth.api import CurrentUser, require_any
 from app.modules.employees import api as employees
 from app.modules.payments import api as payments
 from app.modules.projects import api as projects
+from app.modules.rbac.api import Scope
 from app.modules.settings import api as settings
 from app.modules.tasks import api as tasks
 from app.modules.work_reports import api as work_reports
@@ -138,8 +139,9 @@ def _month(d: date) -> date:
 
 
 async def _viewer(session: AsyncSession, user: CurrentUser) -> uuid.UUID | None:
-    """None for the company view. Otherwise the employee whose own projects this user sees."""
-    if user.can("projects.read_financials"):
+    """None for the company view (or a department manager's group view: see _group_projects). Otherwise the
+    employee whose own projects this user sees."""
+    if user.scope_for("projects.read_financials") in (Scope.ALL, Scope.DEPARTMENT):
         return None
     me = await employees.for_user(session, user.id)
     if me is None:
@@ -243,6 +245,11 @@ async def project_effectiveness(
         figures = sorted(v for _e, v in everyone) if benchmark else []
     if me is None:
         income_days = await payments.project_daily_income(session, date_from=date_from, date_to=date_to)
+        if user.scope_for("projects.read_financials") == Scope.DEPARTMENT:  # their group's projects, all of each
+            group = await projects.visible_project_ids(session, user)
+            time = [t for t in time if t.project_id in group]
+            hours = [h for h in hours if h[1] in group]
+            income_days = [d for d in income_days if d[0] in group]
     else:
         time = [t for t in time if t.employee_id == me]
         hours = [h for h in hours if h[0] == me]

@@ -17,7 +17,7 @@ import { Table, TBody, TD, THead, TR } from "@/components/ui/table";
 import { api, ApiError } from "@/lib/api";
 import { formatAmount, sign, sum } from "@/lib/money";
 import { useCan } from "@/lib/session";
-import type { Employee, MonthlySummary } from "@/lib/types";
+import type { Employee, GroupDashboard, MonthlySummary } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 type Month = MonthlySummary["rows"][number];
@@ -33,11 +33,16 @@ function Margin({ value }: { value: string | null | undefined }) {
 export default function MonthlySummaryPage() {
   const can = useCan();
   const { range, setRange, ready } = useReportRange("last_12");
-  // Without reports.financial (an employee): only their own months, no company view and no picker.
+  // Without reports.financial (an employee): only their own months, no company view and no picker. A department
+  // manager: their group's months (them and their members) together.
   const financial = can("reports.financial");
-  const me = useQuery({ queryKey: ["employee", "me"], queryFn: () => api.get<Employee>("/employees/me"), enabled: !financial, retry: false });
+  const group = !financial && can("salary.read", "department");
+  const me = useQuery({ queryKey: ["employee", "me"], queryFn: () => api.get<Employee>("/employees/me"), enabled: !financial && !group, retry: false });
+  const dashboard = useQuery({ queryKey: ["dashboard", "department"], queryFn: () => api.get<GroupDashboard>("/dashboard/department"), enabled: group });
   const [chosen, setSelection] = useState<OwnerSelection>({ employeeIds: [], unassigned: false });
-  const selection: OwnerSelection = financial ? chosen : { employeeIds: me.data ? [me.data.id] : [], unassigned: false };
+  const selection: OwnerSelection = financial
+    ? chosen
+    : { employeeIds: group ? dashboard.data?.members.map((m) => m.employee_id) ?? [] : me.data ? [me.data.id] : [], unassigned: false };
   const params = {
     ...(selection.employeeIds.length ? { employee_ids: selection.employeeIds.join(",") } : {}),
     ...(selection.unassigned ? { unassigned: "true" } : {}),
@@ -47,7 +52,7 @@ export default function MonthlySummaryPage() {
     queryKey: ["report-monthly", "all", selection],
     queryFn: () => api.get<MonthlySummary>("/reports/monthly-summary", { periods: 0, ...params }),
     placeholderData: keepPreviousData,
-    enabled: ready && (financial || !!me.data),
+    enabled: ready && (financial || (group ? !!dashboard.data : !!me.data)),
   });
   const r = q.data;
   // A selection of employees and/or "Not assigned" rather than the whole company.
@@ -135,7 +140,7 @@ export default function MonthlySummaryPage() {
           company view must not show here, and a failed request is not the same as an unlinked sign-in. */}
       {!financial && me.isError && me.error instanceof ApiError && me.error.status === 404 ? (
         <EmptyState title="Your sign-in isn't linked to an employee" description="Ask an administrator to link your account to your employee record." />
-      ) : !financial && me.isError ? <ErrorState error={me.error} onRetry={() => me.refetch()} /> : q.isError ? <ErrorState error={q.error} onRetry={() => q.refetch()} /> : !r ? <TableSkeleton /> : rows.length === 0 ? (
+      ) : !financial && me.isError ? <ErrorState error={me.error} onRetry={() => me.refetch()} /> : dashboard.isError ? <ErrorState error={dashboard.error} onRetry={() => dashboard.refetch()} /> : q.isError ? <ErrorState error={q.error} onRetry={() => q.refetch()} /> : !r ? <TableSkeleton /> : rows.length === 0 ? (
         <EmptyState title="No salary periods in these dates" description="Choose a longer range, or one that starts after the first salary period." />
       ) : (
         <>
