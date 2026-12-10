@@ -38,6 +38,15 @@ class FakeGitHub:
         self.blocked: set[str] = set()  # logins whose repository GitHub blocks for legal reasons (HTTP 451)
         self.tos_blocked: set[str] = set()  # logins whose repository GitHub blocks for its terms (HTTP 403)
         self.commits_failing: dict[str, int] = {}  # login -> how many more times their commit list answers HTTP 500
+        # login -> their repos newest push first ("proj", "proj2", ...), each with the email on their latest commit
+        # there: "" for no commit of theirs, None for an empty repository (HTTP 409). commit_emails is one repo.
+        self.repo_emails: dict[str, list[str | None]] = {}
+        self.repo_failing: set[tuple[str, str]] = set()  # (login, repo) always answering HTTP 500
+
+    def repos_of(self, login: str) -> list[str | None]:
+        if login in self.repo_emails:
+            return self.repo_emails[login]
+        return [self.commit_emails[login]] if login in self.commit_emails else []
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         response = self.answer(request)
@@ -77,10 +86,20 @@ class FakeGitHub:
             return httpx.Response(200, json={"items": [{"login": x} for x in logins]})
         if path.startswith("/users/") and path.endswith("/repos"):
             login = path.removeprefix("/users/").removesuffix("/repos")
-            repo = {"name": "proj", "owner": {"login": login}, "private": False, "visibility": "public"}
-            return httpx.Response(200, json=[repo] if login in self.commit_emails else [])
-        if path.startswith("/repos/") and path.endswith("/proj/commits"):
-            login = path.split("/")[2]
+            per_page = int(request.url.params.get("per_page", 30))
+            repos = [
+                {"name": "proj" if i == 0 else f"proj{i + 1}", "owner": {"login": login}, "private": False}
+                for i in range(len(self.repos_of(login)))
+            ]
+            return httpx.Response(200, json=repos[:per_page])
+        if path.startswith("/repos/") and path.endswith("/commits"):
+            login, name = path.split("/")[2], path.split("/")[3]
+            index = 0 if name == "proj" else int(name.removeprefix("proj")) - 1
+            email = self.repos_of(login)[index]
+            if (login, name) in self.repo_failing:
+                return httpx.Response(500, text="Server Error")
+            if email is None:
+                return httpx.Response(409, json={"message": "Git Repository is empty."})
             if login in self.blocked:
                 return httpx.Response(451, json={"message": "Repository access blocked"})
             if login in self.tos_blocked:
@@ -89,11 +108,9 @@ class FakeGitHub:
             if self.commits_failing.get(login, 0) > 0:
                 self.commits_failing[login] -= 1
                 return httpx.Response(500, text="Server Error", headers={"x-github-request-id": "ABCD:1234"})
-            commit = {
-                "sha": "a" * 40,
-                "author": {"login": login},
-                "commit": {"author": {"email": self.commit_emails[login]}},
-            }
+            if not email:
+                return httpx.Response(200, json=[])
+            commit = {"sha": "a" * 40, "author": {"login": login}, "commit": {"author": {"email": email}}}
             return httpx.Response(200, json=[commit])
         if path.startswith("/users/"):
             login = path.removeprefix("/users/")
@@ -218,6 +235,32 @@ async def test_a_search_runs_through_every_location_and_keyword(admin: httpx.Asy
     assert lines[0].startswith("login,name,email") and len(lines) == 3
 
 
+async def test_a_commit_email_is_looked_for_in_a_few_repositories(admin: httpx.AsyncClient, gh: FakeGitHub) -> None:
+    """No usable email in the latest repo (a noreply one, nothing of theirs, empty, GitHub failing): the next ones,
+    up to three, are checked; the first email found wins and later repos aren't asked."""
+    await admin.post(f"{DS}/tokens", json={"token": GOOD})
+    gh.results = {("Texas", "python"): ["kai", "lee", "max", "ned"]}
+    gh.profiles = {x: profile(x) for x in ("kai", "lee", "max", "ned")}  # no public emails
+    gh.repo_emails = {
+        "kai": ["kai@users.noreply.github.com", None, "kai@example.com", "late@example.com"],
+        "lee": ["", "lee@example.com", "lee-old@example.com"],
+        "max": ["", "", "", "max@example.com"],  # the fourth repo is never checked
+        "ned": ["", "ned@example.com"],
+    }
+    gh.repo_failing = {("ned", "proj")}  # GitHub's own error on the first: the second is still checked
+    await admin.post(f"{DS}/runs", json={"locations": ["Texas"], "keywords": ["python"]})
+    await steps()
+
+    found = {c["login"]: c for c in (await admin.get(f"{DS}/candidates")).json()["items"]}
+    assert found["kai"]["email"] == "kai@example.com"
+    assert found["kai"]["email_commit_url"] == f"https://github.com/kai/proj3/commit/{'a' * 40}"
+    assert found["lee"]["email"] == "lee@example.com" and found["ned"]["email"] == "ned@example.com"
+    assert "max" not in found
+    asked = [p for _, p in gh.calls if p.endswith("/commits")]
+    assert "/repos/kai/proj4/commits" not in asked and "/repos/lee/proj3/commits" not in asked
+    assert "/repos/max/proj4/commits" not in asked and "/repos/max/proj3/commits" in asked
+
+
 async def test_an_email_from_a_commit_is_marked_and_can_be_filtered(admin: httpx.AsyncClient, gh: FakeGitHub) -> None:
     await admin.post(f"{DS}/tokens", json={"token": GOOD})
     gh.results = {("Texas", "python"): ["ann", "kai"]}
@@ -291,14 +334,14 @@ async def test_a_search_too_big_for_the_tokens_is_refused_and_a_long_one_confirm
     small = (await admin.post(f"{DS}/runs/estimate", json={"locations": ["Texas"], "keywords": ["python"]})).json()
     assert small["verdict"] == "ok" and small["searches"] == 1 and small["accounts"] == 1
 
-    huge = {"locations": states, "keywords": skills}  # 100 pairs: about 50 hours with one account
+    huge = {"locations": states, "keywords": skills}  # 100 pairs: about 70 hours with one account
     e = (await admin.post(f"{DS}/runs/estimate", json=huge)).json()
     assert e["verdict"] == "too_big" and e["searches"] == 100 and e["users"] == 100_000 and e["hours"] > 24
     refused = await admin.post(f"{DS}/runs", json={**huge, "confirm_long": True, "confirm_duplicate": True})
     assert refused.status_code == 422 and refused.json()["type"] == "search_too_big"
     assert "fewer locations or skills" in refused.json()["detail"]
 
-    long = {"locations": states[:3], "keywords": skills[:4]}  # 12 pairs: about 6 hours
+    long = {"locations": states[:3], "keywords": skills[:4]}  # 12 pairs: about 8 hours
     assert (await admin.post(f"{DS}/runs/estimate", json=long)).json()["verdict"] == "long"
     asked = await admin.post(f"{DS}/runs", json=long)
     assert asked.status_code == 409 and asked.json()["type"] == "long_search"

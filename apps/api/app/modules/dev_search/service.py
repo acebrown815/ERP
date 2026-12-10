@@ -313,13 +313,14 @@ async def check_duplicates(session: AsyncSession, *, locations: list[str], keywo
 
 
 # ---- how big a search is ----------------------------------------------------------------------------------------
-# Every location is searched with every skill, each pair up to 1,000 GitHub users, and each user costs one to three
-# requests (profile, then their latest repo and commit when the profile has no email). A GitHub account allows 5,000
-# requests an hour, so a long list of each can mean days of work that holds up everyone else's searches.
+# Every location is searched with every skill, each pair up to 1,000 GitHub users, and each user costs one to five
+# requests (profile; when it has no email, their repo list and the commits of up to github.REPOS_CHECKED repos until
+# one shows an email). A GitHub account allows 5,000 requests an hour, so a long list of each can mean days of work
+# that holds up everyone else's searches.
 
 CORE_PER_HOUR = 5000  # GitHub's REST limit per account
 SEARCH_PER_HOUR = 30 * 60  # its search limit per account (30 a minute)
-REQUESTS_PER_USER = 2.5  # the profile, plus the repo and commit lookups for most (few profiles show an email)
+REQUESTS_PER_USER = 3.5  # the profile, plus the repo list and a commit list or more for most (few show an email)
 HISTORY_MIN_SEARCHES = 20  # pairs finished before past searches' yield is trusted over the 1,000 a pair can hold
 WARN_HOURS = 4.0  # longer: started only once confirmed
 MAX_HOURS = 24.0  # longer: not started (fewer locations or skills, or more GitHub accounts)

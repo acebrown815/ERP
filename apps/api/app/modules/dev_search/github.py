@@ -19,6 +19,8 @@ API = "https://api.github.com"
 TIMEOUT_SECONDS = 30.0
 PER_PAGE = 100  # the search API's maximum
 SEARCH_RESULT_CAP = 1000  # the search API shows only the first 1,000 results of a query
+# Repos checked for a commit email, most recently pushed first, when the profile has none: each is one more request.
+REPOS_CHECKED = 3
 RETRY_DELAY_SECONDS = 3.0  # before asking again after GitHub's own error (HTTP 5xx)
 _EMAIL = re.compile(r"[^\s@<>,;]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+")
 _COMMIT_SHA = re.compile(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", re.IGNORECASE)
@@ -369,8 +371,9 @@ def _commit_contact(item: Any, login: str, repo_path: str) -> CommitContact | No
 
 
 async def get_commit_contact(token: str, login: str, *, now: datetime | None = None) -> Reply:
-    """Check the first public repo by last push and its first commit attributed to the user. One or two requests:
-    the reply says how many, with the budget after the last."""
+    """Check the user's public repos by last push, up to REPOS_CHECKED of them, for a commit attributed to the user
+    with a usable email; the first found wins and the rest aren't asked. One request for the repo list and one per
+    repo checked: the reply says how many, with the budget after the last."""
     sent: list[Reply] = []
     reply = await _commit_contact_lookup(token, login, sent, now)
     if _github_failed(reply):
@@ -398,7 +401,7 @@ def _github_failed(reply: Reply) -> bool:
 async def _commit_contact_lookup(token: str, login: str, sent: list[Reply], now: datetime | None) -> Reply:
     repos = await get(
         token,
-        f"{user_path(login)}/repos?type=owner&sort=pushed&direction=desc&per_page=1",
+        f"{user_path(login)}/repos?type=owner&sort=pushed&direction=desc&per_page={REPOS_CHECKED}",
         now=now,
     )
     sent.append(repos)
@@ -406,10 +409,34 @@ async def _commit_contact_lookup(token: str, login: str, sent: list[Reply], now:
         return repos
     if not isinstance(repos.data, list):
         return Reply("failed", message="GitHub returned an unexpected repository list")
-    if not repos.data:
-        return Reply("ok")
 
-    repo = _object(repos.data[0])
+    github_error: Reply | None = None  # GitHub's own error on a repo: tried the next; given back if none had one
+    for item in repos.data[:REPOS_CHECKED]:
+        repo_path = _own_public_repo(item, login)
+        if repo_path is None:
+            continue
+        commits = await get(token, f"/repos/{repo_path}/commits?author={quote(login, safe='')}&per_page=1", now=now)
+        sent.append(commits)
+        # The commits endpoint can return a conflict for an empty Git repository; a repository blocked for everyone
+        # (legal reasons, GitHub's terms) or gone reads as not found. Either way, the next one.
+        if commits.status_code == 409 or commits.kind == "not_found":
+            continue
+        if _github_failed(commits):
+            github_error = github_error or commits
+            continue
+        if commits.kind != "ok":
+            return commits
+        if not isinstance(commits.data, list):
+            return Reply("failed", message="GitHub returned an unexpected commit list")
+        contact = _commit_contact(commits.data[0], login, repo_path) if commits.data else None
+        if contact is not None:
+            return Reply("ok", data=contact)
+    return github_error or Reply("ok")
+
+
+def _own_public_repo(item: Any, login: str) -> str | None:
+    """The path ("owner/name") of a public repo the user owns, safe to put in a URL; None for anything else."""
+    repo = _object(item)
     owner = _object(repo.get("owner")).get("login")
     name = repo.get("name")
     if (
@@ -421,16 +448,5 @@ async def _commit_contact_lookup(token: str, login: str, sent: list[Reply], now:
         or name in (".", "..")
         or not re.fullmatch(r"[A-Za-z0-9_.-]+", name)
     ):
-        return Reply("ok")
-
-    repo_path = f"{quote(owner, safe='')}/{quote(name, safe='')}"
-    commits = await get(token, f"/repos/{repo_path}/commits?author={quote(login, safe='')}&per_page=1", now=now)
-    sent.append(commits)
-    if commits.status_code == 409:  # The commits endpoint can return a conflict for an empty Git repository.
-        return Reply("ok")
-    if commits.kind != "ok":
-        return commits
-    if not isinstance(commits.data, list):
-        return Reply("failed", message="GitHub returned an unexpected commit list")
-    contact = _commit_contact(commits.data[0], login, repo_path) if commits.data else None
-    return Reply("ok", data=contact)
+        return None
+    return f"{quote(owner, safe='')}/{quote(name, safe='')}"
