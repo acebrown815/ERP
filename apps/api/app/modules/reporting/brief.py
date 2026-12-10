@@ -65,7 +65,7 @@ WEEKS_LISTED = 26
 
 # Raise when SYSTEM, SCHEMA or the facts change, so ratings in Settings → AI can be compared by version.
 PROMPT_VERSION = "2"
-GROUP_PROMPT_VERSION = "1"  # the same for GROUP_SYSTEM and gather_group
+GROUP_PROMPT_VERSION = "2"  # the same for GROUP_SYSTEM and gather_group
 
 SYSTEM = """You write the weekly brief for the owner of a software services company: one page on how the company is \
 doing and what management should do this week. You get the company's own figures: money per month (salary periods), \
@@ -172,7 +172,8 @@ months before; who and what drives it.
 bids, weekly reports...). Each with a short title, a detail with the numbers, direction "up", "down" or "flat" for \
 the group, and refs.
 - risks: up to 5 risks, most serious first: to the group's revenue (a customer slowing or gone, a person earning \
-less than their salary), to delivery (projects at risk, overdue tasks, missing weekly reports). Each with title, \
+less than their salary), to delivery (projects at risk, overdue tasks, missing or unreviewed weekly reports, open \
+help requests). Each with title, \
 detail, severity ("high", "medium", "low") and refs.
 - opportunities: up to 3: a customer growing, a person or project doing well, an open offer worth chasing.
 - actions: up to 6 concrete steps for the manager this week, most important first. Each: the action, the owner \
@@ -551,7 +552,12 @@ async def gather_group(session: AsyncSession, today: date, manager: employees.Em
     seen = [x for x in await work_reports.work_seen(session, since) if x.employee_id in group.people]
     project_names = await projects.names(session, list({p for x in seen for p in x.project_ids}))
     members = await employees.by_ids(session, people)
-    out += ["", f"[TEAM] Weekly reports from the week of {since.isoformat()} ({BID_WEEKS} weeks, this one included):"]
+    out += [
+        "",
+        f"[TEAM] Weekly reports from the week of {since.isoformat()} ({BID_WEEKS} weeks, this one included). Last "
+        f"week ({d.reports_week.isoformat()}) missing: {', '.join(d.reports_missing) or 'none'}. Not reviewed by the "
+        f"manager yet: {d.reports_unreviewed} reports; help requests still open: {d.reports_help_open}.",
+    ]
     for e in sorted(members, key=lambda e: masker.label(e.id)):
         mine = [x for x in seen if x.employee_id == e.id]
         if not mine and not await work_reports.owes_reports(session, e):
@@ -899,37 +905,96 @@ async def make_company_brief(
     return await _out(session, week)
 
 
-async def _manager(session: AsyncSession, user: CurrentUser) -> employees.Employee:
-    """The department manager asking for their Group Brief."""
+async def _manager(session: AsyncSession, user: CurrentUser, manager_id: uuid.UUID | None = None) -> employees.Employee:
+    """Whose Group Brief: the department manager asking for theirs, or, for whoever sees the company's finances,
+    the manager named by `manager_id`."""
+    if user.can("reports.financial"):
+        if manager_id is None:
+            raise ValidationFailed("Pick a manager", errors=[field_error("manager_id", "Pick a department manager")])
+        manager = next(iter(await employees.by_ids(session, [manager_id])), None)
+        if manager is None or not await employees.is_department_manager(session, manager):
+            raise NotFound("No department manager with that id")
+        return manager
     if user.restricted or user.scope_for("salary.read") != Scope.DEPARTMENT:
         raise Forbidden("Only department managers have a Group Brief")
     me = await employees.for_user(session, user.id)
     if me is None:
         raise NotFound("Your user is not linked to an employee record")
+    if manager_id is not None and manager_id != me.id:
+        raise Forbidden("You see your own group's brief only")
     return me
 
 
 @router.get("/reports/brief/group", response_model=BriefOut)
 async def group_brief(
-    week: date | None = None, user: CurrentUser = Depends(current_user), session: AsyncSession = Depends(get_session)
+    week: date | None = None,
+    manager_id: uuid.UUID | None = None,
+    user: CurrentUser = Depends(current_user),
+    session: AsyncSession = Depends(get_session),
 ) -> BriefOut:
-    """A week's Group Brief for the department manager asking (the newest when no week is given)."""
-    me = await _manager(session, user)
-    return await _out(session, week, me.id)
+    """A week's Group Brief (the newest when no week is given): the asking department manager's, or, for finance and
+    administrators, the one of the manager named by `manager_id`."""
+    manager = await _manager(session, user, manager_id)
+    return await _out(session, week, manager.id)
 
 
 @router.post("/reports/brief/group", response_model=BriefOut)
 async def make_group_brief(
-    background: BackgroundTasks, user: CurrentUser = Depends(current_user), session: AsyncSession = Depends(get_session)
+    background: BackgroundTasks,
+    manager_id: uuid.UUID | None = None,
+    user: CurrentUser = Depends(current_user),
+    session: AsyncSession = Depends(get_session),
 ) -> BriefOut:
     """Makes this week's Group Brief again, in the background (`running` until it is done)."""
-    me = await _manager(session, user)
+    manager = await _manager(session, user, manager_id)
     if await ai.config(session) is None:
         raise ValidationFailed(
             "AI isn't set up", errors=[field_error("ai", "An administrator sets it up under Settings → AI")]
         )
     week = week_of(await settings.today(session))
-    if await start(session, week, me.id):
+    if await start(session, week, manager.id):
         await session.commit()
-        background.add_task(run, week, me.id)
-    return await _out(session, week, me.id)
+        background.add_task(run, week, manager.id)
+    return await _out(session, week, manager.id)
+
+
+class GroupBriefManager(BaseModel):
+    manager_id: uuid.UUID
+    name: str
+    departments: list[str]
+    latest_week: date | None  # their newest Group Brief
+    headline: str | None
+
+
+@router.get("/reports/brief/groups", response_model=list[GroupBriefManager])
+async def group_brief_managers(
+    _: CurrentUser = Report, session: AsyncSession = Depends(get_session)
+) -> list[GroupBriefManager]:
+    """The department managers, with their newest Group Brief, for finance and administrators to open."""
+    tree = await employees.department_tree(session)
+    rows = list(
+        (
+            await session.execute(
+                select(CompanyBrief)
+                .where(CompanyBrief.manager_id.is_not(None), CompanyBrief.content.is_not(None))
+                .order_by(CompanyBrief.week_start.desc())
+            )
+        ).scalars()
+    )
+    newest: dict[uuid.UUID, CompanyBrief] = {}
+    for r in rows:
+        if r.manager_id is not None:
+            newest.setdefault(r.manager_id, r)
+    out = []
+    for m in await employees.department_managers(session):
+        b = newest.get(m.id)
+        out.append(
+            GroupBriefManager(
+                manager_id=m.id,
+                name=m.full_name,
+                departments=[d.name for d in tree.topmost_managed(m.id)],
+                latest_week=b.week_start if b else None,
+                headline=(b.content or {}).get("headline") if b else None,
+            )
+        )
+    return sorted(out, key=lambda x: x.name.lower())

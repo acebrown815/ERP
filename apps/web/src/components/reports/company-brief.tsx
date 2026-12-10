@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/input";
 import { Badge, Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/misc";
 import { api, ApiError } from "@/lib/api";
-import type { CompanyBriefPage } from "@/lib/types";
+import type { CompanyBriefPage, GroupBriefManager } from "@/lib/types";
 import { cn, formatDate, formatDateTime } from "@/lib/utils";
 
 type Content = NonNullable<CompanyBriefPage["content"]>;
@@ -160,24 +160,36 @@ function TeamSource({ c }: { c: Content }) {
 }
 
 /** The weekly AI brief (reporting/brief.py), on Finance Reports → Overview: made on Monday night, or on demand; past
- * weeks stay readable. `group`: a department manager's Group Brief, on their group only. */
+ * weeks stay readable. `group`: a department manager's Group Brief, on their group only. Finance and administrators
+ * can also open any manager's Group Brief, to see what each manager is told. */
 export function CompanyBriefView({ group = false }: { group?: boolean }) {
   const [week, setWeek] = useState<string | null>(null);
+  const [manager, setManager] = useState(""); // finance: "" for the Company Brief, or a manager's employee id
   const qc = useQueryClient();
-  const path = group ? "/reports/brief/group" : "/reports/brief";
+  const managers = useQuery({
+    queryKey: ["report-brief-groups"],
+    queryFn: () => api.get<GroupBriefManager[]>("/reports/brief/groups"),
+    enabled: !group,
+  });
+  const ofGroup = group || !!manager;
+  const path = ofGroup ? "/reports/brief/group" : "/reports/brief";
   const q = useQuery({
-    queryKey: ["report-brief", group, week],
-    queryFn: () => api.get<CompanyBriefPage>(path, week ? { week } : undefined),
+    queryKey: ["report-brief", group, manager, week],
+    queryFn: () => api.get<CompanyBriefPage>(path, { week: week ?? undefined, manager_id: manager || undefined }),
     // While it is being made in the background.
     refetchInterval: (query) => (query.state.data?.running ? 4000 : false),
   });
   const make = useMutation({
-    mutationFn: () => api.post<CompanyBriefPage>(path),
+    mutationFn: () => api.post<CompanyBriefPage>(path, undefined, { query: { manager_id: manager || undefined } }),
     onSuccess: (data) => {
       setWeek(null);
-      qc.setQueryData(["report-brief", group, null], data);
+      qc.setQueryData(["report-brief", group, manager, null], data);
     },
   });
+  const pick = (id: string) => {
+    setManager(id);
+    setWeek(null);
+  };
   const b = q.data;
   const busy = !!b?.running || make.isPending;
   const error = make.error instanceof ApiError ? make.error.message : make.isError ? "Could not start the brief" : b?.error;
@@ -186,6 +198,16 @@ export function CompanyBriefView({ group = false }: { group?: boolean }) {
   return (
     <>
       <div className="mb-4 flex flex-wrap items-center justify-end gap-3">
+        {!group && !!managers.data?.length && (
+          <Select aria-label="Whose brief" value={manager} onChange={(e) => pick(e.target.value)} className="mr-auto w-72">
+            <option value="">The company</option>
+            {managers.data.map((m) => (
+              <option key={m.manager_id} value={m.manager_id}>
+                Group: {m.name}{m.departments.length ? ` (${m.departments.join(", ")})` : ""}{m.latest_week ? "" : " · none yet"}
+              </option>
+            ))}
+          </Select>
+        )}
         {b && (
           <div className="flex items-center gap-2">
             {b.weeks.length > 0 && (
@@ -207,7 +229,7 @@ export function CompanyBriefView({ group = false }: { group?: boolean }) {
           {error && (
             <p role="alert" className="rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive">{error}</p>
           )}
-          {busy && <p className="text-sm text-muted-foreground">Making the brief: the AI is reading this week&apos;s figures{group ? " for your group" : ""}. This takes up to a minute.</p>}
+          {busy && <p className="text-sm text-muted-foreground">Making the brief: the AI is reading this week&apos;s figures{group ? " for your group" : manager ? " for this group" : ""}. This takes up to a minute.</p>}
           {b.content ? (
             <Card>
               <CardHeader>
@@ -217,8 +239,8 @@ export function CompanyBriefView({ group = false }: { group?: boolean }) {
                 </CardDescription>
               </CardHeader>
               <CardContent>
-                <Brief c={b.content} group={group} />
-                {b.id && <AiFeedback className="mt-6" feature={group ? "group_brief" : "company_brief"} subjectId={b.id} model={b.model} promptVersion={b.content.prompt_version} />}
+                <Brief c={b.content} group={ofGroup} />
+                {b.id && <AiFeedback className="mt-6" feature={ofGroup ? "group_brief" : "company_brief"} subjectId={b.id} model={b.model} promptVersion={b.content.prompt_version} />}
                 {b.facts && (
                   <details className="mt-6 text-sm">
                     <summary className="cursor-pointer text-muted-foreground">What the AI read</summary>

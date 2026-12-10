@@ -11,7 +11,9 @@ from app.modules.work_reports.mentions import (
     work_seen,
 )
 from app.modules.work_reports.service import (
+    GroupReports,
     Signal,
+    group_reports,
     owes_reports,
     send_reminders,
     split_week,
@@ -20,9 +22,11 @@ from app.modules.work_reports.service import (
 )
 
 __all__ = [
+    "GroupReports",
     "Pulse",
     "Signal",
     "add_not_client",
+    "group_reports",
     "not_clients",
     "owes_reports",
     "project_customers",

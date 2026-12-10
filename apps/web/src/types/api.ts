@@ -2660,7 +2660,8 @@ export interface paths {
         };
         /**
          * Group Brief
-         * @description A week's Group Brief for the department manager asking (the newest when no week is given).
+         * @description A week's Group Brief (the newest when no week is given): the asking department manager's, or, for finance and
+         *     administrators, the one of the manager named by `manager_id`.
          */
         get: operations["group_brief_api_v1_reports_brief_group_get"];
         put?: never;
@@ -2669,6 +2670,26 @@ export interface paths {
          * @description Makes this week's Group Brief again, in the background (`running` until it is done).
          */
         post: operations["make_group_brief_api_v1_reports_brief_group_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reports/brief/groups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Group Brief Managers
+         * @description The department managers, with their newest Group Brief, for finance and administrators to open.
+         */
+        get: operations["group_brief_managers_api_v1_reports_brief_groups_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -8950,6 +8971,22 @@ export interface components {
             /** Scope */
             scope: string;
         };
+        /** GroupBriefManager */
+        GroupBriefManager: {
+            /**
+             * Manager Id
+             * Format: uuid
+             */
+            manager_id: string;
+            /** Name */
+            name: string;
+            /** Departments */
+            departments: string[];
+            /** Latest Week */
+            latest_week: string | null;
+            /** Headline */
+            headline: string | null;
+        };
         /** GroupDashboardOut */
         GroupDashboardOut: {
             /** Base Currency */
@@ -8990,6 +9027,17 @@ export interface components {
             at_risk: components["schemas"]["AtRisk"][];
             /** Upcoming */
             upcoming: components["schemas"]["Upcoming"][];
+            /**
+             * Reports Week
+             * Format: date
+             */
+            reports_week: string;
+            /** Reports Missing */
+            reports_missing: string[];
+            /** Reports Unreviewed */
+            reports_unreviewed: number;
+            /** Reports Help Open */
+            reports_help_open: number;
         };
         /** GroupMemberOut */
         GroupMemberOut: {
@@ -20446,6 +20494,7 @@ export interface operations {
         parameters: {
             query?: {
                 week?: string | null;
+                manager_id?: string | null;
             };
             header?: never;
             path?: never;
@@ -20475,7 +20524,9 @@ export interface operations {
     };
     make_group_brief_api_v1_reports_brief_group_post: {
         parameters: {
-            query?: never;
+            query?: {
+                manager_id?: string | null;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -20489,6 +20540,35 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BriefOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    group_brief_managers_api_v1_reports_brief_groups_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GroupBriefManager"][];
                 };
             };
         };

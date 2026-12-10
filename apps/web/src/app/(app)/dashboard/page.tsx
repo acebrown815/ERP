@@ -258,7 +258,7 @@ function GroupOverview({ tiles }: { tiles: ReactNode }) {
           </CardContent>
         </Card>
       )}
-      <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
         <Kpi label="Salary owed" value={d?.salary_owed} base={base} hint="Earned by your group, not paid yet" />
         <Kpi label="Net revenue this month" value={d?.current.net_revenue} base={base} hint="What salary formulas are applied to" />
         <Card>
@@ -280,6 +280,27 @@ function GroupOverview({ tiles }: { tiles: ReactNode }) {
                 <span className="tabular">{d.projects_active}</span>{" "}
                 <span className={cn("text-sm font-normal", d.at_risk.length ? "text-warning" : "text-muted-foreground")}>{d.at_risk.length} need attention</span>
               </p>
+            )}
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent className="py-4">
+            <p className="text-sm text-muted-foreground">Weekly reports to review</p>
+            {!d ? <Skeleton className="mt-1 h-8 w-32" /> : (
+              <>
+                <p className="mt-1 text-2xl font-semibold">
+                  <span className={cn("tabular", d.reports_unreviewed > 0 && "text-warning")}>{d.reports_unreviewed}</span>{" "}
+                  <span className={cn("text-sm font-normal", d.reports_help_open ? "text-destructive" : "text-muted-foreground")}>
+                    {d.reports_help_open} asking for help
+                  </span>
+                </p>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {d.reports_missing.length
+                    ? <>Missing for the week of {formatDate(d.reports_week)}: {d.reports_missing.join(", ")}. </>
+                    : <>None missing for the week of {formatDate(d.reports_week)}. </>}
+                  <Link href="/weekly-report/team" className="text-primary hover:underline">Team reports →</Link>
+                </p>
+              </>
             )}
           </CardContent>
         </Card>

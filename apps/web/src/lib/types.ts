@@ -103,6 +103,7 @@ export type ProjectHistoryEvent = S["HistoryEvent"];
 export type Forecast = S["ForecastOut"];
 export type ForecastCheck = S["ForecastCheck"];
 export type CompanyBriefPage = S["BriefOut"];
+export type GroupBriefManager = S["GroupBriefManager"];
 export type FindingExplanation = S["Explanation"];
 export type AskQuestion = S["AskOut"];
 export type AskSetup = S["AskSetupOut"];

@@ -26,6 +26,7 @@ from app.modules.reporting.periods import PeriodCol, bucketer, pct, report_perio
 from app.modules.salary import api as salary
 from app.modules.settings import api as settings
 from app.modules.tasks import api as tasks
+from app.modules.work_reports import api as work_reports
 
 router = APIRouter(tags=["reports"])
 
@@ -1043,6 +1044,12 @@ class GroupDashboardOut(BaseModel):
     projects_active: int
     at_risk: list[AtRisk]
     upcoming: list[Upcoming]
+    # Weekly reports of the group (the manager left out): last week's missing, and the last 4 weeks' unreviewed
+    # reports and open help requests. The manager reviews them under Weekly Report → Team.
+    reports_week: date
+    reports_missing: list[str]
+    reports_unreviewed: int
+    reports_help_open: int
 
 
 @router.get("/dashboard/department", response_model=GroupDashboardOut)
@@ -1117,6 +1124,7 @@ async def group_figures(session: AsyncSession, own: Any) -> GroupDashboardOut:
     project_ids = await projects.connected_project_ids(session, set(group))
     counts = await tasks.counts(session, today=today, project_ids=project_ids)
     active, risks, upcoming = await _projects_glance(session, today, project_ids)
+    reports = await work_reports.group_reports(session, set(group) - {own.id}, today)
     await session.commit()
     return GroupDashboardOut(
         base_currency=(await settings.base_currency(session)).code,
@@ -1136,4 +1144,8 @@ async def group_figures(session: AsyncSession, own: Any) -> GroupDashboardOut:
         projects_active=len(active),
         at_risk=risks,
         upcoming=upcoming[:12],
+        reports_week=reports.last_week,
+        reports_missing=sorted((names.get(i, "?") for i in reports.missing), key=str.lower),
+        reports_unreviewed=reports.unreviewed,
+        reports_help_open=reports.help_open,
     )

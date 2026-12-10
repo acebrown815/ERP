@@ -96,11 +96,15 @@ async def reporters(session: AsyncSession, week: date) -> list[employees.Employe
 
 
 async def reviewed_ids(session: AsyncSession, user: CurrentUser) -> set[uuid.UUID] | None:
-    """The employees whose reports this user reviews; None means everyone."""
+    """The employees whose reports this user reviews; None means everyone. Those who report to them, and a department
+    manager's whole group, nested departments included: they read and review it as an administrator does the
+    company's. Notifications about a report still go only to its nearest reviewer (`reviewer_user_ids`)."""
     if user.can("work_reports.review", Scope.ALL):
         return None
     me = await employees.for_user(session, user.id)
-    return await employees.direct_report_ids(session, me.id) if me else set()
+    if me is None:
+        return set()
+    return await employees.direct_report_ids(session, me.id) | await employees.team_ids(session, me.id)
 
 
 async def reviews(session: AsyncSession, user: CurrentUser, employee: employees.Employee) -> bool:
@@ -683,6 +687,56 @@ async def trend(session: AsyncSession, employee: employees.Employee, today: date
 
 
 # ---- worker jobs: the Friday reminder, Monday's missing reports --------------------------------------
+
+
+@dataclass
+class GroupReports:
+    """A group's weekly reports at a glance (a department manager's dashboard and Group Brief)."""
+
+    last_week: date  # the week whose reports are due by now
+    missing: list[uuid.UUID]  # owed for last week and not submitted
+    unreviewed: int  # submitted in the last REVIEW_WEEKS weeks, not reviewed yet
+    help_open: int  # asked for help in the last REVIEW_WEEKS weeks, not marked resolved
+
+
+REVIEW_WEEKS = 4
+
+
+async def group_reports(session: AsyncSession, ids: set[uuid.UUID], today: date) -> GroupReports:
+    """For these people (a manager's group, the manager left out by the caller): who missed last week's report,
+    and the recent reports nobody reviewed or whose help request is still open."""
+    last_week = week_of(today) - timedelta(weeks=1)
+    started = await first_week(session)
+    owed = [e.id for e in await reporters(session, last_week) if e.id in ids]
+    submitted = set(
+        (
+            await session.execute(
+                select(WorkReport.employee_id).where(
+                    WorkReport.employee_id.in_(owed),
+                    WorkReport.week_start == last_week,
+                    WorkReport.status == "submitted",
+                )
+            )
+        ).scalars()
+    )
+    missing = [i for i in owed if i not in submitted] if started is not None and last_week >= started else []
+    recent = list(
+        (
+            await session.execute(
+                select(WorkReport).where(
+                    WorkReport.employee_id.in_(ids),
+                    WorkReport.status == "submitted",
+                    WorkReport.week_start >= week_of(today) - timedelta(weeks=REVIEW_WEEKS),
+                )
+            )
+        ).scalars()
+    )
+    return GroupReports(
+        last_week=last_week,
+        missing=missing,
+        unreviewed=sum(1 for r in recent if r.reviewed_at is None),
+        help_open=sum(1 for r in recent if r.need_help and r.help_resolved_at is None),
+    )
 
 
 async def first_week(session: AsyncSession) -> date | None:

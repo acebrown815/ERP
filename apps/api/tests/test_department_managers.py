@@ -496,7 +496,7 @@ async def test_a_manager_gets_a_weekly_brief_on_their_group(  # type: ignore[no-
     empty = (await ana.get(f"{API}/reports/brief/group")).json()
     assert empty["content"] is None and empty["ai_ready"] is False
     assert (await ana.post(f"{API}/reports/brief/group")).status_code == 422
-    assert (await admin.get(f"{API}/reports/brief/group")).status_code == 403  # finance has the Company Brief
+    assert (await admin.get(f"{API}/reports/brief/group")).status_code == 422  # finance names the manager
 
     await use_ai(admin)
     assert (await ana.post(f"{API}/reports/brief/group")).status_code == 200
@@ -515,3 +515,59 @@ async def test_a_manager_gets_a_weekly_brief_on_their_group(  # type: ignore[no-
         told = list((await s.execute(select(Notification).where(Notification.kind == "group_brief"))).scalars())
     assert {str(n.user_id) for n in told} == {ana.user_id, org["ben_client"].user_id}  # type: ignore[attr-defined]
     assert (await org["ben_client"].get(f"{API}/reports/brief/group")).json()["content"] is not None
+
+    # Finance and administrators open any manager's; a manager only their own.
+    listed = {m["name"]: m for m in (await admin.get(f"{API}/reports/brief/groups")).json()}
+    assert set(listed) == {"Ana", "Ben"} and listed["Ana"]["departments"] == ["Engineering"]
+    assert listed["Ana"]["headline"] and listed["Ana"]["latest_week"] == "2026-11-09"
+    theirs = (await admin.get(f"{API}/reports/brief/group", params={"manager_id": org["ana"]})).json()
+    assert theirs["content"]["headline"] == b["content"]["headline"]
+    assert (await admin.get(f"{API}/reports/brief/group", params={"manager_id": org["dee"]})).status_code == 404
+    assert (await ana.get(f"{API}/reports/brief/group", params={"manager_id": org["ben"]})).status_code == 403
+    assert (await ana.get(f"{API}/reports/brief/groups")).status_code == 403
+
+
+async def test_a_manager_reviews_their_whole_group_and_sees_what_waits(  # type: ignore[no-untyped-def]
+    org, admin: httpx.AsyncClient
+) -> None:
+    from datetime import UTC, datetime
+
+    from app.modules.work_reports.models import WorkReport
+
+    # Cy is in Backend, inside Engineering: Ben reviewed him, and now Ana, who manages the whole group, does too.
+    ben = (await admin.get(f"{API}/employees/{org['ben']}")).json()
+    res = await admin.patch(
+        f"{API}/employees/{org['ben']}", json={"version": ben["version"], "weekly_report": "required"}
+    )
+    assert res.status_code == 200, res.text
+    old = datetime(2026, 10, 1, tzinfo=UTC)
+    async with SessionLocal() as s:
+        cy = WorkReport(
+            employee_id=uuid.UUID(org["cy"]),
+            week_start=date(2026, 11, 2),
+            status="submitted",
+            submitted_at=old,
+            need_help=True,
+            blockers="Stuck on the API",
+            created_at=old,
+        )
+        dee = WorkReport(employee_id=uuid.UUID(org["dee"]), week_start=date(2026, 11, 2), status="submitted")
+        s.add_all([cy, dee])
+        await s.commit()
+        cy_id, dee_id = cy.id, dee.id
+
+    ana = org["ana_client"]
+    d = (await ana.get(f"{API}/dashboard/department")).json()
+    assert d["reports_week"] == "2026-11-02"
+    assert d["reports_missing"] == ["Ben"]  # owes one, wrote none; Cy wrote his; Dee isn't in the group
+    assert d["reports_unreviewed"] == 1 and d["reports_help_open"] == 1
+
+    detail = (await ana.get(f"{API}/work-reports/{cy_id}")).json()
+    assert detail["can_review"] is True
+    assert (await ana.get(f"{API}/work-reports/{dee_id}")).status_code == 404
+    team = (await ana.get(f"{API}/work-reports/team", params={"week": "2026-11-02"})).json()
+    assert {r["employee_name"] for r in team["rows"]} == {"Ben"}  # who owes reports; Cy's is read through his page
+    res = await ana.post(f"{API}/work-reports/{cy_id}/review", json={"rating": 4})
+    assert res.status_code == 200, res.text
+    assert (await ana.get(f"{API}/dashboard/department")).json()["reports_unreviewed"] == 0
+    assert (await ana.get(f"{API}/employees/{org['cy']}")).json()["reviewed_by_me"] is True

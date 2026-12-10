@@ -219,7 +219,8 @@ async def get_employee(
         **EmployeeOut.model_validate(employee).model_dump(),
         bidding_profile_names=await service.profile_names(session, employee.id),
         managed_by_me=employee.id in await service.team_ids_for_user(session, user.id),
-        reviewed_by_me=me is not None and employee.id in await service.direct_report_ids(session, me.id),
+        reviewed_by_me=me is not None
+        and employee.id in (await service.direct_report_ids(session, me.id) | await service.team_ids(session, me.id)),
     )
 
 
