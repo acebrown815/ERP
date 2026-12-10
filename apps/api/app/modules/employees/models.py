@@ -9,6 +9,10 @@ from app.core.db import Authored, Base, UUIDPk
 EMPLOYEE_STATUSES = ("active", "on_leave", "terminated")
 
 
+# Whether they write weekly reports: "role" (as their role says), "required" or "exempt" (not required).
+WEEKLY_REPORT = ("role", "required", "exempt")
+
+
 class Department(UUIDPk, Authored, Base):
     """A team. Departments nest; a manager sees and earns a share from everyone in their department's subtree
     (docs/department-managers-plan.md)."""
@@ -38,6 +42,7 @@ class Employee(UUIDPk, Authored, Base):
         Index("uq_employees_user", "user_id", unique=True, postgresql_where=text("user_id IS NOT NULL")),
         CheckConstraint("reports_to_id IS NULL OR reports_to_id <> id", name="not_own_manager"),
         Index("ix_employees_reports_to", "reports_to_id"),
+        CheckConstraint(f"weekly_report IN {WEEKLY_REPORT}", name="weekly_report_valid"),
     )
 
     number: Mapped[str] = mapped_column(String(20), unique=True)
@@ -61,6 +66,8 @@ class Employee(UUIDPk, Authored, Base):
     is_hired_manager: Mapped[bool] = mapped_column(default=False, server_default=text("false"))
     # Their manager: reviews their weekly reports (work_reports module). Empty: administrators do.
     reports_to_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("employees.id", ondelete="SET NULL"))
+    # Weekly reports: as their role says (work_reports.submit), or an exception for this person (work_reports module).
+    weekly_report: Mapped[str] = mapped_column(String(16), default="role", server_default="role")
     version: Mapped[int] = mapped_column(default=1)
 
 

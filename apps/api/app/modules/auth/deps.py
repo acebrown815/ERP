@@ -83,21 +83,25 @@ async def _restricted_record(session: AsyncSession, user_id: uuid.UUID):
     return own if own is not None and await employees.is_restricted(session, own) else None
 
 
-async def _manages_department(session: AsyncSession, user_id: uuid.UUID) -> bool:
+async def user_grants(session: AsyncSession, user_id: uuid.UUID) -> dict[str, rbac.Scope]:
+    """The user's permissions. A restricted sign-in's are fixed, so selecting a different role can't widen them, and
+    someone who has left has none. Managing a department adds to the role; the employee record's Weekly report
+    setting adds or removes the duty to write them."""
     from app.modules.employees import api as employees  # imported here: employees depends on this module
 
     own = await employees.for_user(session, user_id)
-    return own is not None and await employees.is_department_manager(session, own)
-
-
-async def user_grants(session: AsyncSession, user_id: uuid.UUID) -> dict[str, rbac.Scope]:
-    """The user's permissions. A restricted sign-in's are fixed, so selecting a different role can't widen them, and
-    someone who has left has none."""
-    record = await _restricted_record(session, user_id)
-    if record is None:
-        grants = await rbac.effective_grants(session, user_id)
-        return rbac.with_department_manager(grants) if await _manages_department(session, user_id) else grants
-    return {} if record.status == "terminated" else rbac.restricted_grants()
+    if own is not None and await employees.is_restricted(session, own):
+        return {} if own.status == "terminated" else rbac.restricted_grants()
+    grants = await rbac.effective_grants(session, user_id)
+    if own is None:
+        return grants
+    if await employees.is_department_manager(session, own):
+        grants = rbac.with_department_manager(grants)
+    if own.weekly_report == "required":
+        grants = {**grants, "work_reports.submit": rbac.Scope.OWN}
+    elif own.weekly_report == "exempt":
+        grants = {k: v for k, v in grants.items() if k != "work_reports.submit"}
+    return grants
 
 
 async def current_user(request: Request, session: AsyncSession = Depends(get_session)) -> CurrentUser:

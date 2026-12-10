@@ -7342,6 +7342,12 @@ export interface components {
             is_hired_manager: boolean;
             /** Reports To Id */
             reports_to_id?: string | null;
+            /**
+             * Weekly Report
+             * @default role
+             * @enum {string}
+             */
+            weekly_report: "role" | "required" | "exempt";
         };
         /** EmployeeDetailOut */
         EmployeeDetailOut: {
@@ -7393,6 +7399,12 @@ export interface components {
             is_hired_manager: boolean;
             /** Reports To Id */
             reports_to_id: string | null;
+            /**
+             * Weekly Report
+             * @default role
+             * @enum {string}
+             */
+            weekly_report: "role" | "required" | "exempt";
             /**
              * Created At
              * Format: date-time
@@ -7511,6 +7523,12 @@ export interface components {
             is_hired_manager: boolean;
             /** Reports To Id */
             reports_to_id: string | null;
+            /**
+             * Weekly Report
+             * @default role
+             * @enum {string}
+             */
+            weekly_report: "role" | "required" | "exempt";
             /**
              * Created At
              * Format: date-time
@@ -7651,6 +7669,8 @@ export interface components {
             is_hired_manager?: boolean | null;
             /** Reports To Id */
             reports_to_id?: string | null;
+            /** Weekly Report */
+            weekly_report?: ("role" | "required" | "exempt") | null;
         };
         /** EntryCreateIn */
         EntryCreateIn: {

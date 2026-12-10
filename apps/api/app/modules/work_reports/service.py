@@ -2,7 +2,8 @@
 
 Who reports: staff with a sign-in who are active that week and whose role gives them work_reports.submit ("Write a
 weekly report every week": the Project Manager role by default, not the Employee role); hired managers, contractors
-and freelancers don't.
+and freelancers don't. The employee record can make an exception for one person: Weekly report "Required" (whatever
+their role) or "Not required".
 Who reviews: the employee's manager ("Reports to" on their employee record); without one, everyone holding
 work_reports.review (administrators). Reviewers see submitted reports, rate them and comment.
 """
@@ -71,13 +72,16 @@ SUBMIT = "work_reports.submit"
 async def owes_reports(
     session: AsyncSession, employee: employees.Employee, reporting: set[uuid.UUID] | None = None
 ) -> bool:
-    """Staff with a sign-in whose role has them write weekly reports. `reporting`: the users with that grant,
-    when the caller checks many employees."""
-    if employee.user_id is None or employee.status == "terminated":
+    """Staff with a sign-in whose role has them write weekly reports, unless their record says otherwise.
+    `reporting`: the users with that grant, when the caller checks many employees."""
+    if employee.user_id is None or employee.status == "terminated" or employee.weekly_report == "exempt":
         return False
-    if reporting is None:
-        reporting = await rbac.user_ids_granted(session, SUBMIT)
-    return employee.user_id in reporting and not await employees.is_restricted(session, employee)
+    if employee.weekly_report != "required":
+        if reporting is None:
+            reporting = await rbac.user_ids_granted(session, SUBMIT)
+        if employee.user_id not in reporting:
+            return False
+    return not await employees.is_restricted(session, employee)
 
 
 async def reporters(session: AsyncSession, week: date) -> list[employees.Employee]:
@@ -153,7 +157,11 @@ async def own_employee(session: AsyncSession, user: CurrentUser) -> employees.Em
             scope = await reviewed_ids(session, user)
             if scope is None or scope:
                 raise ReviewsOnly()
-        raise Forbidden("Your role doesn't include writing weekly reports")
+        raise Forbidden(
+            "Weekly reports aren't required of you"
+            if employee.weekly_report == "exempt"
+            else "Your role doesn't include writing weekly reports"
+        )
     return employee
 
 

@@ -22,6 +22,10 @@ router = APIRouter(tags=["employees"])
 Status = Literal["active", "on_leave", "terminated"]
 
 
+# Weekly reports: as their role says, required of them anyway, or not required (work_reports module).
+WeeklyReport = Literal["role", "required", "exempt"]
+
+
 class EmployeeOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -43,6 +47,7 @@ class EmployeeOut(BaseModel):
     notes: str | None
     is_hired_manager: bool
     reports_to_id: uuid.UUID | None
+    weekly_report: WeeklyReport = "role"
     created_at: datetime
     version: int
 
@@ -80,6 +85,7 @@ class EmployeeCreateIn(BaseModel):
     user_id: uuid.UUID | None = None
     is_hired_manager: bool = False
     reports_to_id: uuid.UUID | None = None
+    weekly_report: WeeklyReport = "role"
 
 
 class EmployeeUpdateIn(BaseModel):
@@ -99,6 +105,7 @@ class EmployeeUpdateIn(BaseModel):
     user_id: uuid.UUID | None = None
     is_hired_manager: bool | None = None
     reports_to_id: uuid.UUID | None = None
+    weekly_report: WeeklyReport | None = None
 
 
 class DepartmentOut(BaseModel):
@@ -258,6 +265,7 @@ MANAGER_EDITABLE = {
     "timezone",
     "notes",
     "reports_to_id",
+    "weekly_report",
 }
 
 

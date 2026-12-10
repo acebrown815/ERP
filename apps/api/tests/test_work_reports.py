@@ -538,6 +538,44 @@ async def test_only_roles_that_write_weekly_reports_owe_them(
     assert (await writer.get(f"{WR}/mine")).status_code == 200
 
 
+async def test_the_employee_record_can_make_an_exception(
+    team: Team, admin: httpx.AsyncClient, client_as: ClientFactory
+) -> None:
+    """Weekly report on the employee record: Not required (whatever the role) or Required (whatever the role)."""
+    week = await this_week(team.me)
+
+    async def weekly(employee_id: str, value: str) -> None:
+        e = (await admin.get(f"{API}/employees/{employee_id}")).json()
+        res = await admin.patch(
+            f"{API}/employees/{employee_id}", json={"version": e["version"], "weekly_report": value}
+        )
+        assert res.status_code == 200 and res.json()["weekly_report"] == value, res.text
+
+    # A Project Manager who doesn't write them: no page, no reminder, no permission in their menu.
+    await weekly(team.me_id, "exempt")
+    refused = await team.me.get(f"{WR}/mine")
+    assert refused.status_code == 403 and "aren't required" in refused.json()["detail"]
+    assert "work_reports.submit" not in (await team.me.get(f"{API}/auth/me")).json()["permissions"]
+    async with SessionLocal() as s:
+        friday = datetime.combine(week + timedelta(days=4), datetime.min.time(), UTC).replace(hour=15)
+        assert await work_reports.send_reminders(s, friday) == 1  # the other Project Manager only
+        await s.commit()
+
+    # Someone whose role doesn't include them, required anyway.
+    staff = await client_as("employee")
+    staff_id = await factories.employee("Sam Staff", user_id=staff.user_id)  # type: ignore[attr-defined]
+    assert (await staff.get(f"{WR}/mine")).status_code == 403
+    await weekly(staff_id, "required")
+    assert (await staff.get(f"{WR}/mine")).status_code == 200
+    assert (await staff.get(f"{API}/auth/me")).json()["permissions"]["work_reports.submit"] == "own"
+
+    # Back to the role.
+    await weekly(team.me_id, "role")
+    assert (await team.me.get(f"{WR}/mine")).status_code == 200
+    bad = await admin.patch(f"{API}/employees/{staff_id}", json={"version": 2, "weekly_report": "sometimes"})
+    assert bad.status_code == 422
+
+
 async def test_tasks_of_a_project_are_picked_under_it(team: Team, admin: httpx.AsyncClient) -> None:
     async def task(project: str, title: str, **kw: object) -> str:
         res = await admin.post(f"{API}/tasks", json={"project_id": project, "title": title, **kw})

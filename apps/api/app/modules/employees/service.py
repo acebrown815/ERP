@@ -31,6 +31,7 @@ EDITABLE = (
     "user_id",
     "is_hired_manager",
     "reports_to_id",
+    "weekly_report",
 )
 
 

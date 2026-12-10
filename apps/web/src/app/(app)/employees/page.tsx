@@ -70,6 +70,7 @@ function EmployeeDialog({ employee, onClose }: { employee: Employee | null; onCl
     notes: employee?.notes ?? "",
     is_hired_manager: employee?.is_hired_manager ?? false,
     reports_to_id: employee?.reports_to_id ?? "",
+    weekly_report: employee?.weekly_report ?? "role",
   });
   const staff = useEmployees();
   const employmentTypes = useCategories("employment_type", true);
@@ -85,6 +86,7 @@ function EmployeeDialog({ employee, onClose }: { employee: Employee | null; onCl
         full_name: form.full_name, email: form.email || null, phone: form.phone || null, job_title: form.job_title || null,
         department_id: form.department_id || null, status: form.status, start_date: form.start_date,
         end_date: form.end_date || null, notes: form.notes || null, reports_to_id: form.reports_to_id || null,
+        weekly_report: form.weekly_report,
       };
       const body = limited ? details : {
         ...details, employment_type_category_id: form.employment.category_id,
@@ -146,6 +148,16 @@ function EmployeeDialog({ employee, onClose }: { employee: Employee | null; onCl
                 .map((s) => <option key={s.id} value={s.id}>{s.full_name}</option>)}
             </Select>
           </FormField>
+          {!restricted && (
+            <FormField id="e_weekly" label="Weekly report" error={errors.weekly_report}
+              hint={form.weekly_report === "role" ? "Whether they write one comes from their role (Settings → Roles: \"Write a weekly report every week\")." : form.weekly_report === "exempt" ? "They don't write weekly reports: no reminders, and they aren't counted as missing one." : "They write one every week, whatever their role says."}>
+              <Select id="e_weekly" value={form.weekly_report} onChange={(e) => set("weekly_report", e.target.value as typeof form.weekly_report)}>
+                <option value="role">As their role says</option>
+                <option value="required">Required</option>
+                <option value="exempt">Not required</option>
+              </Select>
+            </FormField>
+          )}
           <FormField id="e_start" label="Start date" required error={errors.start_date}><Input id="e_start" type="date" value={form.start_date} onChange={(e) => set("start_date", e.target.value)} /></FormField>
           <FormField id="e_end" label="End date" error={errors.end_date}><Input id="e_end" type="date" value={form.end_date} onChange={(e) => set("end_date", e.target.value)} /></FormField>
           <FormField id="e_status" label="Status">

@@ -91,6 +91,8 @@ How to set up and run the ERP day to day. For servers, backups and monitoring se
 
 Permissions can be adjusted per role (Settings → Roles & Permissions); scopes are *own*, *project* or *all*. Managing a department adds a fourth, *department*, which no role grants.
 
+**Weekly reports, one person at a time.** Who writes a weekly report comes from the role ("Write a weekly report every week": the Project Manager role by default). To make an exception for one person, edit them in **Employees** and set **Weekly report**: *Not required* (no reminders, never counted as missing one, whatever their role) or *Required* (they write one even if their role doesn't). *As their role says* is the default. Hired managers, contractors and freelancers never write them. A department manager can set it for their members.
+
 ## 6. Hired managers
 
 An employee can hire someone to help run a project. The employee stays the project manager and earns the revenue, and what the hire is paid comes off the employee's revenue before their salary is calculated.
