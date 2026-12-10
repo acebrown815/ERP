@@ -290,6 +290,27 @@ async def test_formula_versions_and_closed_periods(admin, finance, scenario) -> 
     # Latest assignment overlapping the period wins.
     assert (await board(finance, dec["id"]))["Employee A"]["calculated"] == "2000.00"
 
+    # Dates can move, but not into a closed period (November is closed here).
+    fixed = history[0]
+    earlier = await admin.patch(
+        f"{API}/comp-assignments/{fixed['id']}", json={"version": fixed["version"], "effective_from": "2026-11-15"}
+    )
+    assert earlier.status_code == 422 and earlier.json()["errors"][0]["code"] == "closed"
+    moved = await admin.patch(
+        f"{API}/comp-assignments/{fixed['id']}", json={"version": fixed["version"], "effective_from": "2026-12-10"}
+    )
+    assert moved.status_code == 200 and moved.json()["effective_from"] == "2026-12-10", moved.text
+    back = await admin.patch(
+        f"{API}/comp-assignments/{fixed['id']}",
+        json={"version": moved.json()["version"], "effective_from": "2026-12-01"},
+    )
+    assert back.status_code == 200, back.text
+    backwards = await admin.patch(
+        f"{API}/comp-assignments/{fixed['id']}",
+        json={"version": back.json()["version"], "effective_from": "2026-12-20", "effective_to": "2026-12-19"},
+    )
+    assert backwards.status_code == 422
+
 
 async def test_formula_preview_and_permissions(admin, finance, client_as) -> None:  # type: ignore[no-untyped-def]
     body = {"definition": (await default_formula(admin))["current"]["definition"], "revenues": ["2999.99", "6000"]}

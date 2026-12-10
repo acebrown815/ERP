@@ -122,6 +122,7 @@ class AssignmentCreateIn(BaseModel):
 
 class AssignmentUpdateIn(BaseModel):
     version: int
+    effective_from: date | None = None  # leave out to keep the start
     effective_to: date | None = None
     notes: str | None = Field(default=None, max_length=2000)
 

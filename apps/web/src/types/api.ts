@@ -5257,6 +5257,8 @@ export interface components {
         AssignmentUpdateIn: {
             /** Version */
             version: number;
+            /** Effective From */
+            effective_from?: string | null;
             /** Effective To */
             effective_to?: string | null;
             /** Notes */

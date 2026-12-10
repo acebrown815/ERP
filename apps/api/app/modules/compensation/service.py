@@ -414,19 +414,24 @@ async def update_assignment(
     version: int,
     changes: dict[str, Any],
 ) -> CompAssignment:
-    """Only the end date and notes change; a different formula or start is a new assignment."""
+    """The dates and notes change; a different formula is a new assignment. Neither the old nor the new dates may
+    reach into a closed salary period, so what closed periods were paid on stays as it was."""
     a = await get_assignment(session, assignment_id)
     if a.version != version:
         raise PreconditionFailed()
     before = _assignment_snapshot(a)
-    if "effective_to" in changes and changes["effective_to"] != a.effective_to:
-        new_end = changes["effective_to"]
-        if new_end is not None and new_end < a.effective_from:
+    new_start = changes.get("effective_from") or a.effective_from
+    new_end = changes.get("effective_to", a.effective_to)
+    if new_start != a.effective_from or new_end != a.effective_to:
+        if new_end is not None and new_end < new_start:
             raise ValidationFailed("Dates", errors=[field_error("effective_to", "Must be on or after the start")])
-        # Coverage of closed periods must stay as it was.
-        await _guard_date(session, "effective_to", min(d or date.max for d in (a.effective_to, new_end)))
-        await _check_overlap(session, a.employee_id, a.effective_from, new_end, a.id)
-        a.effective_to = new_end
+        if new_start != a.effective_from:
+            await _guard_date(session, "effective_from", min(a.effective_from, new_start))
+        if new_end != a.effective_to:
+            # Coverage of closed periods must stay as it was.
+            await _guard_date(session, "effective_to", min(d or date.max for d in (a.effective_to, new_end)))
+        await _check_overlap(session, a.employee_id, new_start, new_end, a.id)
+        a.effective_from, a.effective_to = new_start, new_end
     if "notes" in changes:
         a.notes = changes["notes"]
     a.version += 1

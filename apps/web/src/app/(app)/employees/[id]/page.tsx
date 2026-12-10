@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, ChartLine, ClipboardList, Receipt, Repeat, Target } from "lucide-react";
+import { ArrowLeft, ChartLine, ClipboardList, Pencil, Receipt, Repeat, Target } from "lucide-react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useState } from "react";
@@ -27,7 +27,7 @@ function ChangeFormula({ employee, onClose }: { employee: Employee; onClose: () 
   const qc = useQueryClient();
   const formulas = useFormulas();
   const [formulaId, setFormulaId] = useState("");
-  const [from, setFrom] = useState(new Date().toISOString().slice(0, 10));
+  const [from, setFrom] = useState(localToday());
   const save = useMutation({
     mutationFn: () => api.post("/comp-assignments", { employee_id: employee.id, formula_id: formulaId, effective_from: from, end_previous: true }),
     onSuccess: () => {
@@ -63,12 +63,53 @@ function ChangeFormula({ employee, onClose }: { employee: Employee; onClose: () 
   );
 }
 
+function localToday(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+function EditAssignmentDates({ assignment, onClose }: { assignment: CompAssignment; onClose: () => void }) {
+  const qc = useQueryClient();
+  const [from, setFrom] = useState(assignment.effective_from);
+  const [to, setTo] = useState(assignment.effective_to ?? "");
+  const save = useMutation({
+    mutationFn: () =>
+      api.patch(`/comp-assignments/${assignment.id}`, { version: assignment.version, effective_from: from, effective_to: to || null }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["comp-assignments", assignment.employee_id] });
+      qc.invalidateQueries({ queryKey: ["employee-salary", assignment.employee_id] });
+      toast.success("Dates updated");
+      onClose();
+    },
+    onError: (err) => toast.error(err instanceof ApiError ? [err.message, ...err.errors.map((e) => e.message)].join(" · ") : "Could not save"),
+  });
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{assignment.formula_name}: dates</DialogTitle>
+          <DialogDescription>When this formula applies. Leave the end empty while it still applies. Dates in closed salary periods can&apos;t change.</DialogDescription>
+        </DialogHeader>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <FormField id="ad_from" label="From" required><Input id="ad_from" type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></FormField>
+          <FormField id="ad_to" label="To"><Input id="ad_to" type="date" value={to} min={from} onChange={(e) => setTo(e.target.value)} /></FormField>
+        </div>
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose}>Cancel</Button>
+          <Button disabled={!from || (!!to && to < from)} loading={save.isPending} onClick={() => save.mutate()}>Save</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 export default function EmployeePage() {
   const { id } = useParams<{ id: string }>();
   const can = useCan();
   const me = useMe();
   const departments = useDepartments();
   const [changing, setChanging] = useState(false);
+  const [editingDates, setEditingDates] = useState<CompAssignment | null>(null);
   const employee = useQuery({ queryKey: ["employee", id], queryFn: () => api.get<EmployeeDetail>(`/employees/${id}`) });
   const manager = useQuery({
     queryKey: ["employee", employee.data?.reports_to_id],
@@ -160,7 +201,12 @@ export default function EmployeePage() {
                       {can("comp_formulas.read", "all") ? (
                         <Link href={`/employees/salary-formulas/${a.formula_id}`} className="font-medium hover:underline">{a.formula_name}</Link>
                       ) : <span className="font-medium">{a.formula_name}</span>}
-                      <span className="text-muted-foreground">{formatDate(a.effective_from)} – {a.effective_to ? formatDate(a.effective_to) : "ongoing"}</span>
+                      <span className="flex items-center gap-1 text-muted-foreground">
+                        {formatDate(a.effective_from)} – {a.effective_to ? formatDate(a.effective_to) : "ongoing"}
+                        {can("comp_formulas.manage") && (
+                          <Button size="icon" variant="ghost" className="size-7" aria-label="Edit dates" title="Edit dates" onClick={() => setEditingDates(a)}><Pencil /></Button>
+                        )}
+                      </span>
                     </li>
                   ))}
                 </ul>
@@ -171,6 +217,7 @@ export default function EmployeePage() {
       </div>
       {sees("salary.read") && <EmployeeSalaryView employeeId={e.id} path={`/employees/${e.id}/salary`} showRevenue={sees("revenue.read")} />}
       {changing && <ChangeFormula employee={e} onClose={() => setChanging(false)} />}
+      {editingDates && <EditAssignmentDates assignment={editingDates} onClose={() => setEditingDates(null)} />}
     </>
   );
 }
