@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import lookup
 from app.core.db import get_session
-from app.core.errors import Conflict, NotFound, ValidationFailed, field_error
+from app.core.errors import Conflict, Forbidden, NotFound, ValidationFailed, field_error
 from app.core.exports import Format, export_response
 from app.core.idempotency import run_idempotent
 from app.core.money import quantize
@@ -385,6 +385,33 @@ async def journal_out(session: AsyncSession, entry: JournalEntry, lines: list[Jo
     )
 
 
+# Finance and bookkeepers see every entry. Staff see the entries their own payments posted (a department manager:
+# their group's too), the same payments Payment Entries shows them.
+ReadJournals = Depends(
+    require_any(
+        "journals.post", "reports.financial", "payments.create", "salary.read", "revenue.read", "payments.read_own"
+    )
+)
+
+
+async def _payments_seen(session: AsyncSession, user: CurrentUser) -> Any:
+    """None: every entry. Otherwise a subquery of the payment ids whose entries this user may see."""
+    if user.can("reports.financial") or user.can("journals.post"):
+        return None
+    # Imported here: payments and employees depend on this module.
+    from app.modules.employees import api as employees
+    from app.modules.payments import api as payments
+    from app.modules.rbac.api import Scope
+
+    own = await employees.for_user(session, user.id)
+    if user.restricted or own is None:
+        raise Forbidden("Requires permission reports.financial")
+    people = [own]
+    if user.scope_for("salary.read") == Scope.DEPARTMENT:
+        people += await employees.by_ids(session, sorted(await employees.team_ids(session, own.id)))
+    return payments.ids_involving([(e.id, e.party_id) for e in people])
+
+
 @router.get("/journal-entries", response_model=Page[JournalOut])
 async def list_journal_entries(
     params: PageParams = Depends(page_params),
@@ -394,10 +421,13 @@ async def list_journal_entries(
     q: Annotated[str | None, Query(max_length=40)] = None,
     sort: SortParam = None,
     desc: DescParam = False,
-    _: CurrentUser = Depends(require_any("journals.post", "reports.financial")),
+    user: CurrentUser = ReadJournals,
     session: AsyncSession = Depends(get_session),
 ) -> Page[JournalOut]:
     stmt = select(JournalEntry).order_by(JournalEntry.posting_date.desc(), JournalEntry.number.desc())
+    seen = await _payments_seen(session, user)
+    if seen is not None:
+        stmt = stmt.where(JournalEntry.source_type == "payment_entry", JournalEntry.source_id.in_(seen))
     total_base = (
         select(func.sum(JournalLine.debit_base))
         .where(JournalLine.journal_entry_id == JournalEntry.id)
@@ -436,9 +466,20 @@ async def list_journal_entries(
 @router.get("/journal-entries/{entry_id}", response_model=JournalOut)
 async def get_journal_entry(
     entry_id: uuid.UUID,
-    _: CurrentUser = Depends(require_any("journals.post", "reports.financial")),
+    user: CurrentUser = ReadJournals,
     session: AsyncSession = Depends(get_session),
 ) -> JournalOut:
+    seen = await _payments_seen(session, user)
+    if seen is not None:
+        allowed = await session.execute(
+            select(JournalEntry.id).where(
+                JournalEntry.id == entry_id,
+                JournalEntry.source_type == "payment_entry",
+                JournalEntry.source_id.in_(seen),
+            )
+        )
+        if allowed.first() is None:
+            raise NotFound("Journal entry not found")
     entry, lines = await service.get_entry(session, entry_id)
     return await journal_out(session, entry, lines)
 
@@ -842,10 +883,12 @@ async def general_ledger(
     employee_id: uuid.UUID | None = None,
     include_reversed: bool = False,
     format: Format = "json",
-    _: CurrentUser = Report,
+    user: CurrentUser = ReadJournals,
     session: AsyncSession = Depends(get_session),
 ) -> Any:
+    """Every posted line in the range. Staff: only the lines of their own (or their group's) payments."""
     _check_range(date_from, date_to)
+    seen = await _payments_seen(session, user)
     opening, rows, truncated = await reports.general_ledger(
         session,
         date_from=date_from,
@@ -855,6 +898,7 @@ async def general_ledger(
         project_id=project_id,
         employee_id=employee_id,
         include_reversed=include_reversed,
+        payment_ids=seen,
     )
     parties = await lookup.resolve(session, "party", (r.party_id for r in rows))
     projects = await lookup.resolve(session, "project", (r.project_id for r in rows))

@@ -91,6 +91,8 @@ How to set up and run the ERP day to day. For servers, backups and monitoring se
 
 Permissions can be adjusted per role (Settings → Roles & Permissions); scopes are *own*, *project* or *all*. Managing a department adds a fourth, *department*, which no role grants.
 
+**Journal Entries and General Ledger for staff.** Finance and bookkeepers see every entry. Every other staff member sees the entries their own payments posted (revenue split to them, expenses tagged to or shared with them, their salary), the same payments Payment Entries shows them; a department manager also sees their group's. Their General Ledger has no account, party or project filters, and its balances count only those entries. Hired managers, contractors and freelancers don't see either page.
+
 **Weekly reports, one person at a time.** Who writes a weekly report comes from the role ("Write a weekly report every week": the Project Manager role by default). To make an exception for one person, edit them in **Employees** and set **Weekly report**: *Not required* (no reminders, never counted as missing one, whatever their role) or *Required* (they write one even if their role doesn't). *As their role says* is the default. Hired managers, contractors and freelancers never write them. A department manager can set it for their members.
 
 ## 6. Hired managers

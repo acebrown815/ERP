@@ -900,7 +900,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** General Ledger */
+        /**
+         * General Ledger
+         * @description Every posted line in the range. Staff: only the lines of their own (or their group's) payments.
+         */
         get: operations["general_ledger_api_v1_reports_general_ledger_get"];
         put?: never;
         post?: never;

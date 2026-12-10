@@ -76,7 +76,8 @@ export function PaymentEntryView({ entry }: { entry: PaymentEntry }) {
   const me = useMe();
   const company = useCompany();
   const currencies = useCurrencies();
-  const seesLedger = can("journals.post") || can("reports.financial");
+  // Staff see the ledger entries of the payments they can open (accounting/router.py); hires don't.
+  const seesLedger = can("journals.post") || can("reports.financial") || !me.restricted_access;
   const accounts = usePaymentAccounts(true, can("payments.create", "all") || can("reports.financial"));
   const methods = useCategories("payment_method", true);
   const purposes = useCategories("payment_purpose", true);

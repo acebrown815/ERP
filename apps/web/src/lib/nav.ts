@@ -149,9 +149,10 @@ export const NAV: NavSection[] = [
     items: [
       // Employees see the payments about themselves (read-only).
       { label: "Payment Entries", href: "/accounting/payment-entries", icon: ArrowLeftRight, hireLabel: "Payments", anyOf: ["payments.create", "reports.financial", "salary.read", "revenue.read", "payments.read_own"] },
-      { label: "Journal Entries", href: "/accounting/journal-entries", icon: NotebookPen, anyOf: ["journals.post", "reports.financial"] },
+      // Finance: every entry. Staff: the entries their own payments posted (a department manager: their group's too).
+      { label: "Journal Entries", href: "/accounting/journal-entries", icon: NotebookPen, hideForHire: true, anyOf: ["journals.post", "reports.financial", "payments.create", "salary.read", "revenue.read", "payments.read_own"] },
       { label: "Chart of Accounts", href: "/accounting/chart-of-accounts", icon: ListTree, anyOf: ["accounts.read"] },
-      { label: "General Ledger", href: "/accounting/general-ledger", icon: BookOpenText, anyOf: ["reports.financial"] },
+      { label: "General Ledger", href: "/accounting/general-ledger", icon: BookOpenText, hideForHire: true, anyOf: ["journals.post", "reports.financial", "payments.create", "salary.read", "revenue.read", "payments.read_own"] },
     ],
   },
   {

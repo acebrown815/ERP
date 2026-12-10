@@ -221,7 +221,11 @@ export default function JournalEntriesPage() {
     <>
       <PageHeader
         title="Journal entries"
-        description="Everything posted to the ledger. Payments create their entries automatically; use manual entries for adjustments."
+        description={can("journals.post") || can("reports.financial")
+          ? "Everything posted to the ledger. Payments create their entries automatically; use manual entries for adjustments."
+          : can("salary.read", "department")
+            ? "What your payments and your group's posted to the ledger: revenue split to you or your members, expenses tagged to you, salary paid."
+            : "What your payments posted to the ledger: revenue split to you, expenses tagged to you, and your salary."}
         actions={can("journals.post") && (
           <>
             <Button variant="outline" onClick={() => setDialog("opening")}>Opening balances</Button>

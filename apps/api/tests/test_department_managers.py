@@ -384,3 +384,29 @@ async def test_group_watchlist_and_shares(org, client_as: ClientFactory) -> None
     assert customers["scope"] == "group"
     trends = (await ana.get(f"{API}/reports/trends", params={"kind": "income", "periods": 3})).json()
     assert trends["scope"] == "group"
+
+
+async def test_staff_see_the_postings_of_their_payments(finance, org, client_as: ClientFactory) -> None:  # type: ignore[no-untyped-def]
+    """Journal Entries and General Ledger: an employee sees what their own payments posted, a manager their group's."""
+    ana = org["ana_client"]
+    page = (await ana.get(f"{API}/journal-entries", params={"page_size": 100})).json()
+    assert page["total"] == 3  # Ana's, Ben's and Cy's receipts, not Dee's
+    mine = {e["source_id"] for e in page["items"]}
+    company = (await finance.get(f"{API}/journal-entries", params={"page_size": 100})).json()
+    dee = next(e for e in company["items"] if e["source_type"] == "payment_entry" and e["source_id"] not in mine)
+    assert (await ana.get(f"{API}/journal-entries/{dee['id']}")).status_code == 404
+    assert (await ana.get(f"{API}/journal-entries/{page['items'][0]['id']}")).status_code == 200
+    gl = (await ana.get(f"{API}/reports/general-ledger", params={"from": "2026-01-01", "to": "2026-12-31"})).json()
+    assert {r["source_id"] for r in gl["rows"]} == mine
+    assert len((await org["ben_client"].get(f"{API}/journal-entries")).json()["items"]) == 2  # Ben and Cy
+
+    staff = await client_as("employee")
+    sam = await employee("Sam", user_id=staff.user_id)  # type: ignore[attr-defined]
+    await credit(finance, await customer("Customer S"), sam, "100.00")
+    own = (await staff.get(f"{API}/journal-entries")).json()
+    assert own["total"] == 1 and Decimal(own["items"][0]["total"]) == Decimal("100")
+    ledger = (
+        await staff.get(f"{API}/reports/general-ledger", params={"from": "2026-01-01", "to": "2026-12-31"})
+    ).json()
+    assert {r["source_id"] for r in ledger["rows"]} == {own["items"][0]["source_id"]}
+    assert (await staff.post(f"{API}/journal-entries", json={})).status_code in (403, 422)  # still can't post

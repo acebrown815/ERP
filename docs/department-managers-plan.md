@@ -70,6 +70,8 @@ A manager edits members (not themselves) and only these fields: name, email, pho
 | (salary.read at department) | **Watchlist** for the group: findings about its people (including possible unrecorded income from their work), their projects and those projects' customers; the manager may mark them seen, snooze and reopen them. Naming unknown clients, the not-clients list and the AI's reading stay with finance. |
 | (reports.my_performance, as a manager) | **Customer & Supplier Analysis** and **Income & Expenses** show the group's share: the revenue credited to the manager and members, and the expenses tagged to or split with them (`scope: "group"`, reporting/own.py). |
 
+Accounting menu, for a manager: Payment Entries, Journal Entries and General Ledger show the group's payments and what they posted (accounting/router.py `_payments_seen`); every staff member sees their own the same way.
+
 Reports menu, for a manager: Weekly Report, My Performance, Employee Performance, Project Effectiveness, Watchlist, Overview, Monthly Summary, Customer & Supplier Analysis and Income & Expenses all cover the group. Cash Forecast, Financial Statements and the Company Brief are about the company's accounts and stay with finance; Ask the ERP answers a manager about their own figures.
 
 Every place that checked `projects.read_financials` without a scope now asks for `all` or filters to the group, so a manager never gets the company view.

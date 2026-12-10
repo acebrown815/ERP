@@ -14,11 +14,16 @@ import { Card } from "@/components/ui/misc";
 import { api } from "@/lib/api";
 import { formatAmount } from "@/lib/money";
 import { useCompany } from "@/lib/queries";
+import { useCan } from "@/lib/session";
 import type { Ledger } from "@/lib/types";
 import { formatDate } from "@/lib/utils";
 
 export default function GeneralLedgerPage() {
   const base = useCompany().data?.base_currency ?? "USD";
+  // Staff see only the lines of their own payments (a department manager: their group's), without the pickers,
+  // which list the company's accounts and parties.
+  const can = useCan();
+  const everything = can("reports.financial") || can("journals.post");
   // Defaults to the current salary period (the company's "month").
   const periods = usePeriodRanges();
   const [chosen, setRange] = useState<Range | null>(null);
@@ -39,14 +44,20 @@ export default function GeneralLedgerPage() {
 
   return (
     <>
-      <PageHeader title="General ledger" description={`Every posted line, in ${base}. Pick an account to see its running balance.`}
+      <PageHeader title="General ledger"
+        description={everything ? `Every posted line, in ${base}. Pick an account to see its running balance.`
+          : `The lines your ${can("salary.read", "department") ? "and your group's " : ""}payments posted, in ${base}.`}
         actions={<CsvButton path="/reports/general-ledger" params={params} />} />
       <Card>
         <div className="grid gap-3 border-b p-3 md:grid-cols-2 xl:grid-cols-4">
           <div className="md:col-span-2"><DateRange {...range} onChange={setRange} /></div>
-          <FormField id="gl_account" label="Account"><AccountPicker id="gl_account" leafOnly={false} value={accountId} onChange={setAccountId} placeholder="All accounts" /></FormField>
-          <FormField id="gl_party" label="Party"><PartyPicker id="gl_party" value={partyId} onChange={setPartyId} placeholder="All parties" /></FormField>
-          <FormField id="gl_project" label="Project"><ProjectPicker id="gl_project" value={projectId} onChange={setProjectId} placeholder="All projects" /></FormField>
+          {everything && (
+            <>
+              <FormField id="gl_account" label="Account"><AccountPicker id="gl_account" leafOnly={false} value={accountId} onChange={setAccountId} placeholder="All accounts" /></FormField>
+              <FormField id="gl_party" label="Party"><PartyPicker id="gl_party" value={partyId} onChange={setPartyId} placeholder="All parties" /></FormField>
+              <FormField id="gl_project" label="Project"><ProjectPicker id="gl_project" value={projectId} onChange={setProjectId} placeholder="All projects" /></FormField>
+            </>
+          )}
           <label className="flex items-center gap-2 self-end pb-2 text-sm text-muted-foreground">
             <Checkbox checked={includeReversed} onChange={(e) => setIncludeReversed(e.target.checked)} /> Show cancelled entries and their reversals
           </label>

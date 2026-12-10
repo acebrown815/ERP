@@ -268,6 +268,22 @@ async def involves(
     return (await session.execute(stmt.limit(1))).first() is not None
 
 
+def _involving(people: Collection[tuple[uuid.UUID, uuid.UUID]]) -> Any:
+    """Payments about any of these (employee id, party id): revenue split to them, expenses tagged to or shared with
+    them, and payments to them (salary)."""
+    ids = [e for e, _ in people]
+    return or_(
+        PaymentEntry.employee_id.in_(ids),
+        PaymentEntry.id.in_(attribution.payment_ids_for_employee(ids)),
+        PaymentEntry.party_id.in_([p for _, p in people]),
+    )
+
+
+def ids_involving(people: Collection[tuple[uuid.UUID, uuid.UUID]]) -> Select[Any]:
+    """The ids of the payments about these people, as a subquery (e.g. for the journal entries they posted)."""
+    return select(PaymentEntry.id).where(_involving(people))
+
+
 def list_stmt(
     *,
     status: str | None,
@@ -299,14 +315,7 @@ def list_stmt(
         stmt = stmt.where(or_(*who))
     if group is not None:
         # Everything about anyone in a department manager's group: (employee id, their party id) pairs.
-        ids = [e for e, _ in group]
-        stmt = stmt.where(
-            or_(
-                PaymentEntry.employee_id.in_(ids),
-                PaymentEntry.id.in_(attribution.payment_ids_for_employee(ids)),
-                PaymentEntry.party_id.in_([p for _, p in group]),
-            )
-        )
+        stmt = stmt.where(_involving(group))
     for col, value in (
         (PaymentEntry.status, status),
         (PaymentEntry.direction, direction),

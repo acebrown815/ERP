@@ -4,6 +4,7 @@ import uuid
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from decimal import Decimal
+from typing import Any
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -186,16 +187,36 @@ async def general_ledger(
     employee_id: uuid.UUID | None = None,
     include_reversed: bool = False,
     limit: int = 2000,
+    payment_ids: Any = None,
 ) -> tuple[Decimal | None, list[LedgerRow], bool]:
-    """Returns (opening balance for the account filter, rows with running balance, truncated?)."""
+    """Returns (opening balance for the account filter, rows with running balance, truncated?). `payment_ids` (a
+    subquery): only the entries those payments posted, opening balance included (an employee's view)."""
     account_filter = None
     opening: Decimal | None = None
+    only = (
+        None
+        if payment_ids is None
+        else (JournalEntry.source_type == "payment_entry") & JournalEntry.source_id.in_(payment_ids)
+    )
     if account_id:
         root = (await session.execute(select(Account).where(Account.id == account_id))).scalar_one()
         account_filter = Account.path.startswith(root.path)
         sub_ids = list((await session.execute(select(Account.id).where(account_filter))).scalars())
-        before = await balances(session, date_to=date_from - timedelta(days=1), account_ids=sub_ids)
-        opening = sum((signed(root.root_type, d, c) for d, c in before.values()), ZERO)
+        if only is None:
+            before = await balances(session, date_to=date_from - timedelta(days=1), account_ids=sub_ids)
+            opening = sum((signed(root.root_type, d, c) for d, c in before.values()), ZERO)
+        else:
+            d, c = (
+                await session.execute(
+                    select(
+                        func.coalesce(func.sum(JournalLine.debit_base), 0),
+                        func.coalesce(func.sum(JournalLine.credit_base), 0),
+                    )
+                    .join(JournalEntry, JournalEntry.id == JournalLine.journal_entry_id)
+                    .where(JournalLine.account_id.in_(sub_ids), JournalEntry.posting_date < date_from, only)
+                )
+            ).one()
+            opening = signed(root.root_type, d, c)
 
     stmt = (
         select(JournalLine, JournalEntry, Account)
@@ -207,6 +228,8 @@ async def general_ledger(
     )
     if account_filter is not None:
         stmt = stmt.where(account_filter)
+    if only is not None:
+        stmt = stmt.where(only)
     if party_id:
         stmt = stmt.where(JournalLine.party_id == party_id)
     if project_id:
