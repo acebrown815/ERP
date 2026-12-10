@@ -34,6 +34,7 @@ from app.modules.compensation import setup as compensation_setup
 from app.modules.compensation.router import router as compensation_router
 from app.modules.dev_search.router import router as dev_search_router
 from app.modules.employees import setup as employees_setup
+from app.modules.employees.access import router as access_router
 from app.modules.employees.router import router as employees_router
 from app.modules.imports.router import router as imports_router
 from app.modules.job_scrape import setup as job_scrape_setup
@@ -114,6 +115,7 @@ ROUTERS = (
     accounting_router,
     parties_router,
     employees_router,
+    access_router,
     projects_router,
     milestones_router,
     payments_router,

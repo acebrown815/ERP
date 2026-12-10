@@ -66,7 +66,7 @@ def test_default_role_grants_are_registered_with_allowed_scopes() -> None:
 
 
 def test_a_hires_access_stays_narrow_and_the_role_grants_nothing() -> None:
-    assert next(r for r in DEFAULT_ROLES if r["key"] == "hired_manager")["grants"] == {}
+    assert not any(r["key"] == "hired_manager" for r in DEFAULT_ROLES)  # retired: access comes from the record
     assert set(RESTRICTED_GRANTS) == {
         "projects.read",
         "tasks.manage",
@@ -96,7 +96,7 @@ async def test_people_without_project_rights_cant_list_hires(client_as: ClientFa
 
 
 async def test_a_hire_cant_list_other_hires(admin: httpx.AsyncClient, client_as: ClientFactory) -> None:
-    client = await client_as("hired_manager")
+    client = await client_as(None)
     await _create_hire(admin, user_id=client.user_id)  # type: ignore[attr-defined]
     assert (await client.get(f"{API}/hires/options")).status_code == 403
 
@@ -269,7 +269,7 @@ async def test_a_hire_cant_manage_a_project_or_join_its_team(admin: httpx.AsyncC
 async def test_a_hire_cant_read_the_employee_list_or_records(
     admin: httpx.AsyncClient, client_as: ClientFactory
 ) -> None:
-    client = await client_as("hired_manager")
+    client = await client_as(None)
     me = await _create_hire(admin, email="me@example.com", user_id=client.user_id)  # type: ignore[attr-defined]
     colleague = await employee("Colleague")
     assert (await client.get(f"{API}/employees")).status_code == 403

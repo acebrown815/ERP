@@ -90,6 +90,7 @@ async def sync(session: AsyncSession, flags: list[Any], today: date) -> dict[str
             row.status, row.snoozed_until = "open", None
         row.kind, row.code, row.severity = f.kind, f.code, f.severity
         row.subject_id, row.subject, row.title, row.detail = f.subject_id, f.subject, f.title, f.detail
+        row.employee_id = getattr(f, "employee_id", None)
         row.usual, row.now, row.href, row.last_seen = f.usual, f.now, f.href, today
         present[key] = row
     for key, row in stored.items():

@@ -756,10 +756,10 @@ export default function DashboardPage() {
         title={`Welcome, ${firstName}`}
         description={isHire ? "Your projects, tasks and payments." : finance ? "This month at a glance, from the posted ledger." : groupManager ? "Your group this month: revenue, expenses, salary, people and projects." : mySalary ? "Your month at a glance: your revenue, expenses, salary and payments." : undefined}
       />
-      {!isHire && me.roles.some((r) => r.key === "hired_manager") && (
+      {!isHire && me.roles.length === 0 && (
         <Card className="mb-6">
           <CardContent className="py-4 text-sm text-muted-foreground">
-            Your sign-in isn&apos;t connected to a hired manager record yet, so there are no projects to show. Ask an administrator to link it on your employee record.
+            Your sign-in has no role and isn&apos;t linked to an employee record yet, so there is nothing to show. Ask an administrator to give it a role, or to link it on your employee record.
           </CardContent>
         </Card>
       )}

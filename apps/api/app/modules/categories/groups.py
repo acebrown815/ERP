@@ -203,13 +203,14 @@ GROUPS: dict[str, CategoryGroup] = {
             "employment_type",
             "Employment types",
             "people",
-            "How people are engaged.",
-            {},
+            "How people are engaged. Restricted access: people outside the company's staff, who see only the projects "
+            "they're connected to and their own payments, whatever role their sign-in has.",
+            {"restricted_access": BOOL},
             (
                 SystemValue("full_time", "Full-Time"),
                 SystemValue("part_time", "Part-Time"),
-                SystemValue("contractor", "Contractor"),
-                SystemValue("freelancer", "Freelancer"),
+                SystemValue("contractor", "Contractor", {"restricted_access": True}),
+                SystemValue("freelancer", "Freelancer", {"restricted_access": True}),
                 _other(),
             ),
         ),

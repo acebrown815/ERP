@@ -1079,6 +1079,46 @@ export interface paths {
         patch: operations["update_department_api_v1_departments__department_id__patch"];
         trace?: never;
     };
+    "/api/v1/access/automatic": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Automatic Access
+         * @description The access that comes from the employee record rather than a role.
+         */
+        get: operations["automatic_access_api_v1_access_automatic_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/employees/{employee_id}/access": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Employee Access
+         * @description What this person can do, and where each part comes from.
+         */
+        get: operations["employee_access_api_v1_employees__employee_id__access_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects": {
         parameters: {
             query?: never;
@@ -2435,7 +2475,7 @@ export interface paths {
         /**
          * Watchlist History
          * @description Everything the Watchlist has found, including what has gone away; for one subject when given. A department
-         *     manager: their group's (possible unrecorded income only while it is current, on the Findings list).
+         *     manager: their group's.
          */
         get: operations["watchlist_history_api_v1_reports_watchlist_history_get"];
         put?: never;
@@ -4924,6 +4964,27 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AccessOut */
+        AccessOut: {
+            /** Signed In */
+            signed_in: boolean;
+            /** Roles */
+            roles: string[];
+            /** Administrator */
+            administrator: boolean;
+            /** Restricted */
+            restricted: string | null;
+            /** Left */
+            left: boolean;
+            /** Manages */
+            manages: string[];
+            /** Weekly Report */
+            weekly_report: string;
+            /** Writes Weekly Reports */
+            writes_weekly_reports: boolean;
+            /** Grants */
+            grants: components["schemas"]["GrantOut"][];
+        };
         /** AccountCreateIn */
         AccountCreateIn: {
             /** Code */
@@ -5358,6 +5419,24 @@ export interface components {
             request_id: string | null;
             /** Ip */
             ip: string | null;
+        };
+        /** AutomaticAccessOut */
+        AutomaticAccessOut: {
+            /**
+             * Key
+             * @enum {string}
+             */
+            key: "restricted" | "department_manager";
+            /** Name */
+            name: string;
+            /** Description */
+            description: string;
+            /** Who */
+            who: string;
+            /** People */
+            people: string[];
+            /** Grants */
+            grants: components["schemas"]["GrantOut"][];
         };
         /** BackupOut */
         BackupOut: {
@@ -8835,6 +8914,17 @@ export interface components {
             choices: string[];
             /** Can Edit */
             can_edit: boolean;
+        };
+        /** GrantOut */
+        GrantOut: {
+            /** Key */
+            key: string;
+            /** Label */
+            label: string;
+            /** Group */
+            group: string;
+            /** Scope */
+            scope: string;
         };
         /** GroupDashboardOut */
         GroupDashboardOut: {
@@ -17072,6 +17162,57 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DepartmentOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    automatic_access_api_v1_access_automatic_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AutomaticAccessOut"][];
+                };
+            };
+        };
+    };
+    employee_access_api_v1_employees__employee_id__access_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                employee_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccessOut"];
                 };
             };
             /** @description Validation Error */

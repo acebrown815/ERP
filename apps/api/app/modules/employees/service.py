@@ -35,10 +35,6 @@ EDITABLE = (
 )
 
 
-# People outside the company's staff. Their sign-ins get the restricted access in auth/deps.py, whatever role they hold.
-RESTRICTED_EMPLOYMENT_TYPES = {"contractor", "freelancer"}
-
-
 def _snapshot(e: Employee) -> dict[str, Any]:
     return {k: getattr(e, k) for k in EDITABLE}
 
@@ -62,11 +58,20 @@ async def _employment_type(session: AsyncSession, category_id: uuid.UUID | None)
     return (await categories.get(session, category_id)).system_key if category_id else None
 
 
+async def restricted_type(session: AsyncSession, category_id: uuid.UUID | None) -> bool:
+    """Whether an employment type gives restricted access (its "Restricted access" setting in Settings → Custom
+    Categories → Employment types: on for Contractor and Freelancer by default). People outside the company's staff:
+    their sign-ins get the restricted access in auth/deps.py, whatever role they hold."""
+    if category_id is None:
+        return False
+    return bool((await categories.get(session, category_id)).config.get("restricted_access"))
+
+
 async def is_restricted(session: AsyncSession, employee: Employee) -> bool:
-    """Hired managers, and anyone engaged as a contractor or freelancer."""
+    """Hired managers, and anyone engaged on an employment type with restricted access."""
     if employee.is_hired_manager:
         return True
-    return await _employment_type(session, employee.employment_type_category_id) in RESTRICTED_EMPLOYMENT_TYPES
+    return await restricted_type(session, employee.employment_type_category_id)
 
 
 async def is_full_time(session: AsyncSession, employee: Employee) -> bool:
@@ -208,8 +213,9 @@ async def _validate(session: AsyncSession, data: dict[str, Any], employee_id: uu
         except NotFound:
             raise ValidationFailed("Unknown user", errors=[field_error("user_id", "User not found")]) from None
         # Restricted access is fixed, so this would silently take an administrator's away.
-        employment = await _employment_type(session, data.get("employment_type_category_id"))
-        restricted = bool(data.get("is_hired_manager")) or employment in RESTRICTED_EMPLOYMENT_TYPES
+        restricted = bool(data.get("is_hired_manager")) or await restricted_type(
+            session, data.get("employment_type_category_id")
+        )
         if restricted and data["user_id"] in await rbac.admin_user_ids(session):
             field = "is_hired_manager" if data.get("is_hired_manager") else "employment_type_category_id"
             raise ValidationFailed(
@@ -662,6 +668,21 @@ async def is_department_manager(session: AsyncSession, employee: Employee) -> bo
         return False
     managed = await session.execute(select(Department.id).where(Department.manager_employee_id == employee.id).limit(1))
     return managed.first() is not None and not await is_restricted(session, employee)
+
+
+async def department_managers(session: AsyncSession) -> list[Employee]:
+    """Everyone who manages a department and may act as its manager."""
+    ids = (
+        await session.execute(
+            select(Department.manager_employee_id).where(Department.manager_employee_id.is_not(None)).distinct()
+        )
+    ).scalars()
+    out = []
+    for employee_id in ids:
+        e = await session.get(Employee, employee_id)
+        if e is not None and await is_department_manager(session, e):
+            out.append(e)
+    return out
 
 
 async def team_ids(session: AsyncSession, manager_id: uuid.UUID) -> set[uuid.UUID]:

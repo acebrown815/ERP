@@ -5,6 +5,7 @@ import { Lock, Plus, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
+import { GrantList } from "@/components/erp/access-card";
 import { ConfirmDialog } from "@/components/erp/confirm-dialog";
 import { FormField } from "@/components/erp/form-field";
 import { PageHeader } from "@/components/erp/page-header";
@@ -14,7 +15,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input, Select, Textarea } from "@/components/ui/input";
 import { Badge, Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/misc";
 import { api, ApiError } from "@/lib/api";
-import type { Permission, Role } from "@/lib/types";
+import type { AutomaticAccess, Permission, Role } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 const SCOPE_LABEL: Record<string, string> = {
@@ -161,11 +162,14 @@ export default function RolesPage() {
   const qc = useQueryClient();
   const roles = useQuery({ queryKey: ["roles"], queryFn: () => api.get<Role[]>("/roles") });
   const permissions = useQuery({ queryKey: ["permissions"], queryFn: () => api.get<Permission[]>("/permissions"), staleTime: Infinity });
+  // Access that comes from the employee record rather than a role: shown read-only below the roles.
+  const automatic = useQuery({ queryKey: ["automatic-access"], queryFn: () => api.get<AutomaticAccess[]>("/access/automatic") });
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const auto = automatic.data?.find((a) => `auto:${a.key}` === selectedId);
   const [creating, setCreating] = useState(false);
   const [deleting, setDeleting] = useState<Role | null>(null);
 
-  const selected = roles.data?.find((r) => r.id === selectedId) ?? roles.data?.[0];
+  const selected = auto ? undefined : roles.data?.find((r) => r.id === selectedId) ?? roles.data?.[0];
 
   if (roles.isError) return <ErrorState error={roles.error} onRetry={() => roles.refetch()} />;
 
@@ -173,7 +177,7 @@ export default function RolesPage() {
     <>
       <PageHeader
         title="Roles & permissions"
-        description="Each permission is granted with a scope: own records, the projects someone works on, or everything."
+        description="Each permission is granted with a scope: own records, the projects someone works on, or everything. Below the roles: the access that comes from the employee record instead (restricted access, department managers)."
         actions={
           <Button onClick={() => setCreating(true)}>
             <Plus /> New role
@@ -203,9 +207,43 @@ export default function RolesPage() {
                   </button>
                 </li>
               ))}
+              {(automatic.data ?? []).length > 0 && (
+                <li className="mt-2 border-t px-3 pb-1 pt-3 text-xs font-medium uppercase tracking-wide text-muted-foreground">Automatic</li>
+              )}
+              {automatic.data?.map((a) => (
+                <li key={a.key}>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedId(`auto:${a.key}`)}
+                    className={cn(
+                      "flex w-full items-center justify-between rounded-md px-3 py-2 text-left text-sm hover:bg-muted",
+                      auto?.key === a.key && "bg-accent text-accent-foreground",
+                    )}
+                  >
+                    <span className="font-medium">{a.name}</span>
+                    <span className="text-xs text-muted-foreground">{a.people.length} {a.people.length === 1 ? "person" : "people"}</span>
+                  </button>
+                </li>
+              ))}
             </ul>
           )}
         </Card>
+        {auto && (
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">{auto.name} <Badge variant="muted">Automatic</Badge></CardTitle>
+              <CardDescription>{auto.description}</CardDescription>
+            </CardHeader>
+            <CardContent className="flex flex-col gap-5">
+              <div className="text-sm">
+                <p><span className="text-muted-foreground">Comes from: </span>{auto.who}</p>
+                <p className="mt-1"><span className="text-muted-foreground">Has it now: </span>{auto.people.join(", ") || "nobody"}</p>
+              </div>
+              <GrantList grants={auto.grants} />
+              <p className="text-xs text-muted-foreground">Not editable here: it follows the employee record. Each person&apos;s page shows where their access comes from.</p>
+            </CardContent>
+          </Card>
+        )}
         {selected && (
           <Card>
             <CardHeader className="flex-row items-start justify-between gap-4">

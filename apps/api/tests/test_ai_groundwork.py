@@ -258,7 +258,7 @@ async def test_questions_are_answered_from_the_reports_without_names(
     assert q["status"] == "ready", q
     assert q["answer"] == "Income is in [Overview](/reports/overview). Employee B is fine; someone owns it."
     assert q["calls"] == [{"tool": "money_by_period", "label": "Money per month", "ok": True}]
-    assert q["conversation_id"] == q["id"] and q["prompt_version"] == "2"
+    assert q["conversation_id"] == q["id"] and q["prompt_version"] == "3"
     [sent] = fake_ask.users
     assert "Employee B" not in sent and re.search(r"How is Person \d+ doing", sent)
     assert {"money_by_period", "watchlist", "projects", "bids", "team"} <= set(fake_ask.tools[0])

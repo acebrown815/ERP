@@ -49,7 +49,7 @@ async def _manager(client_as: ClientFactory, name: str) -> Person:
 
 
 async def _hire(admin: httpx.AsyncClient, client_as: ClientFactory, name: str = "Jordan Hire") -> Person:
-    return await _hire_for(admin, await client_as("hired_manager"), name)
+    return await _hire_for(admin, await client_as(None), name)
 
 
 async def _hire_for(admin: httpx.AsyncClient, client: httpx.AsyncClient, name: str) -> Person:
@@ -489,9 +489,7 @@ async def test_a_hire_sees_only_the_projects_connected_to_them(
     assert (await hire.client.get(f"{API}/projects/{other['id']}")).status_code == 404
 
 
-@pytest.mark.parametrize(
-    "role", ["hired_manager", "employee", "project_manager", "finance_manager", "supervisor", None]
-)
+@pytest.mark.parametrize("role", ["employee", "project_manager", "finance_manager", "supervisor", None])
 async def test_the_role_on_a_hires_sign_in_changes_nothing(
     admin: httpx.AsyncClient, client_as: ClientFactory, role: str | None
 ) -> None:
@@ -522,7 +520,7 @@ async def test_the_role_alone_gives_a_sign_in_nothing_until_it_is_linked(
     admin: httpx.AsyncClient, client_as: ClientFactory
 ) -> None:
     """A sign-in with the Hired Manager role, and a hire record with no sign-in, aren't connected yet."""
-    client = await client_as("hired_manager")
+    client = await client_as(None)
     res = await admin.post(
         f"{API}/employees",
         json={

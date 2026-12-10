@@ -20,7 +20,7 @@ An employee can hire someone to help run their project. The ERP should record th
 | 12 | Who else is restricted? | **Contractors and Freelancers, automatically (2026-11-05).** They get the same access as hires whatever their role: connected projects' tasks and their own payments. They can't see their own salary or revenue pages, though staff still can. Part-Time and Other aren't restricted. |
 | 13 | What can restricted access do on a project? | **Manage tasks only (2026-11-05).** Projects and milestones are read-only. |
 | 14 | Who can select a hire? | **Full-time employees on their own projects, with no approval, and staff (2026-11-05).** This replaces decision 9. |
-| 11 | Does the role on a hire's sign-in matter? | **No.** Access comes from three connections: the sign-in is linked to an employee, that employee is marked as a hire, and a project selects them. The Hired Manager role grants nothing by itself, and another role can't show them more. An administrator can't be marked as a hire. |
+| 11 | Does the role on a hire's sign-in matter? | **No.** Access comes from three connections: the sign-in is linked to an employee, that employee is marked as a hire, and a project selects them. A hire's sign-in needs no role (the Hired Manager role, which granted nothing, was removed on 2026-12-10), and a role can't show them more. An administrator can't be marked as a hire. |
 | 10 | What does a hire see of pay and customers? | **A "Paid this month" tile with their own total, and the customer's name on a project, read-only.** |
 
 ## 2. Cost of decision 1

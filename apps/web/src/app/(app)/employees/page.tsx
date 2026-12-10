@@ -74,7 +74,8 @@ function EmployeeDialog({ employee, onClose }: { employee: Employee | null; onCl
   });
   const staff = useEmployees();
   const employmentTypes = useCategories("employment_type", true);
-  const outsideStaff = ["contractor", "freelancer"].includes(employmentTypes.data?.find((c) => c.id === form.employment.category_id)?.system_key ?? "");
+  // Employment types with "Restricted access" (Settings → Custom Categories: Contractor and Freelancer by default).
+  const outsideStaff = !!employmentTypes.data?.find((c) => c.id === form.employment.category_id)?.config?.restricted_access;
   const restricted = form.is_hired_manager || outsideStaff;
   const [newDept, setNewDept] = useState("");
   const [errors, setErrors] = useState<Record<string, string>>({});

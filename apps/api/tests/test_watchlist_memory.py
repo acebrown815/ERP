@@ -14,6 +14,7 @@ from app import worker
 from app.core import clock
 from app.core.db import SessionLocal
 from app.modules.calendar.models import Notification
+from app.modules.employees.models import Department, Employee
 from app.modules.reporting import findings
 from tests.conftest import ClientFactory
 from tests.factories import customer, employee, project, receipt_body
@@ -164,6 +165,30 @@ async def test_new_serious_findings_notify_finance_once() -> None:
         sent = list((await s.execute(select(Notification).where(Notification.kind == "watchlist"))).scalars())
     to_finance = [n for n in sent if str(n.user_id) == data["finance_id"]]
     assert len(to_finance) == 1 and "Employee B" in (to_finance[0].body or "")
+    await data["finance"].aclose()  # type: ignore[attr-defined]
+
+
+async def test_a_department_manager_is_told_about_their_groups_findings(client_as: ClientFactory) -> None:
+    data = await quiet_history()
+    lead_client = await client_as("employee")
+    lead = await employee("Lena Lead", user_id=lead_client.user_id)  # type: ignore[attr-defined]
+    other_client = await client_as("employee")
+    other = await employee("Omar Other", user_id=other_client.user_id)  # type: ignore[attr-defined]
+    async with SessionLocal() as s:
+        mine = Department(name="Delivery", manager_employee_id=uuid.UUID(lead))
+        theirs = Department(name="Elsewhere", manager_employee_id=uuid.UUID(other))
+        s.add_all([mine, theirs])
+        await s.flush()
+        (await s.get(Employee, uuid.UUID(data["b"]))).department_id = mine.id  # type: ignore[union-attr]
+        await s.commit()
+    assert await worker.nightly_watchlist_job() >= 1
+    async with SessionLocal() as s:
+        sent = list((await s.execute(select(Notification).where(Notification.kind == "watchlist"))).scalars())
+    to_lead = [n for n in sent if str(n.user_id) == str(lead_client.user_id)]  # type: ignore[attr-defined]
+    assert len(to_lead) == 1 and "Employee B" in (to_lead[0].body or "") and "your group's" in to_lead[0].title
+    assert not [n for n in sent if str(n.user_id) == str(other_client.user_id)]  # type: ignore[attr-defined]
+    history = (await lead_client.get(f"{API}/reports/watchlist/history")).json()
+    assert history and all(h["subject_id"] == data["b"] or h["kind"] != "employee" for h in history)
     await data["finance"].aclose()  # type: ignore[attr-defined]
 
 

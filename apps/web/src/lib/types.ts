@@ -31,6 +31,9 @@ export type HireOption = S["HireOptionOut"];
 export type HiredManagers = S["HiredManagersOut"];
 export type HiredManagerRow = S["HiredManagerRow"];
 export type EmployeeDetail = S["EmployeeDetailOut"];
+export type EmployeeAccess = S["AccessOut"];
+export type AutomaticAccess = S["AutomaticAccessOut"];
+export type GrantLine = S["GrantOut"];
 export type Department = S["DepartmentOut"];
 export type Project = S["ProjectOut"];
 

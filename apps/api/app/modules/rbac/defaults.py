@@ -125,12 +125,6 @@ DEFAULT_ROLES: list[dict] = [
         },
     },
     {
-        "key": "hired_manager",
-        "name": "Hired Manager",
-        "description": "Label only: access comes from the linked employee being marked as a hired manager.",
-        "grants": {},
-    },
-    {
         "key": "supervisor",
         "name": "Supervisor",
         "description": "Read-only view of every project and hired manager, plus the audit log.",

@@ -10,13 +10,21 @@ from app.modules.work_reports.mentions import (
     remove_not_client,
     work_seen,
 )
-from app.modules.work_reports.service import Signal, send_reminders, split_week, time_by_project, watch_signals
+from app.modules.work_reports.service import (
+    Signal,
+    owes_reports,
+    send_reminders,
+    split_week,
+    time_by_project,
+    watch_signals,
+)
 
 __all__ = [
     "Pulse",
     "Signal",
     "add_not_client",
     "not_clients",
+    "owes_reports",
     "project_customers",
     "pulse",
     "read_pending",

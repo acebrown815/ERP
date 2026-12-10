@@ -1,6 +1,6 @@
 """Public facade of the auth module."""
 
-from app.modules.auth.deps import CurrentUser, current_user, require, require_any
+from app.modules.auth.deps import CurrentUser, current_user, require, require_any, user_grants
 from app.modules.auth.service import (
     MailboxVerdict,
     active_user_ids,
@@ -26,5 +26,6 @@ __all__ = [
     "require",
     "require_any",
     "use_mailbox_sign_in",
+    "user_grants",
     "user_name_sql",
 ]

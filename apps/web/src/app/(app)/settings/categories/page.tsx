@@ -60,6 +60,7 @@ const SETTING_TEXT: Record<string, { label: string; hint?: string }> = {
   required_fields: { label: "Required on payments", hint: "Payments with this category can't be saved without these." },
   color: { label: "Color" },
   counts_as_unavailable: { label: "Person is unavailable during these events" },
+  restricted_access: { label: "Restricted access", hint: "People outside the company's staff: they see only the projects they're connected to and their own payments, whatever role their sign-in has." },
 };
 
 const SWATCH: Record<string, string> = {

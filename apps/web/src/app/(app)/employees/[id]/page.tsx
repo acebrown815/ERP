@@ -7,6 +7,7 @@ import { useParams } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
 
+import { AccessCard } from "@/components/erp/access-card";
 import { FormField } from "@/components/erp/form-field";
 import { PageHeader } from "@/components/erp/page-header";
 import { ErrorState, TableSkeleton } from "@/components/erp/states";
@@ -216,6 +217,7 @@ export default function EmployeePage() {
         )}
       </div>
       {sees("salary.read") && <EmployeeSalaryView employeeId={e.id} path={`/employees/${e.id}/salary`} showRevenue={sees("revenue.read")} />}
+      {(can("users.manage") || can("roles.manage") || can("employees.manage")) && <div className="mt-6"><AccessCard employeeId={e.id} /></div>}
       {changing && <ChangeFormula employee={e} onClose={() => setChanging(false)} />}
       {editingDates && <EditAssignmentDates assignment={editingDates} onClose={() => setEditingDates(null)} />}
     </>

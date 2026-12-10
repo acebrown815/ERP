@@ -410,3 +410,67 @@ async def test_staff_see_the_postings_of_their_payments(finance, org, client_as:
     ).json()
     assert {r["source_id"] for r in ledger["rows"]} == {own["items"][0]["source_id"]}
     assert (await staff.post(f"{API}/journal-entries", json={})).status_code in (403, 422)  # still can't post
+
+
+async def test_admins_see_where_access_comes_from(admin, org) -> None:  # type: ignore[no-untyped-def]
+    auto = {a["key"]: a for a in (await admin.get(f"{API}/access/automatic")).json()}
+    assert "Ana (Engineering)" in auto["department_manager"]["people"]
+    assert any(g["key"] == "salary.read" and g["scope"] == "department" for g in auto["department_manager"]["grants"])
+    assert any(g["key"] == "payments.read_own" for g in auto["restricted"]["grants"])
+    assert "Contractor" in auto["restricted"]["who"]
+    access = (await admin.get(f"{API}/employees/{org['ana']}/access")).json()
+    assert access["roles"] == ["Employee"] and access["manages"] == ["Engineering"] and access["restricted"] is None
+    assert any(g["key"] == "salary.read" and g["scope"] == "department" for g in access["grants"])
+    assert (await admin.get(f"{API}/employees/{org['cy']}/access")).json()["signed_in"] is False
+    assert (await org["ana_client"].get(f"{API}/access/automatic")).status_code == 403
+
+
+async def test_restricted_access_is_a_setting_of_the_employment_type(admin, client_as: ClientFactory) -> None:  # type: ignore[no-untyped-def]
+    staff = await client_as("employee")
+    pat = await employee("Pat Part", user_id=staff.user_id)  # type: ignore[attr-defined]
+    types = (await admin.get(f"{API}/categories", params={"group_key": "employment_type"})).json()
+    part = next(c for c in types if c["system_key"] == "part_time")
+    contractor = next(c for c in types if c["system_key"] == "contractor")
+    assert contractor["config"]["restricted_access"] is True
+    e = (await admin.get(f"{API}/employees/{pat}")).json()
+    moved = await admin.patch(
+        f"{API}/employees/{pat}", json={"version": e["version"], "employment_type_category_id": part["id"]}
+    )
+    assert moved.status_code == 200, moved.text
+    assert (await staff.get(f"{API}/auth/me")).json()["restricted_access"] is False
+    switched = await admin.patch(
+        f"{API}/categories/{part['id']}", json={"version": part["version"], "config": {"restricted_access": True}}
+    )
+    assert switched.status_code == 200, switched.text
+    assert (await staff.get(f"{API}/auth/me")).json()["restricted_access"] is True
+    access = (await admin.get(f"{API}/employees/{pat}/access")).json()
+    assert access["restricted"] == "Employment type Part-Time"
+
+
+async def test_ask_offers_a_manager_their_groups_figures(org) -> None:  # type: ignore[no-untyped-def]
+    from app.modules.auth.api import user_grants
+    from app.modules.auth.deps import CurrentUser
+    from app.modules.reporting import ask
+    from app.modules.reporting.aitext import Masker
+
+    tools = {t["name"] for t in (await org["ana_client"].get(f"{API}/reports/ask/setup")).json()["tools"]}
+    assert {"group_overview", "group_person", "group_money", "group_watchlist"} <= tools
+    assert "money_by_period" not in tools  # not the company's
+    async with SessionLocal() as s:
+        user_id = (await employees.get(s, uuid.UUID(org["ana"]))).user_id
+        assert user_id is not None
+        user = CurrentUser(user_id, "ana@example.com", "Ana", uuid.uuid4(), await user_grants(s, user_id))
+        staff = await employees.active_in(s)
+        masker = Masker((e.id, e.full_name) for e in staff)
+        ctx = ask.Ctx(s, user, date(2026, 11, 10), "USD", masker)
+        overview = await ask._group_overview(ctx, {})
+        assert "Engineering" in overview and "Dee" not in overview and "21,000.00" in overview
+        money = await ask._group_money(ctx, {"date_from": "2026-01-01", "date_to": "2026-12-31"})
+        assert "21,000.00" in money
+        cy = masker.label(uuid.UUID(org["cy"]))
+        assert f"{cy}, per salary period" in await ask._group_person(ctx, {"person": cy})
+        try:
+            await ask._group_person(ctx, {"person": masker.label(uuid.UUID(org["dee"]))})
+            raise AssertionError("Dee is outside the group")
+        except ValueError:
+            pass

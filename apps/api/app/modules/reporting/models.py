@@ -32,6 +32,9 @@ class WatchlistFinding(UUIDPk, Timestamps, Base):
     code: Mapped[str] = mapped_column(String(40))
     severity: Mapped[str] = mapped_column(String(10))
     subject_id: Mapped[uuid.UUID | None]
+    # Whose work it is about, for possible unrecorded income (subject_id is then a made-up pair id): a department
+    # manager's Watchlist and notifications follow it (watchlist.Group).
+    employee_id: Mapped[uuid.UUID | None]
     subject: Mapped[str] = mapped_column(String(200))
     title: Mapped[str] = mapped_column(String(300))
     detail: Mapped[str] = mapped_column(Text)

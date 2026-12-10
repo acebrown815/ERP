@@ -474,7 +474,13 @@ async def group_of(session: AsyncSession, user: CurrentUser) -> Group | None:
     me = await employees.for_user(session, user.id)
     if user.restricted or me is None or user.scope_for("salary.read") != Scope.DEPARTMENT:
         raise Forbidden("Requires permission reports.financial")
-    people = {me.id} | await employees.team_ids(session, me.id)
+    return await group_for(session, me.id)
+
+
+async def group_for(session: AsyncSession, manager_id: uuid.UUID) -> Group:
+    """The group of the person with this employee id: them, the people under the departments they manage, the
+    projects those people are connected to and those projects' customers."""
+    people = {manager_id} | await employees.team_ids(session, manager_id)
     project_ids = await projects.connected_project_ids(session, people)
     return Group(people, project_ids, await projects.customer_ids_for(session, project_ids))
 
@@ -505,11 +511,11 @@ async def watchlist_history(
     subject_id: uuid.UUID | None = None, user: CurrentUser = ReportOrGroup, session: AsyncSession = Depends(get_session)
 ) -> list[HistoryOut]:
     """Everything the Watchlist has found, including what has gone away; for one subject when given. A department
-    manager: their group's (possible unrecorded income only while it is current, on the Findings list)."""
+    manager: their group's."""
     group = await group_of(session, user)
     rows = await findings.history(session, subject_id=subject_id)
     if group:
-        rows = [r for r in rows if r.kind != "income" and group.covers(r.kind, r.subject_id)]
+        rows = [r for r in rows if group.covers(r.kind, r.subject_id, r.employee_id)]
     return [HistoryOut.model_validate(r) for r in rows]
 
 
@@ -1060,7 +1066,8 @@ async def _incidents(session: AsyncSession, ctx: Ctx) -> list[Flag]:
 
 async def nightly_watchlist(session: AsyncSession) -> int:
     """Worker, nightly: record today's findings, and tell everyone who sees reports about new serious ones (the bell
-    icon; once per finding). Returns how many were new. The caller commits."""
+    icon; once per finding), and each department manager about the new serious ones about their group. Returns how
+    many were new. The caller commits."""
     from app.modules.calendar import api as calendar
     from app.modules.rbac import api as rbac
 
@@ -1070,19 +1077,30 @@ async def nightly_watchlist(session: AsyncSession) -> int:
     fresh = await findings.to_notify(session)
     if not fresh:
         return 0
-    lines = "; ".join(f"{r.subject}: {r.title}" for r in fresh[:10])
-    more = f" and {len(fresh) - 10} more" if len(fresh) > 10 else ""
-    title = f"{len(fresh)} new serious finding{'' if len(fresh) == 1 else 's'} on the Watchlist"
-    for user_id in await rbac.user_ids_with(session, "reports.financial"):
+
+    async def tell(user_id: uuid.UUID, rows: list[WatchlistFinding], whose: str) -> None:
+        lines = "; ".join(f"{r.subject}: {r.title}" for r in rows[:10])
+        more = f" and {len(rows) - 10} more" if len(rows) > 10 else ""
         await calendar.notify(
             session,
             user_id=user_id,
             kind="watchlist",
-            title=title,
+            title=f"{len(rows)} new serious finding{'' if len(rows) == 1 else 's'} on {whose} Watchlist",
             body=f"{lines}{more}."[:2000],
             link="/reports/watchlist",
             dedupe_key=f"watchlist:{out.as_of.isoformat()}:{user_id}",
         )
+
+    finance = await rbac.user_ids_with(session, "reports.financial")
+    for user_id in finance:
+        await tell(user_id, fresh, "the")
+    for manager in await employees.department_managers(session):
+        if manager.user_id is None or manager.user_id in finance:
+            continue
+        group = await group_for(session, manager.id)
+        theirs = [r for r in fresh if group.covers(r.kind, r.subject_id, r.employee_id)]
+        if theirs:
+            await tell(manager.user_id, theirs, "your group's")
     stamp = datetime.now(UTC)
     for r in fresh:
         r.notified_at = stamp
