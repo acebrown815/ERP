@@ -75,11 +75,10 @@ async function signedIn(playwright: { request: { newContext: (o: { baseURL?: str
 test("an employee pays the hire on a project they manage", async ({ browser, playwright, baseURL }) => {
   // Set up through the API: a hired manager, and a project Employee A runs with that hire.
   const admin = await signedIn(playwright, baseURL, "admin@example.com");
-  const roles = (await (await admin.ctx.get("/api/v1/roles")).json()) as { id: string; key: string }[];
-  const hireRole = roles.find((r) => r.key === "hired_manager")!;
+  // A hire's sign-in needs no role: their access comes from the employee record marked as a hire.
   const user = await admin.ctx.post("/api/v1/users", {
     headers: admin.headers,
-    data: { email: "jordan@example.com", full_name: "Jordan Hire", password: PASSWORD, role_ids: [hireRole.id] },
+    data: { email: "jordan@example.com", full_name: "Jordan Hire", password: PASSWORD, role_ids: [] },
   });
   expect(user.ok(), await user.text()).toBe(true);
   const types = (await (await admin.ctx.get("/api/v1/categories?group=employment_type")).json()) as { id: string; system_key: string }[];
