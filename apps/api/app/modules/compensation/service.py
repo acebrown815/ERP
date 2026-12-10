@@ -515,6 +515,28 @@ async def resolve(
     return out
 
 
+async def resolve_formulas(session: AsyncSession, formula_ids: set[uuid.UUID], on: date) -> dict[uuid.UUID, Resolved]:
+    """These formulas at the version in effect on `on` (a department share uses the period's last day). Formulas
+    with no version by then are left out."""
+    if not formula_ids:
+        return {}
+    names_ = dict(
+        (await session.execute(select(CompFormula.id, CompFormula.name).where(CompFormula.id.in_(formula_ids)))).all()
+    )
+    out: dict[uuid.UUID, Resolved] = {}
+    for v in (
+        await session.execute(
+            select(CompFormulaVersion)
+            .where(CompFormulaVersion.formula_id.in_(formula_ids), CompFormulaVersion.effective_from <= on)
+            .order_by(CompFormulaVersion.effective_from)
+        )
+    ).scalars():
+        out[v.formula_id] = Resolved(
+            v.formula_id, names_[v.formula_id], v.id, v.version_no, FormulaDefinition.model_validate(v.definition)
+        )
+    return out
+
+
 async def seed(session: AsyncSession) -> None:
     """The provisional default formula (Section 9.3), if no formula exists yet."""
     if (await session.execute(select(func.count()).select_from(CompFormula))).scalar_one():

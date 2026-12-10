@@ -95,16 +95,27 @@ async def by_ids(session: AsyncSession, ids: set[uuid.UUID]) -> list[Project]:
     return list((await session.execute(select(Project).where(Project.id.in_(ids)))).scalars())
 
 
+async def connected_project_ids(session: AsyncSession, employee_ids: set[uuid.UUID]) -> set[uuid.UUID]:
+    """Projects these employees manage, are the hire on, or are members of."""
+    if not employee_ids:
+        return set()
+    managed = select(Project.id).where(
+        or_(Project.manager_employee_id.in_(employee_ids), Project.hire_employee_id.in_(employee_ids))
+    )
+    member = select(ProjectMember.project_id).where(ProjectMember.employee_id.in_(employee_ids))
+    return set((await session.execute(managed.union(member))).scalars())
+
+
 async def visible_project_ids(session: AsyncSession, user: CurrentUser) -> set[uuid.UUID]:
-    """Projects the user manages, is the hire on, or is a member of (the 'project' permission scope)."""
+    """Projects the user manages, is the hire on, or is a member of (the 'project' permission scope). A department
+    manager's also include their members' projects (the 'department' scope)."""
     employee = await employees.for_user(session, user.id)
     if employee is None:
         return set()
-    managed = select(Project.id).where(
-        or_(Project.manager_employee_id == employee.id, Project.hire_employee_id == employee.id)
-    )
-    member = select(ProjectMember.project_id).where(ProjectMember.employee_id == employee.id)
-    return set((await session.execute(managed.union(member))).scalars())
+    people = {employee.id}
+    if any(s == Scope.DEPARTMENT for s in user.grants.values()):
+        people |= await employees.team_ids(session, employee.id)
+    return await connected_project_ids(session, people)
 
 
 async def lapsed_ids(session: AsyncSession, rows: list[Project]) -> set[uuid.UUID]:
@@ -325,6 +336,7 @@ class Viewer:
     restricted: bool
     is_hire: bool = False
     full_time: bool = False
+    team: frozenset[uuid.UUID] = frozenset()  # a department manager's members
 
 
 async def viewer_for(session: AsyncSession, user: CurrentUser) -> Viewer:
@@ -336,6 +348,7 @@ async def viewer_for(session: AsyncSession, user: CurrentUser) -> Viewer:
         await employees.is_restricted(session, own),
         own.is_hired_manager,
         await employees.is_full_time(session, own),
+        frozenset(await employees.team_ids(session, own.id)),
     )
 
 
@@ -346,6 +359,8 @@ def edit_mode(user: CurrentUser, viewer: Viewer, project: Project | None) -> str
         return None
     manages = project is not None and me is not None and project.manager_employee_id == me
     scope = user.scope_for("projects.manage")
+    if scope == Scope.DEPARTMENT and project is not None and project.manager_employee_id in viewer.team:
+        manages = True  # a department manager runs their members' projects as the members do
     if scope == Scope.ALL or (scope is not None and (project is None or manages)):
         return FULL
     if user.can("projects.create_own") and me is not None and (project is None or manages):

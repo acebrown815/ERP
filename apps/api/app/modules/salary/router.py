@@ -15,8 +15,6 @@ from app.modules.attribution import api as attribution
 from app.modules.auth.api import CurrentUser, current_user, require
 from app.modules.compensation import api as compensation
 from app.modules.employees import api as employees
-from app.modules.projects import api as projects
-from app.modules.rbac.api import Scope
 from app.modules.salary import cycle, service
 from app.modules.salary.models import SalaryAdjustment, SalaryPeriod
 from app.modules.settings import api as settings
@@ -71,7 +69,10 @@ class StatementOut(BaseModel):
     formula_name: str | None
     formula_version_no: int | None
     rate: Decimal
-    formula_amount: Decimal
+    formula_amount: Decimal  # own formula + department share
+    # Department managers: their departments' net revenue and the share paid on it (docs/department-managers-plan.md)
+    department_revenue: Decimal = Decimal(0)
+    department_amount: Decimal = Decimal(0)
     adjustments_total: Decimal
     calculated: Decimal
     paid: Decimal
@@ -253,14 +254,7 @@ class SalaryReportOut(BaseModel):
 
 async def _visible(session: AsyncSession, user: CurrentUser, permission: str) -> set[uuid.UUID] | None:
     """Employee ids the user may see under `permission` (None = everyone)."""
-    scope = user.scope_for(permission)
-    if scope == Scope.ALL:
-        return None
-    own = await employees.for_user(session, user.id)
-    ids: set[uuid.UUID] = {own.id} if own else set()
-    if scope == Scope.PROJECT:
-        ids |= await projects.team_ids(session, await projects.visible_project_ids(session, user))
-    return ids
+    return await employees.visible_ids(session, user, permission)
 
 
 async def _check_employee(session: AsyncSession, user: CurrentUser, permission: str, employee_id: uuid.UUID) -> None:
@@ -295,6 +289,8 @@ def _statement(line: service.Line, name: str) -> dict[str, Any]:
         "formula_version_no": line.formula_version_no,
         "rate": line.rate,
         "formula_amount": line.formula_amount,
+        "department_revenue": line.department_revenue,
+        "department_amount": line.department_amount,
         "adjustments_total": line.adjustments_total,
         "calculated": line.calculated,
         "paid": line.paid,

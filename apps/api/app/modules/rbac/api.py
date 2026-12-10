@@ -12,6 +12,7 @@ from app.modules.rbac.service import (
     set_user_roles,
     user_ids_granted,
     user_ids_with,
+    with_department_manager,
 )
 
 __all__ = [
@@ -29,4 +30,5 @@ __all__ = [
     "set_user_roles",
     "user_ids_granted",
     "user_ids_with",
+    "with_department_manager",
 ]

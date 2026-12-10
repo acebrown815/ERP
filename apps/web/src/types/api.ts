@@ -1065,11 +1065,15 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        delete?: never;
+        /** Delete Department */
+        delete: operations["delete_department_api_v1_departments__department_id__delete"];
         options?: never;
         head?: never;
-        /** Rename Department */
-        patch: operations["rename_department_api_v1_departments__department_id__patch"];
+        /**
+         * Update Department
+         * @description Only the fields sent change; send null to clear the parent, manager or share formula.
+         */
+        patch: operations["update_department_api_v1_departments__department_id__patch"];
         trace?: never;
     };
     "/api/v1/projects": {
@@ -2268,6 +2272,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/dashboard/department": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Group Dashboard
+         * @description A department manager's group at a glance, as the company dashboard is for administrators: the manager and
+         *     everyone in the departments they manage. "This month" is the current salary period.
+         */
+        get: operations["group_dashboard_api_v1_dashboard_department_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/reports/cash-flow": {
         parameters: {
             query?: never;
@@ -2683,6 +2708,7 @@ export interface paths {
         /**
          * Employee Analysis
          * @description One employee in depth: their months, what their revenue depends on, and what the Watchlist said about them.
+         *     For finance, and for a department manager about their members (docs/department-managers-plan.md).
          */
         get: operations["employee_analysis_api_v1_reports_employees__employee_id__analysis_get"];
         put?: never;
@@ -5681,6 +5707,16 @@ export interface components {
             rate: string;
             /** Formula Amount */
             formula_amount: string;
+            /**
+             * Department Revenue
+             * @default 0
+             */
+            department_revenue: string;
+            /**
+             * Department Amount
+             * @default 0
+             */
+            department_amount: string;
             /** Adjustments Total */
             adjustments_total: string;
             /** Calculated */
@@ -6988,6 +7024,12 @@ export interface components {
         DepartmentIn: {
             /** Name */
             name: string;
+            /** Parent Id */
+            parent_id?: string | null;
+            /** Manager Employee Id */
+            manager_employee_id?: string | null;
+            /** Share Formula Id */
+            share_formula_id?: string | null;
         };
         /** DepartmentOut */
         DepartmentOut: {
@@ -6998,6 +7040,37 @@ export interface components {
             id: string;
             /** Name */
             name: string;
+            /** Parent Id */
+            parent_id?: string | null;
+            /** Manager Employee Id */
+            manager_employee_id?: string | null;
+            /** Manager Name */
+            manager_name?: string | null;
+            /** Share Formula Id */
+            share_formula_id?: string | null;
+            /** Share Formula Name */
+            share_formula_name?: string | null;
+            /**
+             * Members
+             * @default 0
+             */
+            members: number;
+            /**
+             * Members Total
+             * @default 0
+             */
+            members_total: number;
+        };
+        /** DepartmentPatch */
+        DepartmentPatch: {
+            /** Name */
+            name?: string | null;
+            /** Parent Id */
+            parent_id?: string | null;
+            /** Manager Employee Id */
+            manager_employee_id?: string | null;
+            /** Share Formula Id */
+            share_formula_id?: string | null;
         };
         /** DependencyIn */
         DependencyIn: {
@@ -7325,6 +7398,16 @@ export interface components {
             version: number;
             /** Bidding Profile Names */
             bidding_profile_names: string[];
+            /**
+             * Managed By Me
+             * @default false
+             */
+            managed_by_me: boolean;
+            /**
+             * Reviewed By Me
+             * @default false
+             */
+            reviewed_by_me: boolean;
         };
         /** EmployeeExpenseOut */
         EmployeeExpenseOut: {
@@ -8724,6 +8807,73 @@ export interface components {
             /** Can Edit */
             can_edit: boolean;
         };
+        /** GroupDashboardOut */
+        GroupDashboardOut: {
+            /** Base Currency */
+            base_currency: string;
+            /** Departments */
+            departments: string[];
+            /** Period Label */
+            period_label: string;
+            /**
+             * Period Start
+             * Format: date
+             */
+            period_start: string;
+            /**
+             * Period End
+             * Format: date
+             */
+            period_end: string;
+            current: components["schemas"]["GroupPeriodOut"];
+            previous: components["schemas"]["GroupPeriodOut"] | null;
+            /** Contribution */
+            contribution: string;
+            /** Salary Owed */
+            salary_owed: string;
+            /** Months */
+            months: components["schemas"]["GroupPeriodOut"][];
+            /** Members */
+            members: components["schemas"]["GroupMemberOut"][];
+            /** Tasks Open */
+            tasks_open: number;
+            /** Tasks Overdue */
+            tasks_overdue: number;
+            /** Tasks Due Soon */
+            tasks_due_soon: number;
+            /** Projects Active */
+            projects_active: number;
+            /** At Risk */
+            at_risk: components["schemas"]["AtRisk"][];
+            /** Upcoming */
+            upcoming: components["schemas"]["Upcoming"][];
+        };
+        /** GroupMemberOut */
+        GroupMemberOut: {
+            /**
+             * Employee Id
+             * Format: uuid
+             */
+            employee_id: string;
+            /** Name */
+            name: string;
+            /** Department */
+            department: string | null;
+            /** Is Me */
+            is_me: boolean;
+            /** Gross Revenue */
+            gross_revenue: string;
+            /** Expenses */
+            expenses: string;
+            /** Net Revenue */
+            net_revenue: string;
+            /** Previous Net Revenue */
+            previous_net_revenue: string | null;
+            /** Salary */
+            salary: string;
+            /** Owed */
+            owed: string;
+        };
         /** GroupOut */
         GroupOut: {
             /** Key */
@@ -8750,6 +8900,21 @@ export interface components {
             };
             /** System Locked */
             system_locked: string[];
+        };
+        /** GroupPeriodOut */
+        GroupPeriodOut: {
+            /** Label */
+            label: string;
+            /** Gross Revenue */
+            gross_revenue: string;
+            /** Expenses */
+            expenses: string;
+            /** Net Revenue */
+            net_revenue: string;
+            /** Salary */
+            salary: string;
+            /** Paid */
+            paid: string;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -13185,6 +13350,16 @@ export interface components {
             rate: string;
             /** Formula Amount */
             formula_amount: string;
+            /**
+             * Department Revenue
+             * @default 0
+             */
+            department_revenue: string;
+            /**
+             * Department Amount
+             * @default 0
+             */
+            department_amount: string;
             /** Adjustments Total */
             adjustments_total: string;
             /** Calculated */
@@ -16817,7 +16992,36 @@ export interface operations {
             };
         };
     };
-    rename_department_api_v1_departments__department_id__patch: {
+    delete_department_api_v1_departments__department_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                department_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_department_api_v1_departments__department_id__patch: {
         parameters: {
             query?: never;
             header?: never;
@@ -16828,7 +17032,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["DepartmentIn"];
+                "application/json": components["schemas"]["DepartmentPatch"];
             };
         };
         responses: {
@@ -19536,6 +19740,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DashboardOut"];
+                };
+            };
+        };
+    };
+    group_dashboard_api_v1_dashboard_department_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GroupDashboardOut"];
                 };
             };
         };

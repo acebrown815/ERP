@@ -7,15 +7,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core import lookup
 from app.modules.attachments import api as attachments
 from app.modules.auth.api import CurrentUser
-from app.modules.employees.service import for_user, names
-from app.modules.rbac.api import Scope
+from app.modules.employees.service import names, visible_ids
 
 
 async def _can_read(session: AsyncSession, user: CurrentUser, entity_id: str) -> bool:
-    if user.scope_for("employees.read") == Scope.ALL:
-        return True
-    own = await for_user(session, user.id)
-    return own is not None and str(own.id) == entity_id
+    visible = await visible_ids(session, user, "employees.read")
+    return visible is None or entity_id in {str(i) for i in visible}
 
 
 async def _can_write(_: AsyncSession, user: CurrentUser, __: str) -> bool:

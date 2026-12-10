@@ -56,6 +56,10 @@ class SalaryStatement(UUIDPk, Base):
     gross_revenue: Mapped[Decimal] = mapped_column(default=Decimal(0))  # credited from customer payments
     expenses_total: Mapped[Decimal] = mapped_column(default=Decimal(0))  # expenses tagged to the employee
     attributed_revenue: Mapped[Decimal]  # net: gross - expenses; what the formula was applied to
+    # A department manager's share (docs/department-managers-plan.md): the net revenue of the departments they
+    # manage, and what the departments' share formulas paid on it. The amount is part of formula_amount.
+    department_revenue: Mapped[Decimal] = mapped_column(default=Decimal(0), server_default="0")
+    department_amount: Mapped[Decimal] = mapped_column(default=Decimal(0), server_default="0")
     rate_applied: Mapped[Decimal] = mapped_column(RATE)
     formula_amount: Mapped[Decimal]
     adjustments_total: Mapped[Decimal]

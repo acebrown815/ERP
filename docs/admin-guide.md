@@ -87,8 +87,9 @@ How to set up and run the ERP day to day. For servers, backups and monitoring se
 | Employee | Own salary (read-only), own tasks (move, log time), comments, own calendar and leave requests; own bidding numbers and the shared job list; creating and running their own projects, and selecting a hire; recording their own customer payments and expenses, if you allow it |
 | Hired Manager, or any Contractor or Freelancer | Restricted access, whatever role their sign-in holds: only the projects they're connected to, managing those projects' tasks, and their own payments. They can't create or edit projects or milestones. No money fields, salary, revenue, bidding or other employees' details |
 | Supervisor | Read-only view of every project and hired manager, including what hires are paid and managers' revenue, plus the audit log |
+| Department manager (any staff role) | On top of their role, for everyone in the departments they manage: records, revenue, salary, formula, payments and analysis (read-only), their projects and tasks, team calendar and leave, and weekly report reviews. See section 7 |
 
-Permissions can be adjusted per role (Settings → Roles & Permissions); scopes are *own*, *project* or *all*.
+Permissions can be adjusted per role (Settings → Roles & Permissions); scopes are *own*, *project* or *all*. Managing a department adds a fourth, *department*, which no role grants.
 
 ## 6. Hired managers
 
@@ -111,3 +112,15 @@ Only a project's current hire can be paid on it, so pay what's owed before repla
 **What restricted access can reach:** only their dashboard, connected projects (read-only) and those projects' tasks and task files, their own payments, and their own calendar. Everything else is refused, including screens opened by typing the address and anything added to the system later. Once marked **Left**, they lose access completely. This applies to anyone with the **Hired manager** tick, and to every **Contractor** and **Freelancer**. A Contractor on a salary formula is still paid as normal, but can't see their salary pages. Changing someone's employment type changes their access at once, and an administrator can't have one of these types.
 
 **Monitor** on **Employees → Hired Managers**: management sees every hire, and each employee sees only their own projects. A hire with no activity for 7 days is flagged.
+
+## 7. Departments and their managers
+
+**Employees → Departments** holds the department tree. Each department can sit inside another, have one manager, and have a **department share formula**. One person can manage several departments. Place people in a department from their employee record.
+
+**What a manager gets**, whatever their role, for everyone in their department and its sub-departments: the Directory, Revenue Contributions and the Salary board show those people. On each person's page they see salary, revenue, formula, payments and Analysis. They also get the projects those people run or work on (and can edit them and their tasks), their team calendars, and their leave requests to approve. A person with no **Reports to** has their weekly reports reviewed by their nearest department manager. Money stays with finance: managers can't add salary adjustments, record payments, change formulas or close periods. Hires, contractors and freelancers can't manage a department. Access ends as soon as the manager is removed from the department.
+
+**How a manager is paid**: their own formula on their own revenue, as before, plus the department's share formula applied to the department's net revenue. That is everyone under the department, sub-departments included, except the manager. A sub-department's revenue earns a share for its own manager and for every manager above. Members' salaries don't change. Use any formula from Salary Formulas, for example a flat-tier formula with one tier at 0 and a 3% rate. The salary board and the person's salary page show the department share as its own line. Closing a salary period freezes it, so later changes to departments, managers or formulas affect open periods only.
+
+**A manager runs their group as an administrator runs the company.** Their Dashboard shows the group: revenue, expenses, net, contribution, salary owed, twelve months, each member's figures and the group's projects. Payment Entries lists the group's entries, and they can record, submit, cancel and amend payments that involve only group members (never internal transfers, never a payment to themselves: Finance pays the manager). From the Salary board they can pay members. In the Directory they can edit members' details (name, contact, department within their subtree, job title, status, dates, "Reports to"). Salary adjustments, formulas, employment type and access stay with Finance and administrators.
+
+Details and the decisions behind them: [department-managers-plan.md](department-managers-plan.md).

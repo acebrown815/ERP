@@ -21,7 +21,7 @@ import { currencyPrecision, useCompany, useCurrencies } from "@/lib/queries";
 import { useMe } from "@/lib/session";
 import { addDays, fmtDay, fmtTime, iso } from "@/components/calendar/utils";
 import { isOverdue } from "@/components/projects/shared";
-import type { CalendarFeed, CashFlow, CompanyDashboard, EmployeeSalary, Holdings, MonthlySummary, Page, PaymentEntry, Task } from "@/lib/types";
+import type { CalendarFeed, CashFlow, CompanyDashboard, EmployeeSalary, GroupDashboard, Holdings, MonthlySummary, Page, PaymentEntry, Task } from "@/lib/types";
 import { cn, formatDate } from "@/lib/utils";
 
 
@@ -195,6 +195,203 @@ function FinanceOverview({ tiles }: { tiles: ReactNode }) {
                   </span>
                 </li>
               ))}
+            </ul>
+          )}
+        </CardContent>
+      </Card>
+    </>
+  );
+}
+
+/** A department manager's group at a glance, as FinanceOverview is the company's for administrators: their revenue,
+ * expenses and salary (department share included), each person, their projects and their payments. The API scopes it
+ * to the manager and the departments they manage (docs/department-managers-plan.md). */
+function GroupOverview({ tiles }: { tiles: ReactNode }) {
+  const base = useCompany().data?.base_currency ?? "USD";
+  const currencies = useCurrencies();
+  const dash = useQuery({ queryKey: ["dashboard-department"], queryFn: () => api.get<GroupDashboard>("/dashboard/department") });
+  const recent = useQuery({ queryKey: ["payment-entries", "recent", "group"], queryFn: () => api.get<Page<PaymentEntry>>("/payment-entries", { page_size: 6 }) });
+  const d = dash.data;
+  const span = d ? `${d.period_label} · ${formatDate(d.period_start)} – ${formatDate(d.period_end)}` : undefined;
+  const prev = d?.previous;
+  const members = useSort(d?.members, {
+    name: (m) => m.name,
+    department: (m) => m.department,
+    revenue: (m) => m.gross_revenue,
+    expenses: (m) => m.expenses,
+    net: (m) => m.net_revenue,
+    salary: (m) => m.salary,
+    owed: (m) => m.owed,
+  });
+  if (dash.isError) return <TopTiles>{tiles}</TopTiles>;
+  return (
+    <>
+      {d && d.departments.length > 0 && (
+        <p className="-mt-2 mb-4 text-sm text-muted-foreground">Your group: {d.departments.join(", ")}, with their sub-departments.</p>
+      )}
+      <TopTiles>
+        <Kpi label="Group revenue this month" value={d?.current.gross_revenue} base={base}
+          hint={[span, prev && `${prev.label}: ${formatAmount(prev.gross_revenue)}`].filter(Boolean).join(" · ")} />
+        <Kpi label="Group expenses this month" value={d?.current.expenses} base={base}
+          hint={[d && `Net ${formatAmount(d.current.net_revenue)}`, prev && `${prev.label}: ${formatAmount(prev.expenses)}`].filter(Boolean).join(" · ")} />
+        <Kpi label="Group salary this month" value={d?.current.salary} base={base}
+          hint={[d && sign(d.current.paid) ? `${formatAmount(d.current.paid)} paid` : "Projected from revenue so far", prev && `${prev.label}: ${formatAmount(prev.salary)}`].filter(Boolean).join(" · ")} />
+        <Kpi label="Left for the company" value={d?.contribution} base={base} tone={d && sign(d.contribution) < 0 ? "bad" : "good"}
+          hint="Net revenue minus salary, this month" />
+        {tiles}
+      </TopTiles>
+      {d && d.months.some((m) => sign(m.gross_revenue) || sign(m.expenses) || sign(m.salary)) && (
+        <Card className="mb-6">
+          <CardHeader className="flex-row items-center justify-between">
+            <CardTitle>Last 12 months</CardTitle>
+            <Button variant="ghost" size="sm" asChild><Link href="/employees/salary">Salary board <ArrowRight /></Link></Button>
+          </CardHeader>
+          <CardContent>
+            <PeriodChart
+              label="Group revenue, expenses and salary over the last 12 months"
+              height={220}
+              unit={base}
+              data={d.months.map((m) => ({ label: shortLabel(m.label), revenue: num(m.gross_revenue), expenses: num(m.expenses), salary: num(m.salary) }))}
+              bars={[{ key: "revenue", label: "Revenue", color: SERIES[0] }, { key: "expenses", label: "Expenses", color: SERIES[1] }]}
+              line={{ key: "salary", label: "Salary", color: SERIES[3] }}
+            />
+          </CardContent>
+        </Card>
+      )}
+      <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <Kpi label="Salary owed" value={d?.salary_owed} base={base} hint="Earned by your group, not paid yet" />
+        <Kpi label="Net revenue this month" value={d?.current.net_revenue} base={base} hint="What salary formulas are applied to" />
+        <Card>
+          <CardContent className="py-4">
+            <p className="text-sm text-muted-foreground">Group tasks</p>
+            {!d ? <Skeleton className="mt-1 h-8 w-32" /> : (
+              <p className="mt-1 text-2xl font-semibold">
+                <span className={cn("tabular", d.tasks_overdue > 0 && "text-destructive")}>{d.tasks_overdue}</span>{" "}
+                <span className="text-sm font-normal text-muted-foreground">overdue · {d.tasks_due_soon} due this week · {d.tasks_open} open</span>
+              </p>
+            )}
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent className="py-4">
+            <p className="text-sm text-muted-foreground">Active projects</p>
+            {!d ? <Skeleton className="mt-1 h-8 w-32" /> : (
+              <p className="mt-1 text-2xl font-semibold">
+                <span className="tabular">{d.projects_active}</span>{" "}
+                <span className={cn("text-sm font-normal", d.at_risk.length ? "text-warning" : "text-muted-foreground")}>{d.at_risk.length} need attention</span>
+              </p>
+            )}
+          </CardContent>
+        </Card>
+      </div>
+      <Card className="mb-6">
+        <CardHeader className="flex-row items-center justify-between">
+          <CardTitle>People</CardTitle>
+          <Button variant="ghost" size="sm" asChild><Link href="/employees">Directory <ArrowRight /></Link></Button>
+        </CardHeader>
+        <CardContent>
+          {!d ? <Skeleton className="h-24 w-full" /> : (
+            <Table>
+              <THead>
+                <TR>
+                  <SortTH sort={members.head("name")}>Name</SortTH>
+                  <SortTH sort={members.head("department")}>Department</SortTH>
+                  <SortTH sort={members.head("revenue")} className="text-right">Revenue</SortTH>
+                  <SortTH sort={members.head("expenses")} className="text-right">Expenses</SortTH>
+                  <SortTH sort={members.head("net")} className="text-right">Net</SortTH>
+                  <SortTH sort={members.head("salary")} className="text-right">Salary</SortTH>
+                  <SortTH sort={members.head("owed")} className="text-right" title="All periods, as of today">Owed</SortTH>
+                </TR>
+              </THead>
+              <TBody>
+                {members.rows.map((m) => (
+                  <TR key={m.employee_id}>
+                    <TD>
+                      <Link href={m.is_me ? "/me" : `/employees/${m.employee_id}`} className="font-medium hover:underline">{m.name}</Link>
+                      {m.is_me && <span className="text-xs text-muted-foreground"> (you)</span>}
+                    </TD>
+                    <TD className="text-muted-foreground">{m.department ?? "—"}</TD>
+                    <TD className="tabular text-right">{formatAmount(m.gross_revenue)}</TD>
+                    <TD className="tabular text-right text-muted-foreground">{sign(m.expenses) ? `−${formatAmount(m.expenses)}` : "—"}</TD>
+                    <TD className={cn("tabular text-right", sign(m.net_revenue) < 0 && "text-destructive")}>
+                      {formatAmount(m.net_revenue)}
+                      {m.previous_net_revenue != null && <span className="block text-xs text-muted-foreground">was {formatShort(m.previous_net_revenue)}</span>}
+                    </TD>
+                    <TD className="tabular text-right">{formatAmount(m.salary)}</TD>
+                    <TD className={cn("tabular text-right", sign(m.owed) > 0 ? "font-medium" : "text-muted-foreground")}>{formatAmount(m.owed)}</TD>
+                  </TR>
+                ))}
+              </TBody>
+            </Table>
+          )}
+        </CardContent>
+      </Card>
+      {d && (d.at_risk.length > 0 || d.upcoming.length > 0) && (
+        <div className="mb-6 grid gap-6 lg:grid-cols-2">
+          <Card>
+            <CardHeader><CardTitle className="flex items-center gap-2"><AlertTriangle className="size-4 text-warning" /> Projects needing attention</CardTitle></CardHeader>
+            <CardContent>
+              {d.at_risk.length === 0 ? <p className="text-sm text-muted-foreground">None. All your group&apos;s active projects are on track.</p> : (
+                <ul className="flex flex-col gap-2 text-sm">
+                  {d.at_risk.map((r) => (
+                    <li key={r.project_id}>
+                      <Link href={`/projects/${r.project_id}`} className="font-medium hover:underline">{r.name}</Link>
+                      <span className="text-muted-foreground"> · {r.reasons.join(", ")}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </CardContent>
+          </Card>
+          <Card>
+            <CardHeader><CardTitle>Coming up (2 weeks)</CardTitle></CardHeader>
+            <CardContent>
+              {d.upcoming.length === 0 ? <p className="text-sm text-muted-foreground">No milestones or deadlines.</p> : (
+                <ul className="flex flex-col gap-1.5 text-sm">
+                  {d.upcoming.map((u, i) => (
+                    <li key={i} className="flex items-center gap-2">
+                      {u.kind === "milestone" ? <Diamond className="size-3.5 text-violet-500" /> : <Flag className="size-3.5 text-destructive" />}
+                      <span className="w-24 shrink-0 text-muted-foreground">{formatDate(u.date)}</span>
+                      <Link href={u.link} className="truncate hover:underline">{u.kind === "deadline" ? `Deadline: ${u.title}` : u.title}</Link>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </CardContent>
+          </Card>
+        </div>
+      )}
+      <Card className="mb-6">
+        <CardHeader className="flex-row items-center justify-between">
+          <CardTitle>Recent group payments</CardTitle>
+          <Button variant="ghost" size="sm" asChild><Link href="/accounting/payment-entries">All group payments <ArrowRight /></Link></Button>
+        </CardHeader>
+        <CardContent>
+          {!recent.data ? <Skeleton className="h-24 w-full" /> : recent.data.items.length === 0 ? (
+            <p className="text-sm text-muted-foreground">No payments involving your group yet.</p>
+          ) : (
+            <ul className="divide-y">
+              {recent.data.items.map((e) => {
+                const out = e.direction === "pay";
+                return (
+                  <li key={e.id} className="flex items-center justify-between gap-3 py-2 text-sm">
+                    <Link href={`/accounting/payment-entries/${e.id}`} className="min-w-0 hover:underline">
+                      <span className="font-mono text-xs text-muted-foreground">{e.number}</span>{" "}
+                      {e.party_name ?? e.employee_name ?? "—"}
+                      <span className="text-muted-foreground"> · {formatDate(e.posting_date)}</span>
+                    </Link>
+                    <span className="flex shrink-0 items-center gap-3">
+                      <span className={cn("tabular text-right", !out && "text-success")}>
+                        {out ? "−" : ""}
+                        {e.my_share != null
+                          ? <>{formatShort(e.my_share)} {base} <span className="text-xs text-muted-foreground">group&apos;s share</span></>
+                          : <>{formatShort(e.amount, currencyPrecision(currencies.data, e.currency))} {e.currency}</>}
+                      </span>
+                      <StatusBadge status={e.status} />
+                    </span>
+                  </li>
+                );
+              })}
             </ul>
           )}
         </CardContent>
@@ -527,6 +724,8 @@ export default function DashboardPage() {
   const firstName = me.full_name.split(/\s+/)[0];
   const finance = "reports.financial" in me.permissions;
   const mySalary = "salary.read" in me.permissions;
+  // A department manager (not finance): their group's dashboard, as an administrator has the company's.
+  const groupManager = !finance && me.permissions["salary.read"] === "department";
   const bidding = "bidding.read" in me.permissions;
   const biddingTiles = bidding ? <BiddingTiles /> : null;
   // Tasks first, then bidding: an employee's own numbers, under their money.
@@ -541,7 +740,8 @@ export default function DashboardPage() {
     { href: "/accounting/payment-entries/new", label: "Record a payment", show: "payments.create" in me.permissions && !isHire },
     { href: "/parties/customers", label: "Customers", show: "parties.read" in me.permissions },
     { href: "/me", label: "My salary", show: "salary.read" in me.permissions && !finance },
-    { href: "/employees/salary", label: "Salary board", show: "salary.read" in me.permissions && finance },
+    { href: "/employees/salary", label: "Salary board", show: "salary.read" in me.permissions && (finance || groupManager) },
+    { href: "/employees/departments", label: "Departments", show: groupManager },
     { href: "/employees", label: "Employees", show: "employees.read" in me.permissions && !isHire },
     { href: "/projects/tasks?who=me", label: "My tasks", show: "projects.read" in me.permissions },
     { href: "/calendar/me", label: "My calendar", show: true },
@@ -554,7 +754,7 @@ export default function DashboardPage() {
     <>
       <PageHeader
         title={`Welcome, ${firstName}`}
-        description={isHire ? "Your projects, tasks and payments." : finance ? "This month at a glance, from the posted ledger." : mySalary ? "Your month at a glance: your revenue, expenses, salary and payments." : undefined}
+        description={isHire ? "Your projects, tasks and payments." : finance ? "This month at a glance, from the posted ledger." : groupManager ? "Your group this month: revenue, expenses, salary, people and projects." : mySalary ? "Your month at a glance: your revenue, expenses, salary and payments." : undefined}
       />
       {!isHire && me.roles.some((r) => r.key === "hired_manager") && (
         <Card className="mb-6">
@@ -567,6 +767,8 @@ export default function DashboardPage() {
         <HireOverview />
       ) : finance ? (
         <FinanceOverview tiles={biddingTiles} />
+      ) : groupManager ? (
+        <GroupOverview tiles={myTiles} />
       ) : mySalary ? (
         <EmployeeOverview showRevenue={"revenue.read" in me.permissions} tiles={myTiles} />
       ) : (

@@ -70,7 +70,6 @@ export default function EmployeePage() {
   const departments = useDepartments();
   const [changing, setChanging] = useState(false);
   const employee = useQuery({ queryKey: ["employee", id], queryFn: () => api.get<EmployeeDetail>(`/employees/${id}`) });
-  const mine = useQuery({ queryKey: ["employee", "me"], queryFn: () => api.get<Employee>("/employees/me"), retry: false });
   const manager = useQuery({
     queryKey: ["employee", employee.data?.reports_to_id],
     queryFn: () => api.get<EmployeeDetail>(`/employees/${employee.data?.reports_to_id}`),
@@ -80,18 +79,19 @@ export default function EmployeePage() {
   const assignments = useQuery({
     queryKey: ["comp-assignments", id],
     queryFn: () => api.get<CompAssignment[]>("/comp-assignments", { employee_id: id }),
-    enabled: can("comp_formulas.read") && (me.permissions["comp_formulas.read"] === "all" || employee.data?.user_id === me.id),
+    enabled: can("comp_formulas.read") && (me.permissions["comp_formulas.read"] === "all" || employee.data?.user_id === me.id || !!employee.data?.managed_by_me),
     retry: false,
   });
   if (employee.isError) return <ErrorState error={employee.error} onRetry={() => employee.refetch()} />;
   const e = employee.data;
   if (!e) return <TableSkeleton />;
-  // Pay and revenue are private: your own record, or company-wide access (the API enforces this too).
-  // Hired managers have no salary or revenue, so those sections don't apply to them.
-  const sees = (permission: string) => !e.is_hired_manager && (me.permissions[permission] === "all" || (permission in me.permissions && e.user_id === me.id));
+  // Pay and revenue are private: your own record, a member of a department you manage, or company-wide access (the
+  // API enforces this too). Hired managers have no salary or revenue, so those sections don't apply to them.
+  const sees = (permission: string) =>
+    !e.is_hired_manager && (me.permissions[permission] === "all" || (permission in me.permissions && (e.user_id === me.id || e.managed_by_me)));
   const dept = departments.data?.find((d) => d.id === e.department_id)?.name;
-  // Weekly reports: their own, their manager's, or company-wide reviewers' (the API checks too).
-  const seesReports = !e.is_hired_manager && (e.user_id === me.id || me.permissions["work_reports.review"] === "all" || (!!mine.data && e.reports_to_id === mine.data.id));
+  // Weekly reports: their own, their reviewer's (Reports to, or their department manager), or company-wide reviewers'.
+  const seesReports = !e.is_hired_manager && (e.user_id === me.id || me.permissions["work_reports.review"] === "all" || e.reviewed_by_me);
 
   return (
     <>
@@ -100,13 +100,13 @@ export default function EmployeePage() {
         description={[e.number, e.job_title, dept].filter(Boolean).join(" · ")}
         actions={
           <>
-            {can("reports.financial") && (
+            {(can("reports.financial") || e.managed_by_me) && (
               <Button variant="outline" asChild><Link href={`/employees/${e.id}/analysis`}><ChartLine /> Analysis</Link></Button>
             )}
             {seesReports && (
               <Button variant="outline" asChild><Link href={`/weekly-report/people/${e.id}`}><ClipboardList /> Weekly reports</Link></Button>
             )}
-            {(can("payments.create", "all") || can("reports.financial")) && (
+            {(can("payments.create", "all") || can("reports.financial") || e.managed_by_me) && (
               <Button variant="outline" asChild><Link href={`/accounting/payment-entries?employee_id=${e.id}`}><Receipt /> Payments</Link></Button>
             )}
             <Button variant="outline" asChild><Link href="/employees"><ArrowLeft /> Directory</Link></Button>
@@ -122,7 +122,7 @@ export default function EmployeePage() {
               <dd><Badge variant={STATUS_VARIANT[e.status as keyof typeof STATUS_VARIANT] ?? "default"}>{e.status.replace("_", " ")}</Badge></dd>
               {e.is_hired_manager && (<><dt className="text-muted-foreground">Type</dt><dd><Badge variant="outline">Hired manager</Badge></dd></>)}
               <dt className="text-muted-foreground">Reports to</dt>
-              <dd>{e.reports_to_id ? (manager.data ? <Link href={`/employees/${manager.data.id}`} className="hover:underline">{manager.data.full_name}</Link> : "Their manager") : <span className="text-muted-foreground">Not set (administrators review)</span>}</dd>
+              <dd>{e.reports_to_id ? (manager.data ? <Link href={`/employees/${manager.data.id}`} className="hover:underline">{manager.data.full_name}</Link> : "Their manager") : <span className="text-muted-foreground">Not set (their department manager reviews, else administrators)</span>}</dd>
               <dt className="text-muted-foreground">Email</dt><dd>{e.email ?? "—"}</dd>
               <dt className="text-muted-foreground">Phone</dt><dd>{e.phone ?? "—"}</dd>
               <dt className="text-muted-foreground">Started</dt><dd>{formatDate(e.start_date)}</dd>
@@ -157,7 +157,7 @@ export default function EmployeePage() {
                 <ul className="flex flex-col gap-2 text-sm">
                   {assignments.data.map((a) => (
                     <li key={a.id} className="flex justify-between gap-3">
-                      {can("comp_formulas.read") ? (
+                      {can("comp_formulas.read", "all") ? (
                         <Link href={`/employees/salary-formulas/${a.formula_id}`} className="font-medium hover:underline">{a.formula_name}</Link>
                       ) : <span className="font-medium">{a.formula_name}</span>}
                       <span className="text-muted-foreground">{formatDate(a.effective_from)} – {a.effective_to ? formatDate(a.effective_to) : "ongoing"}</span>

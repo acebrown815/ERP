@@ -602,17 +602,13 @@ class MonthlySummaryOut(BaseModel):
 
 
 async def _check_salary_visible(session: AsyncSession, user: CurrentUser, employee_ids: list[uuid.UUID]) -> None:
-    """Same rule as the salary reports: everyone, or only yourself and your projects' teams."""
+    """Same rule as the salary reports: everyone, or yourself and the departments you manage."""
     scope = user.scope_for("salary.read")
     if scope is None:
         raise Forbidden("You cannot see employee salary figures")
-    if scope != Scope.ALL:
-        own = await employees.for_user(session, user.id)
-        visible = {own.id} if own else set()
-        if scope == Scope.PROJECT:
-            visible |= await projects.team_ids(session, await projects.visible_project_ids(session, user))
-        if set(employee_ids) - visible:
-            raise NotFound("Employee not found")
+    visible = await employees.visible_ids(session, user, "salary.read")
+    if visible is not None and set(employee_ids) - visible:
+        raise NotFound("Employee not found")
     for employee_id in employee_ids:
         await employees.get(session, employee_id)
 
@@ -923,20 +919,11 @@ def _risk_reasons(p: Any, f: ProjectFinancialsOut, today: date) -> list[str]:
     return reasons
 
 
-@router.get("/dashboard/company", response_model=DashboardOut)
-async def company_dashboard(_: CurrentUser = Report, session: AsyncSession = Depends(get_session)) -> DashboardOut:
-    """Company at a glance. "This month" is the current salary period."""
-    today = await settings.today(session)
-    period = await salary.period_for(session, today)
-    t = await accounting.period_totals(session, period.start_date, period.end_date)
-    h = await accounting.holdings(session, today)
-    book = sum((x.book_value for x in h), ZERO)
-    market = sum((x.market_value if x.market_value is not None else x.book_value for x in h), ZERO)
-    bal = await salary.balances(session, None, until=today)
-    owed = sum((max(b.balance, ZERO) for b in bal.values()), ZERO)
-    projected = sum((line.calculated for b in bal.values() for line in b.lines if line.period.id == period.id), ZERO)
-    counts = await tasks.counts(session, today=today)
-    stmt = projects.list_stmt(q=None, status="active", customer_party_id=None, only_ids=None)
+async def _projects_glance(
+    session: AsyncSession, today: date, project_ids: set[uuid.UUID] | None
+) -> tuple[list[Any], list[AtRisk], list[Upcoming]]:
+    """Active projects (all, or these), the ones needing attention, and milestones and deadlines in 2 weeks."""
+    stmt = projects.list_stmt(q=None, status="active", customer_party_id=None, only_ids=project_ids)
     active = list((await session.execute(stmt)).scalars())
     fin = {f.project_id: f for f in await _financials(session, active, None, None)}
     risks = []
@@ -953,14 +940,31 @@ async def company_dashboard(_: CurrentUser = Report, session: AsyncSession = Dep
             project_id=m.project_id,
             link=f"/projects/{m.project_id}?tab=timeline",
         )
-        for m in await projects.milestones_between(session, None, today, soon)
+        for m in await projects.milestones_between(session, project_ids, today, soon)
         if m.status not in ("done", "cancelled") and m.due_date
     ] + [
         Upcoming(kind="deadline", title=p.name, date=p.deadline, project_id=p.id, link=f"/projects/{p.id}")
-        for p in await projects.deadlines_between(session, None, today, soon)
+        for p in await projects.deadlines_between(session, project_ids, today, soon)
         if p.deadline
     ]
     upcoming.sort(key=lambda u: u.date)
+    return active, risks, upcoming
+
+
+@router.get("/dashboard/company", response_model=DashboardOut)
+async def company_dashboard(_: CurrentUser = Report, session: AsyncSession = Depends(get_session)) -> DashboardOut:
+    """Company at a glance. "This month" is the current salary period."""
+    today = await settings.today(session)
+    period = await salary.period_for(session, today)
+    t = await accounting.period_totals(session, period.start_date, period.end_date)
+    h = await accounting.holdings(session, today)
+    book = sum((x.book_value for x in h), ZERO)
+    market = sum((x.market_value if x.market_value is not None else x.book_value for x in h), ZERO)
+    bal = await salary.balances(session, None, until=today)
+    owed = sum((max(b.balance, ZERO) for b in bal.values()), ZERO)
+    projected = sum((line.calculated for b in bal.values() for line in b.lines if line.period.id == period.id), ZERO)
+    counts = await tasks.counts(session, today=today)
+    active, risks, upcoming = await _projects_glance(session, today, None)
     await session.commit()
     return DashboardOut(
         base_currency=(await settings.base_currency(session)).code,
@@ -975,6 +979,140 @@ async def company_dashboard(_: CurrentUser = Report, session: AsyncSession = Dep
         profit=t.profit,
         salary_owed=owed,
         salary_projected=projected,
+        tasks_open=counts["open"],
+        tasks_overdue=counts["overdue"],
+        tasks_due_soon=counts["due_soon"],
+        projects_active=len(active),
+        at_risk=risks,
+        upcoming=upcoming[:12],
+    )
+
+
+# ---- a department manager's group (docs/department-managers-plan.md) -------------------------------------------
+
+
+class GroupPeriodOut(BaseModel):
+    label: str
+    gross_revenue: Decimal
+    expenses: Decimal
+    net_revenue: Decimal
+    salary: Decimal  # calculated, the manager's department share included
+    paid: Decimal
+
+
+class GroupMemberOut(BaseModel):
+    employee_id: uuid.UUID
+    name: str
+    department: str | None
+    is_me: bool
+    gross_revenue: Decimal  # this period
+    expenses: Decimal
+    net_revenue: Decimal
+    previous_net_revenue: Decimal | None  # the period before
+    salary: Decimal
+    owed: Decimal  # salary balance over all periods (positive: not paid yet)
+
+
+class GroupDashboardOut(BaseModel):
+    base_currency: str
+    departments: list[str]
+    period_label: str
+    period_start: date
+    period_end: date
+    current: GroupPeriodOut
+    previous: GroupPeriodOut | None
+    contribution: Decimal  # this period's net revenue minus salary: what the group leaves the company
+    salary_owed: Decimal
+    months: list[GroupPeriodOut]  # the last 12 salary periods, oldest first
+    members: list[GroupMemberOut]
+    tasks_open: int
+    tasks_overdue: int
+    tasks_due_soon: int
+    projects_active: int
+    at_risk: list[AtRisk]
+    upcoming: list[Upcoming]
+
+
+@router.get("/dashboard/department", response_model=GroupDashboardOut)
+async def group_dashboard(
+    user: CurrentUser = Depends(require("salary.read")), session: AsyncSession = Depends(get_session)
+) -> GroupDashboardOut:
+    """A department manager's group at a glance, as the company dashboard is for administrators: the manager and
+    everyone in the departments they manage. "This month" is the current salary period."""
+    if user.scope_for("salary.read") != Scope.DEPARTMENT:
+        raise Forbidden("Only department managers have a group dashboard")
+    own = await employees.for_user(session, user.id)
+    if own is None:
+        raise NotFound("Your user is not linked to an employee record")
+    tree = await employees.department_tree(session)
+    managed = tree.topmost_managed(own.id)
+    group = [own.id, *sorted(tree.team(own.id))]
+    today = await settings.today(session)
+    period = await salary.period_for(session, today)
+    bal = await salary.balances(session, group, until=today)
+    await session.commit()
+
+    by_period: dict[uuid.UUID, tuple[Any, list[Any]]] = {}
+    for b in bal.values():
+        for line in b.lines:
+            by_period.setdefault(line.period.id, (line.period, []))[1].append(line)
+    ordered = sorted(by_period.values(), key=lambda x: x[0].start_date)
+
+    def totals(label: str, lines: list[Any]) -> GroupPeriodOut:
+        return GroupPeriodOut(
+            label=label,
+            gross_revenue=sum((x.gross_revenue for x in lines), ZERO),
+            expenses=sum((x.expenses for x in lines), ZERO),
+            net_revenue=sum((x.revenue for x in lines), ZERO),
+            salary=sum((x.calculated for x in lines), ZERO),
+            paid=sum((x.paid for x in lines), ZERO),
+        )
+
+    months = [totals(p.label, lines) for p, lines in ordered if p.start_date <= today][-12:]
+    current = totals(period.label, by_period.get(period.id, (period, []))[1])
+    earlier = [(p, lines) for p, lines in ordered if p.end_date < period.start_date]
+    previous = totals(earlier[-1][0].label, earlier[-1][1]) if earlier else None
+
+    names = await employees.names(session, group)
+    people = {e.id: e for e in await employees.by_ids(session, group)}
+    members = []
+    for emp in group:
+        acct = bal.get(emp)
+        now = next((x for x in acct.lines if x.period.id == period.id), None) if acct else None
+        before = next((x for x in acct.lines if earlier and x.period.id == earlier[-1][0].id), None) if acct else None
+        dept = people[emp].department_id if emp in people else None
+        members.append(
+            GroupMemberOut(
+                employee_id=emp,
+                name=names.get(emp, "?"),
+                department=tree.by_id[dept].name if dept in tree.by_id else None,
+                is_me=emp == own.id,
+                gross_revenue=now.gross_revenue if now else ZERO,
+                expenses=now.expenses if now else ZERO,
+                net_revenue=now.revenue if now else ZERO,
+                previous_net_revenue=before.revenue if before else None,
+                salary=now.calculated if now else ZERO,
+                owed=acct.balance if acct else ZERO,
+            )
+        )
+    members.sort(key=lambda m: (not m.is_me, -m.net_revenue, m.name.lower()))
+
+    project_ids = await projects.connected_project_ids(session, set(group))
+    counts = await tasks.counts(session, today=today, project_ids=project_ids)
+    active, risks, upcoming = await _projects_glance(session, today, project_ids)
+    await session.commit()
+    return GroupDashboardOut(
+        base_currency=(await settings.base_currency(session)).code,
+        departments=[d.name for d in managed],
+        period_label=period.label,
+        period_start=period.start_date,
+        period_end=period.end_date,
+        current=current,
+        previous=previous,
+        contribution=current.net_revenue - current.salary,
+        salary_owed=sum((max(b.balance, ZERO) for b in bal.values()), ZERO),
+        months=months,
+        members=members,
         tasks_open=counts["open"],
         tasks_overdue=counts["overdue"],
         tasks_due_soon=counts["due_soon"],

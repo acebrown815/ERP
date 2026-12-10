@@ -144,6 +144,10 @@ class Line:
     gross_revenue: Decimal = ZERO
     expenses: Decimal = ZERO
     paid: Decimal = ZERO
+    # A department manager's share (docs/department-managers-plan.md), included in formula_amount and calculated.
+    department_revenue: Decimal = ZERO
+    department_amount: Decimal = ZERO
+    department_version_ids: list[uuid.UUID] = field(default_factory=list)
 
     @property
     def status(self) -> str:
@@ -184,6 +188,67 @@ async def _adjustments(
     return out
 
 
+@dataclass
+class DepartmentShare:
+    revenue: Decimal = ZERO  # the departments' net revenue (never below zero per department)
+    amount: Decimal = ZERO
+    components: list[compensation.Component] = field(default_factory=list)
+    version_ids: list[uuid.UUID] = field(default_factory=list)
+
+
+async def department_shares(
+    session: AsyncSession, period: SalaryPeriod, manager_ids: list[uuid.UUID] | None
+) -> dict[uuid.UUID, DepartmentShare]:
+    """What each department manager earns on top of their own formula: for every topmost department they manage,
+    its share formula (at the version in effect on the period's last day) applied to the net revenue of everyone
+    under it, sub-departments included, except the manager. Sub-departments' managers earn on their own part too,
+    so shares stack (docs/department-managers-plan.md, decisions 1 and 4)."""
+    tree = await employees.department_tree(session)
+    managers = {d.manager_employee_id for d in tree.by_id.values() if d.manager_employee_id is not None}
+    if manager_ids is not None:
+        managers &= set(manager_ids)
+    if not managers:
+        return {}
+    plan = {m: [(d, tree.people_under(d.id) - {m}) for d in tree.topmost_managed(m)] for m in managers}
+    people = sorted(set().union(*(ids for parts in plan.values() for _, ids in parts)))
+    start, end = period.start_date, period.end_date
+    precision = (await settings.base_currency(session)).precision
+    gross = (
+        await attribution.employee_totals(session, date_from=start, date_to=end, employee_ids=people) if people else {}
+    )
+    spent = await expense_totals(session, date_from=start, date_to=end, employee_ids=people) if people else {}
+    net = {e: quantize(gross.get(e) or ZERO, precision) - quantize(spent.get(e) or ZERO, precision) for e in people}
+    formulas = await compensation.resolve_formulas(
+        session, {d.share_formula_id for parts in plan.values() for d, _ in parts if d.share_formula_id}, end
+    )
+    out: dict[uuid.UUID, DepartmentShare] = {}
+    for manager, parts in plan.items():
+        share = DepartmentShare()
+        for dept, ids in parts:
+            revenue = max(sum((net[e] for e in ids), ZERO), ZERO)
+            share.revenue += revenue
+            f = formulas.get(dept.share_formula_id) if dept.share_formula_id else None
+            if f is None:
+                share.components.append(
+                    compensation.Component(
+                        "department_share", f"{dept.name}: no department share formula", ZERO, basis=revenue
+                    )
+                )
+                continue
+            result = compensation.calculate(f.definition, revenue)
+            share.amount += result.formula_amount
+            share.version_ids.append(f.version_id)
+            for c in result.components:
+                share.components.append(
+                    compensation.Component(
+                        "department_share", f"{dept.name}: {c.label}", c.amount, basis=c.basis, rate=c.rate
+                    )
+                )
+        if share.revenue or share.components:
+            out[manager] = share
+    return out
+
+
 async def _live(
     session: AsyncSession, period: SalaryPeriod, employee_ids: list[uuid.UUID] | None
 ) -> dict[uuid.UUID, Line]:
@@ -192,9 +257,10 @@ async def _live(
     expenses = await expense_totals(session, date_from=start, date_to=end, employee_ids=employee_ids)
     formulas = await compensation.resolve(session, start=start, end=end, employee_ids=employee_ids)
     adjustments = await _adjustments(session, period.id, employee_ids)
+    shares = await department_shares(session, period, employee_ids)
     precision = (await settings.base_currency(session)).precision
     out = {}
-    for emp in set(revenue) | set(expenses) | set(formulas) | set(adjustments):
+    for emp in set(revenue) | set(expenses) | set(formulas) | set(adjustments) | set(shares):
         gross = quantize(revenue.get(emp) or ZERO, precision)
         spent = quantize(expenses.get(emp) or ZERO, precision)
         net = gross - spent
@@ -209,6 +275,10 @@ async def _live(
             result = compensation.calculate(
                 compensation.FormulaDefinition.model_validate({"rate_schedule": {"mode": "none"}}), basis, adj
             )
+        share = shares.get(emp) or DepartmentShare()
+        if share.components:  # the department part goes after the own formula, before the manual adjustments
+            own = [c for c in result.components if c.component != "adjustment"]
+            result.components = own + share.components + result.components[len(own) :]
         out[emp] = Line(
             period=period,
             employee_id=emp,
@@ -220,11 +290,14 @@ async def _live(
             formula_version_id=f.version_id if f else None,
             formula_version_no=f.version_no if f else None,
             rate=result.rate,
-            formula_amount=result.formula_amount,
+            formula_amount=result.formula_amount + share.amount,
             adjustments_total=result.adjustments_total,
-            calculated=result.amount,
+            calculated=result.amount + share.amount,
             components=_components(result),
             frozen=False,
+            department_revenue=quantize(share.revenue, precision),
+            department_amount=quantize(share.amount, precision),
+            department_version_ids=share.version_ids,
         )
     return out
 
@@ -257,6 +330,8 @@ async def _frozen(
             calculated=q(s.calculated_amount),
             components=s.breakdown,
             frozen=True,
+            department_revenue=q(s.department_revenue),
+            department_amount=q(s.department_amount),
         )
         for s in (await session.execute(stmt)).scalars()
     }
@@ -592,10 +667,16 @@ async def close_period(session: AsyncSession, *, actor_id: uuid.UUID, period_id:
             adjustments_total=x.adjustments_total,
             calculated_amount=x.calculated,
             breakdown=x.components,
+            department_revenue=x.department_revenue,
+            department_amount=x.department_amount,
         )
         for x in lines
     )
-    await compensation.lock_versions(session, [x.formula_version_id for x in lines if x.formula_version_id])
+    await compensation.lock_versions(
+        session,
+        [x.formula_version_id for x in lines if x.formula_version_id]
+        + [v for x in lines for v in x.department_version_ids],
+    )
     period.status = "closed"
     period.closed_at = datetime.now(UTC)
     period.closed_by = actor_id

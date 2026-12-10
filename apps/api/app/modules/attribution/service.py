@@ -1,4 +1,5 @@
 import uuid
+from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
@@ -313,11 +314,14 @@ async def for_payments(session: AsyncSession, payment_ids: list[uuid.UUID]) -> d
     return out
 
 
-def employee_shares(employee_id: uuid.UUID) -> Any:
-    """Subquery (payment_entry_id, amount_base): one employee's active share of split payments, either kind."""
+def employee_shares(employee_id: uuid.UUID | Collection[uuid.UUID]) -> Any:
+    """Subquery (payment_entry_id, amount_base): one employee's (or a group's, added up) active share of split
+    payments, either kind."""
+    ids = [employee_id] if isinstance(employee_id, uuid.UUID) else list(employee_id)
     return (
-        select(RevenueAllocation.payment_entry_id, RevenueAllocation.amount_base)
-        .where(RevenueAllocation.employee_id == employee_id, RevenueAllocation.status == "active")
+        select(RevenueAllocation.payment_entry_id, func.sum(RevenueAllocation.amount_base).label("amount_base"))
+        .where(RevenueAllocation.employee_id.in_(ids), RevenueAllocation.status == "active")
+        .group_by(RevenueAllocation.payment_entry_id)
         .subquery()
     )
 
@@ -332,10 +336,11 @@ async def has_allocations(session: AsyncSession, employee_id: uuid.UUID) -> bool
     return (await session.execute(stmt)).first() is not None
 
 
-def payment_ids_for_employee(employee_id: uuid.UUID) -> Any:
-    """Subquery: payments whose split credits `employee_id` (draft or active)."""
+def payment_ids_for_employee(employee_id: uuid.UUID | Collection[uuid.UUID]) -> Any:
+    """Subquery: payments whose split credits `employee_id`, or any of these employees (draft or active)."""
+    ids = [employee_id] if isinstance(employee_id, uuid.UUID) else list(employee_id)
     return select(RevenueAllocation.payment_entry_id).where(
-        RevenueAllocation.employee_id == employee_id, RevenueAllocation.status != "cancelled"
+        RevenueAllocation.employee_id.in_(ids), RevenueAllocation.status != "cancelled"
     )
 
 

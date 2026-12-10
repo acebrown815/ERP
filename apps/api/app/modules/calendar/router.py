@@ -334,7 +334,7 @@ async def workload(
         await projects.ensure_visible(session, user, "projects.read", await projects.get(session, project_id))
         people = list(await projects.team_ids(session, {project_id}))
     elif department_id:
-        if department_id != v.department_id and not user.can("employees.read", Scope.ALL):
+        if not v.in_my_teams(department_id) and not user.can("employees.read", Scope.ALL):
             raise Forbidden("You can only see your own team's workload")
         people = [e.id for e in await employees.active_in(session, department_id=department_id)]
     else:

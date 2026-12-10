@@ -56,7 +56,8 @@ export function defaultPeriod(periods: SalaryPeriod[] | undefined): SalaryPeriod
   return periods?.find((p) => p.is_current) ?? periods?.[0];
 }
 
-/** Revenue share, fixed, bonuses, caps and adjustments, adding up to the calculated salary. */
+/** Revenue share, fixed, bonuses, caps, a department manager's department share and adjustments, adding up to the
+ * calculated salary. */
 export function Breakdown({ components, total, className }: { components: SalaryComponent[]; total: string; className?: string }) {
   return (
     <table className={cn("w-full text-sm", className)}>
@@ -68,8 +69,11 @@ export function Breakdown({ components, total, className }: { components: Salary
           <tr key={i}>
             <td className="py-1">
               {c.label}
-              {c.component === "revenue_share" && c.basis && c.rate && (
+              {(c.component === "revenue_share" || c.component === "department_share") && c.basis && c.rate && (
                 <span className="text-muted-foreground"> · {formatAmount(c.basis)} × {formatRate(c.rate, 4)}</span>
+              )}
+              {c.component === "department_share" && c.basis && !c.rate && (
+                <span className="text-muted-foreground"> · department revenue {formatAmount(c.basis)}</span>
               )}
             </td>
             <td className="tabular py-1 text-right">{formatAmount(c.amount)}</td>

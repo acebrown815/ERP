@@ -121,8 +121,9 @@ export function PaymentEntryView({ entry }: { entry: PaymentEntry }) {
   const direction = entry.direction === "receive" ? "Received" : entry.direction === "pay" ? "Paid" : "Transferred";
   // Every payment with the All records scope; with Own records, only the ones they recorded themselves.
   const recordedByMe = entry.created_by === me.id;
-  const canCancel = can("payments.cancel", "all") || (can("payments.cancel") && recordedByMe);
-  const canAmend = can("payments.create") && (can("payments.cancel", "all") || (can("payments.cancel") && recordedByMe));
+  // A department manager cancels and amends their group's payments, as finance does the company's.
+  const canCancel = can("payments.cancel", "department") || (can("payments.cancel") && recordedByMe);
+  const canAmend = can("payments.create") && (can("payments.cancel", "department") || (can("payments.cancel") && recordedByMe));
   const canReconcile = can("payments.submit", "all");
 
   return (

@@ -1232,7 +1232,7 @@ Keyboard-friendly forms, skeleton loading, clear empty states, confirmations for
 
 ### 15.2 Permissions × scopes
 
-Each role grant has a scope: `own` (the user's own employee record), `project` (projects they manage or belong to), or `all`.
+Each role grant has a scope: `own` (the user's own employee record), `project` (projects they manage or belong to), or `all`. A fourth scope, `department` (own and project, plus everyone in the departments they manage and those people's projects), is never granted by a role: managing a department adds it ([department-managers-plan.md](department-managers-plan.md)).
 
 | Permission | Admin | Finance Mgr | Project Mgr | Employee |
 |---|---|---|---|---|

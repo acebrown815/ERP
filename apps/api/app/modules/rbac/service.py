@@ -5,7 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import Conflict, Forbidden, NotFound, ValidationFailed, field_error
 from app.modules.audit import api as audit
-from app.modules.rbac.defaults import DEFAULT_ROLES, RESTRICTED_GRANTS
+from app.modules.rbac.defaults import DEFAULT_ROLES, DEPARTMENT_MANAGER_GRANTS, RESTRICTED_GRANTS
 from app.modules.rbac.models import Role, RolePermission, UserRole
 from app.modules.rbac.permissions import PERMISSIONS, Scope
 
@@ -14,6 +14,15 @@ def restricted_grants() -> dict[str, Scope]:
     """What a hired manager, contractor or freelancer can do, whatever role their sign-in holds: see the projects
     they're connected to, manage those projects' tasks, and see their own payments."""
     return dict(RESTRICTED_GRANTS)
+
+
+def with_department_manager(grants: dict[str, Scope]) -> dict[str, Scope]:
+    """A department manager's grants: their roles', widened to the department scope where that's more."""
+    out = dict(grants)
+    for permission, scope in DEPARTMENT_MANAGER_GRANTS.items():
+        if permission not in out or scope.rank > out[permission].rank:
+            out[permission] = scope
+    return out
 
 
 async def effective_grants(session: AsyncSession, user_id: uuid.UUID) -> dict[str, Scope]:

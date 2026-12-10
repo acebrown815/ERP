@@ -1,0 +1,335 @@
+"""Department managers: nested departments, members-only access and the department share of salary
+(docs/department-managers-plan.md)."""
+
+import uuid
+from collections.abc import Iterator
+from datetime import date
+from decimal import Decimal
+
+import httpx
+import pytest
+
+from app.core import clock
+from app.core.db import SessionLocal
+from app.modules.employees import api as employees
+from tests.conftest import ClientFactory
+from tests.factories import category_id, customer, employee, receipt_body
+from tests.test_employee_payments import expense_body
+from tests.test_payments import PE, create_and_submit, idem
+from tests.test_salary import assign, board, default_formula, period
+
+API = "/api/v1"
+
+
+@pytest.fixture(autouse=True)
+def today() -> Iterator[None]:
+    clock.freeze(date(2026, 11, 10))
+    yield
+    clock.freeze(None)
+
+
+@pytest.fixture
+async def finance(client_as: ClientFactory):  # type: ignore[no-untyped-def]
+    return await client_as("finance_manager")
+
+
+async def flat_formula(admin: httpx.AsyncClient, name: str, rate: str) -> str:
+    res = await admin.post(
+        f"{API}/comp-formulas",
+        json={
+            "name": name,
+            "definition": {"rate_schedule": {"mode": "flat_tiers", "tiers": [{"from_revenue": "0", "rate": rate}]}},
+            "effective_from": "2026-01-01",
+        },
+    )
+    assert res.status_code == 201, res.text
+    return str(res.json()["id"])
+
+
+async def department(admin: httpx.AsyncClient, **body: str | None) -> dict:
+    res = await admin.post(f"{API}/departments", json=body)
+    assert res.status_code == 201, res.text
+    return dict(res.json())
+
+
+async def place(admin: httpx.AsyncClient, employee_id: str, department_id: str) -> None:
+    e = (await admin.get(f"{API}/employees/{employee_id}")).json()
+    res = await admin.patch(
+        f"{API}/employees/{employee_id}", json={"version": e["version"], "department_id": department_id}
+    )
+    assert res.status_code == 200, res.text
+
+
+async def credit(finance: httpx.AsyncClient, party: str, employee_id: str, amount: str) -> dict:
+    return await create_and_submit(
+        finance,
+        await receipt_body(party_id=party, amount=amount, allocations=[{"employee_id": employee_id, "percent": "100"}]),
+    )
+
+
+@pytest.fixture
+async def org(admin, finance, client_as: ClientFactory) -> dict:  # type: ignore[no-untyped-def]
+    """Engineering (manager Ana, 2% share) contains Backend (manager Ben, 3% share, member Cy). Dee is in Sales.
+    Everyone is on the provisional curve. Revenue this period: Ana 6,000, Ben 5,000, Cy 10,000, Dee 8,000."""
+    res = await admin.put(f"{API}/settings/salary-cycle", json={"salary_cycle_start_day": 25})
+    assert res.status_code == 200, res.text
+    ana_client, ben_client = await client_as("employee"), await client_as("employee")
+    ana = await employee("Ana", user_id=ana_client.user_id)  # type: ignore[attr-defined]
+    ben = await employee("Ben", user_id=ben_client.user_id)  # type: ignore[attr-defined]
+    cy, dee = await employee("Cy"), await employee("Dee")
+    curve = (await default_formula(admin))["id"]
+    for e in (ana, ben, cy, dee):
+        await assign(admin, e, curve)
+    two, three = await flat_formula(admin, "Department 2%", "0.02"), await flat_formula(admin, "Department 3%", "0.03")
+    eng = await department(admin, name="Engineering", manager_employee_id=ana, share_formula_id=two)
+    backend = await department(
+        admin, name="Backend", parent_id=eng["id"], manager_employee_id=ben, share_formula_id=three
+    )
+    sales = await department(admin, name="Sales")
+    await place(admin, ana, eng["id"])
+    await place(admin, ben, backend["id"])
+    await place(admin, cy, backend["id"])
+    await place(admin, dee, sales["id"])
+    party = await customer("Customer ABC")
+    for who, amount in ((ana, "6000.00"), (ben, "5000.00"), (cy, "10000.00"), (dee, "8000.00")):
+        await credit(finance, party, who, amount)
+    return {
+        "ana": ana,
+        "ben": ben,
+        "cy": cy,
+        "dee": dee,
+        "ana_client": ana_client,
+        "ben_client": ben_client,
+        "eng": eng["id"],
+        "backend": backend["id"],
+        "sales": sales["id"],
+        "two": two,
+    }
+
+
+async def test_department_tree_lists_managers_and_members(admin, org) -> None:  # type: ignore[no-untyped-def]
+    depts = {d["name"]: d for d in (await admin.get(f"{API}/departments")).json()}
+    assert depts["Backend"]["parent_id"] == org["eng"]
+    assert depts["Engineering"]["manager_name"] == "Ana"
+    assert depts["Engineering"]["share_formula_name"] == "Department 2%"
+    assert (depts["Engineering"]["members"], depts["Engineering"]["members_total"]) == (1, 3)
+    # Others see the tree and its managers, not what a manager is paid on it.
+    staff = await org["ben_client"].get(f"{API}/departments")
+    assert {d["name"]: d["share_formula_id"] for d in staff.json()}["Engineering"] is None
+
+
+async def test_manager_salary_adds_a_stacked_department_share(finance, org) -> None:  # type: ignore[no-untyped-def]
+    nov = await period(finance, "Nov 2026")
+    rows = await board(finance, nov["id"])
+    ana, ben, cy = rows["Ana"], rows["Ben"], rows["Cy"]
+    # Ana: 6,000 on the curve (626.67) + 2% of Ben's 5,000 and Cy's 10,000 (300.00).
+    assert (ana["revenue"], ana["department_revenue"], ana["department_amount"]) == ("6000.00", "15000.00", "300.00")
+    assert ana["calculated"] == "926.67"
+    assert [c["component"] for c in ana["components"]] == ["revenue_share", "department_share"]
+    assert ana["components"][1]["label"] == "Engineering: Revenue share"
+    # Ben: 5,000 on the curve (481.48) + 3% of Cy's 10,000 (300.00). Cy's revenue earns a share at both levels.
+    assert (ben["department_revenue"], ben["department_amount"], ben["calculated"]) == ("10000.00", "300.00", "781.48")
+    # Members' own salaries don't change.
+    assert (cy["department_amount"], cy["calculated"]) == ("0.00", "1370.37")
+
+
+async def test_closing_freezes_the_department_share(admin, finance, org) -> None:  # type: ignore[no-untyped-def]
+    clock.freeze(date(2026, 11, 30))
+    nov = await period(finance, "Nov 2026")
+    assert (await admin.post(f"{API}/salary-periods/{nov['id']}/close")).status_code == 200
+    # Changing the department's formula afterwards leaves the closed period as it was.
+    res = await admin.patch(f"{API}/departments/{org['eng']}", json={"share_formula_id": None})
+    assert res.status_code == 200 and res.json()["share_formula_id"] is None
+    ana = (await board(finance, nov["id"]))["Ana"]
+    assert (ana["frozen"], ana["department_amount"], ana["calculated"]) == (True, "300.00", "926.67")
+    # The formula version it used is locked.
+    detail = (await admin.get(f"{API}/comp-formulas/{org['two']}")).json()
+    assert detail["versions"][0]["is_locked"] is True
+
+
+async def test_manager_sees_only_their_members(org) -> None:  # type: ignore[no-untyped-def]
+    ana, ben = org["ana_client"], org["ben_client"]
+    me = (await ana.get(f"{API}/auth/me")).json()
+    assert me["permissions"]["salary.read"] == "department"
+    nov = await period(ana, "Nov 2026")
+    assert set(await board(ana, nov["id"])) == {"Ana", "Ben", "Cy"}  # the whole subtree
+    assert set(await board(ben, nov["id"])) == {"Ben", "Cy"}
+
+    listed = (await ana.get(f"{API}/employees")).json()["items"]
+    assert {e["full_name"] for e in listed} == {"Ana", "Ben", "Cy"}
+    assert (await ana.get(f"{API}/employees/{org['cy']}/salary")).status_code == 200
+    assert (await ana.get(f"{API}/employees/{org['cy']}/revenue")).status_code == 200
+    assert (await ana.get(f"{API}/employees/{org['dee']}/salary")).status_code == 404
+    assert (await ben.get(f"{API}/employees/{org['ana']}/salary")).status_code == 404  # not upward
+    assert (await ana.get(f"{API}/comp-assignments", params={"employee_id": org["cy"]})).status_code == 200
+    assert (await ana.get(f"{API}/comp-assignments", params={"employee_id": org["dee"]})).status_code == 403
+    assert (await ana.get(f"{API}/reports/employees/{org['cy']}/analysis")).status_code == 200
+    assert (await ana.get(f"{API}/reports/employees/{org['dee']}/analysis")).status_code == 404
+
+    # Members' payments, read-only; anyone else asked for still gives only their own.
+    cy_items = (await ana.get(PE, params={"employee_id": org["cy"]})).json()["items"]
+    assert [Decimal(i["amount"]) for i in cy_items] == [10000]
+    assert (await ana.get(f"{PE}/{cy_items[0]['id']}")).status_code == 200
+    dee_asked = (await ana.get(PE, params={"employee_id": org["dee"]})).json()["items"]
+    assert [Decimal(i["amount"]) for i in dee_asked] == [6000]
+
+    # Money stays with finance.
+    adj = await ana.post(
+        f"{API}/salary-periods/{nov['id']}/adjustments",
+        json={"employee_id": org["cy"], "kind": "bonus", "amount": "100", "reason": "Great month"},
+    )
+    assert adj.status_code == 403
+    assert (await ana.post(f"{API}/departments", json={"name": "Mine"})).status_code == 403
+
+
+async def test_access_ends_when_they_stop_managing(admin, org) -> None:  # type: ignore[no-untyped-def]
+    assert (
+        await admin.patch(f"{API}/departments/{org['backend']}", json={"manager_employee_id": None})
+    ).status_code == 200
+    ben = org["ben_client"]
+    me = (await ben.get(f"{API}/auth/me")).json()
+    assert me["permissions"]["salary.read"] == "own"
+    assert (await ben.get(f"{API}/employees/{org['cy']}/salary")).status_code == 404
+
+
+async def test_leave_and_weekly_reviews_go_to_the_nearest_manager(admin, org, client_as) -> None:  # type: ignore[no-untyped-def]
+    async with SessionLocal() as s:
+        cy = await employees.get(s, uuid.UUID(org["cy"]))
+        ben = await employees.get(s, uuid.UUID(org["ben"]))
+        assert (await employees.department_manager_of(s, cy)).full_name == "Ben"  # type: ignore[union-attr]
+        # Ben manages his own department, so his reviewer is the next manager up.
+        assert (await employees.department_manager_of(s, ben)).full_name == "Ana"  # type: ignore[union-attr]
+        assert {str(i) for i in await employees.direct_report_ids(s, ben.id)} == {org["cy"]}
+        assert {str(i) for i in await employees.direct_report_ids(s, uuid.UUID(org["ana"]))} == {org["ben"]}
+
+    # Cy asks for leave: both managers above may decide it, a manager elsewhere can't see it.
+    cy_client = await client_as("employee")
+    e = (await admin.get(f"{API}/employees/{org['cy']}")).json()
+    res = await admin.patch(
+        f"{API}/employees/{org['cy']}", json={"version": e["version"], "user_id": cy_client.user_id}
+    )
+    assert res.status_code == 200, res.text
+    req = await cy_client.post(
+        f"{API}/calendar/events",
+        json={
+            "title": "Holiday",
+            "event_type_category_id": await category_id("event_type", "leave"),
+            "all_day": True,
+            "start_date": "2026-11-16",
+            "end_date": "2026-11-17",
+        },
+    )
+    assert req.status_code == 201, req.text
+    for manager in (org["ben_client"], org["ana_client"]):
+        assert [p["title"] for p in (await manager.get(f"{API}/calendar/leave/pending")).json()] == ["Holiday"]
+    decided = await org["ben_client"].post(f"{API}/calendar/events/{req.json()['id']}/decision", json={"approve": True})
+    assert decided.status_code == 200 and decided.json()["status"] == "approved"
+
+
+async def test_department_rules(admin, org) -> None:  # type: ignore[no-untyped-def]
+    # No cycles.
+    res = await admin.patch(f"{API}/departments/{org['eng']}", json={"parent_id": org["backend"]})
+    assert res.status_code == 422 and "itself" in res.text
+    # Hires, contractors and freelancers can't manage; a manager can't become one.
+    contractor = await category_id("employment_type", "contractor")
+    e = (await admin.get(f"{API}/employees/{org['ben']}")).json()
+    res = await admin.patch(
+        f"{API}/employees/{org['ben']}", json={"version": e["version"], "employment_type_category_id": contractor}
+    )
+    assert res.status_code == 422 and "Backend" in res.text
+    # A department with members or sub-departments can't be deleted; an empty one can.
+    assert (await admin.delete(f"{API}/departments/{org['eng']}")).status_code == 409
+    empty = await department(admin, name="Empty")
+    assert (await admin.delete(f"{API}/departments/{empty['id']}")).status_code == 204
+
+
+async def test_manager_sees_and_records_their_groups_payments(finance, org) -> None:  # type: ignore[no-untyped-def]
+    ana = org["ana_client"]
+    # Without asking for anyone: the whole group's payments (Ana, Ben, Cy), not Dee's.
+    listed = (await ana.get(PE)).json()["items"]
+    assert sorted(Decimal(i["amount"]) for i in listed) == [5000, 6000, 10000]
+    totals = (await ana.get(f"{PE}/totals")).json()
+    assert Decimal(totals["received"]) == 21000
+    me = (await ana.get(f"{API}/auth/me")).json()
+    assert me["permissions"]["payments.create"] == "department"
+
+    party = (await finance.get(f"{API}/parties", params={"q": "Customer ABC"})).json()["items"][0]["id"]
+    # A receipt split between members: recorded and submitted like finance would.
+    split = await receipt_body(
+        party_id=party,
+        amount="1000.00",
+        allocations=[{"employee_id": org["ben"], "percent": "50"}, {"employee_id": org["cy"], "percent": "50"}],
+    )
+    done = await create_and_submit(ana, split)
+    assert done["status"] == "submitted"
+    # Someone outside the group: refused.
+    outside = await ana.post(
+        PE,
+        json=await receipt_body(
+            party_id=party, amount="500.00", allocations=[{"employee_id": org["dee"], "percent": "100"}]
+        ),
+    )
+    assert outside.status_code == 422 and "Dee" in outside.text
+    expense = await expense_body(employee_id=org["dee"])
+    assert (await ana.post(PE, json=expense)).status_code == 422
+    untagged = await ana.post(PE, json=await expense_body())
+    assert untagged.status_code == 422
+    tagged = await ana.post(PE, json=await expense_body(employee_id=org["cy"]))
+    assert tagged.status_code == 201, tagged.text
+    # Their own salary is finance's.
+    ana_party = (await finance.get(f"{API}/employees/{org['ana']}")).json()["party_id"]
+    own_salary = await ana.post(
+        PE,
+        json={
+            **await expense_body(),
+            "purpose_category_id": await category_id("payment_purpose", "employee_salary"),
+            "party_id": ana_party,
+            "category_id": None,
+        },
+    )
+    assert own_salary.status_code == 422
+    # Dee's payment can't be read, cancelled or amended.
+    dee_pay = next(i for i in (await finance.get(PE)).json()["items"] if Decimal(i["amount"]) == 8000)
+    assert (await ana.get(f"{PE}/{dee_pay['id']}")).status_code == 404
+    cancel = await ana.post(f"{PE}/{dee_pay['id']}/cancel", json={"reason": "Wrong amount"}, headers=idem())
+    assert cancel.status_code == 404
+
+
+async def test_manager_edits_members_records(org) -> None:  # type: ignore[no-untyped-def]
+    ana, ben = org["ana_client"], org["ben_client"]
+    cy = (await ana.get(f"{API}/employees/{org['cy']}")).json()
+    res = await ana.patch(f"{API}/employees/{org['cy']}", json={"version": cy["version"], "job_title": "Engineer"})
+    assert res.status_code == 200 and res.json()["job_title"] == "Engineer"
+    cy = res.json()
+    # Moving within their own departments only; sign-ins and employment type stay with administrators.
+    move = await ana.patch(f"{API}/employees/{org['cy']}", json={"version": cy["version"], "department_id": org["eng"]})
+    assert move.status_code == 200
+    cy = move.json()
+    assert (
+        await ana.patch(f"{API}/employees/{org['cy']}", json={"version": cy["version"], "department_id": org["sales"]})
+    ).status_code == 403
+    assert (
+        await ana.patch(f"{API}/employees/{org['cy']}", json={"version": cy["version"], "user_id": None})
+    ).status_code == 403
+    dee = await ana.get(f"{API}/employees/{org['dee']}")
+    assert dee.status_code == 404
+    assert (await ana.patch(f"{API}/employees/{org['dee']}", json={"version": 1, "job_title": "x"})).status_code == 404
+    ana_rec = await ben.get(f"{API}/employees/{org['ana']}")
+    assert ana_rec.status_code == 404  # not upward
+    me = (await ana.get(f"{API}/employees/me")).json()
+    assert (
+        await ana.patch(f"{API}/employees/{org['ana']}", json={"version": me["version"], "job_title": "Boss"})
+    ).status_code == 404
+
+
+async def test_group_dashboard(admin, org) -> None:  # type: ignore[no-untyped-def]
+    d = (await org["ana_client"].get(f"{API}/dashboard/department")).json()
+    assert d["departments"] == ["Engineering"]
+    assert (d["current"]["gross_revenue"], d["current"]["salary"]) == ("21000.00", "3078.52")  # 926.67+781.48+1370.37
+    assert Decimal(d["contribution"]) == Decimal("21000.00") - Decimal("3078.52")
+    assert [m["name"] for m in d["members"]] == ["Ana", "Cy", "Ben"]  # me first, then by net revenue
+    assert d["members"][0]["is_me"] and d["members"][1]["department"] == "Backend"
+    assert d["months"][-1]["label"] == "Nov 2026"
+    backend = (await org["ben_client"].get(f"{API}/dashboard/department")).json()
+    assert [m["name"] for m in backend["members"]] == ["Ben", "Cy"]
+    assert (await admin.get(f"{API}/dashboard/department")).status_code == 403

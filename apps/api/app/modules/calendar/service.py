@@ -56,9 +56,18 @@ class Viewer:
     employee_id: uuid.UUID | None
     department_id: uuid.UUID | None
     project_ids: set[uuid.UUID] | None  # None = all projects visible
+    # A department manager's: the departments they manage (sub-departments included) and the people in them.
+    managed_departments: frozenset[uuid.UUID] = frozenset()
+    team: frozenset[uuid.UUID] = frozenset()
 
     def can(self, permission: str, scope: Scope = Scope.OWN) -> bool:
         return self.user.can(permission, scope)
+
+    def in_my_teams(self, department_id: uuid.UUID | None) -> bool:
+        """Their own department, or one they manage."""
+        return department_id is not None and (
+            department_id == self.department_id or department_id in self.managed_departments
+        )
 
 
 async def viewer(session: AsyncSession, user: CurrentUser) -> Viewer:
@@ -66,7 +75,16 @@ async def viewer(session: AsyncSession, user: CurrentUser) -> Viewer:
     visible = (
         None if user.scope_for("projects.read") == Scope.ALL else await projects.visible_project_ids(session, user)
     )
-    return Viewer(user, own.id if own else None, own.department_id if own else None, visible)
+    managed: set[uuid.UUID] = set()
+    team: set[uuid.UUID] = set()
+    if own is not None and await employees.is_department_manager(session, own):
+        tree = await employees.department_tree(session)
+        for d in tree.topmost_managed(own.id):
+            managed |= tree.subtree(d.id)
+        team = tree.team(own.id)
+    return Viewer(
+        user, own.id if own else None, own.department_id if own else None, visible, frozenset(managed), frozenset(team)
+    )
 
 
 async def _event_type(session: AsyncSession, category_id: uuid.UUID | None) -> Any:
@@ -86,7 +104,7 @@ def _can_manage_scope(v: Viewer, event: CalendarEvent) -> bool:
         return event.owner_employee_id is not None and event.owner_employee_id == v.employee_id
     if event.scope == "team":
         scope = v.user.scope_for("calendar.manage.team")
-        return scope == Scope.ALL or (scope is not None and event.department_id == v.department_id)
+        return scope == Scope.ALL or (scope is not None and v.in_my_teams(event.department_id))
     if event.scope == "project":
         scope = v.user.scope_for("tasks.manage")
         member = v.project_ids is None or event.project_id in v.project_ids
@@ -98,7 +116,7 @@ async def can_see(session: AsyncSession, v: Viewer, event: CalendarEvent, attend
     if event.scope == "company":
         return True
     if event.scope == "team":
-        return v.can("employees.read", Scope.ALL) or event.department_id == v.department_id
+        return v.can("employees.read", Scope.ALL) or v.in_my_teams(event.department_id)
     if event.scope == "project":
         return v.project_ids is None or event.project_id in v.project_ids
     # personal: owner, attendees, managers; everyone sees leave (who is away is not private)
@@ -312,7 +330,7 @@ async def decide_leave(
     scope = v.user.scope_for("leave.approve")
     allowed = scope == Scope.ALL
     if scope is not None and not allowed and e.owner_employee_id:
-        team = await projects.team_ids(session, v.project_ids or set())
+        team = await projects.team_ids(session, v.project_ids or set()) | v.team
         allowed = e.owner_employee_id in team and e.owner_employee_id != v.employee_id
     if not allowed:
         raise Forbidden("You can't approve this leave")
@@ -356,7 +374,7 @@ async def pending_leave(session: AsyncSession, v: Viewer) -> list[CalendarEvent]
     )
     if scope == Scope.ALL:
         return rows
-    team = await projects.team_ids(session, v.project_ids or set())
+    team = await projects.team_ids(session, v.project_ids or set()) | v.team
     return [e for e in rows if e.owner_employee_id in team and e.owner_employee_id != v.employee_id]
 
 
@@ -494,7 +512,7 @@ async def feed(
                 raise ValidationFailed(
                     "Choose a team", errors=[field_error("department_id", "Choose a team", "required")]
                 )
-            if dept != v.department_id and not v.can("employees.read", Scope.ALL):
+            if not v.in_my_teams(dept) and not v.can("employees.read", Scope.ALL):
                 raise Forbidden("You can only see your own team's calendar")
             employee_ids = {e.id for e in await employees.active_in(session, department_id=dept)}
             department_ids = {dept}

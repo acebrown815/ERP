@@ -11,11 +11,14 @@ from enum import StrEnum
 class Scope(StrEnum):
     OWN = "own"
     PROJECT = "project"
+    # Own + project, plus everyone in the departments the user manages and their projects. Never granted through a
+    # role: managing a department gives it (DEPARTMENT_MANAGER_GRANTS; docs/department-managers-plan.md).
+    DEPARTMENT = "department"
     ALL = "all"
 
     @property
     def rank(self) -> int:
-        return {"own": 1, "project": 2, "all": 3}[self.value]
+        return {"own": 1, "project": 2, "department": 3, "all": 4}[self.value]
 
 
 @dataclass(frozen=True)

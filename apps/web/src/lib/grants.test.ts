@@ -18,3 +18,14 @@ describe("hasGrant", () => {
     expect(hasGrant(employee, "projects.read", "all")).toBe(false);
   });
 });
+
+describe("department scope", () => {
+  const manager = { "salary.read": "department" };
+
+  it("covers own and project, not everything", () => {
+    expect(hasGrant(manager, "salary.read")).toBe(true);
+    expect(hasGrant(manager, "salary.read", "project")).toBe(true);
+    expect(hasGrant(manager, "salary.read", "department")).toBe(true);
+    expect(hasGrant(manager, "salary.read", "all")).toBe(false);
+  });
+});

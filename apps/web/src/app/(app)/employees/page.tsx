@@ -20,7 +20,7 @@ import { Badge, Card } from "@/components/ui/misc";
 import { api, ApiError } from "@/lib/api";
 import { useServerSort } from "@/lib/server-sort";
 import { useDepartments, useEmployees } from "@/lib/queries";
-import { useCan } from "@/lib/session";
+import { useCan, useMe } from "@/lib/session";
 import type { Department, Employee, Page, User } from "@/lib/types";
 import { formatDate } from "@/lib/utils";
 
@@ -30,10 +30,27 @@ const STATUS: Record<string, { label: string; variant: "success" | "warning" | "
   terminated: { label: "Left", variant: "muted" },
 };
 
+/** Departments a manager manages, with everything under them: where they may move their members. */
+function managedDepartments(depts: Department[], managerId: string | undefined): Department[] {
+  if (!managerId) return [];
+  const ids = new Set(depts.filter((d) => d.manager_employee_id === managerId).map((d) => d.id));
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const d of depts) if (d.parent_id && ids.has(d.parent_id) && !ids.has(d.id)) { ids.add(d.id); grew = true; }
+  }
+  return depts.filter((d) => ids.has(d.id));
+}
+
 function EmployeeDialog({ employee, onClose }: { employee: Employee | null; onClose: () => void }) {
   const qc = useQueryClient();
   const can = useCan();
   const departments = useDepartments();
+  // A department manager editing a member: their details, not sign-in, employment type or hire status, and only
+  // within the departments they manage (the API enforces the same).
+  const limited = !can("employees.manage");
+  const mine = useQuery({ queryKey: ["employee", "me"], queryFn: () => api.get<Employee>("/employees/me"), enabled: limited, retry: false });
+  const deptChoices = limited ? managedDepartments(departments.data ?? [], mine.data?.id) : (departments.data ?? []);
   const users = useQuery({
     queryKey: ["users", "for-employee-link"],
     queryFn: async () => (await api.get<Page<User>>("/users", { page_size: 200 })).items,
@@ -64,11 +81,14 @@ function EmployeeDialog({ employee, onClose }: { employee: Employee | null; onCl
 
   const save = useMutation({
     mutationFn: () => {
-      const body = {
+      const details = {
         full_name: form.full_name, email: form.email || null, phone: form.phone || null, job_title: form.job_title || null,
-        department_id: form.department_id || null, employment_type_category_id: form.employment.category_id,
-        employment_type_other_text: form.employment.other_text || null, status: form.status, start_date: form.start_date,
-        end_date: form.end_date || null, notes: form.notes || null, is_hired_manager: form.is_hired_manager, reports_to_id: form.reports_to_id || null, ...(can("users.manage") ? { user_id: form.user_id } : {}),
+        department_id: form.department_id || null, status: form.status, start_date: form.start_date,
+        end_date: form.end_date || null, notes: form.notes || null, reports_to_id: form.reports_to_id || null,
+      };
+      const body = limited ? details : {
+        ...details, employment_type_category_id: form.employment.category_id,
+        employment_type_other_text: form.employment.other_text || null, is_hired_manager: form.is_hired_manager, ...(can("users.manage") ? { user_id: form.user_id } : {}),
       };
       return employee ? api.patch<Employee>(`/employees/${employee.id}`, { ...body, version: employee.version }) : api.post<Employee>("/employees", body);
     },
@@ -103,12 +123,14 @@ function EmployeeDialog({ employee, onClose }: { employee: Employee | null; onCl
           <FormField id="e_title" label="Job title"><Input id="e_title" value={form.job_title} onChange={(e) => set("job_title", e.target.value)} /></FormField>
           <FormField id="e_email" label="Email" error={errors.email}><Input id="e_email" type="email" value={form.email} onChange={(e) => set("email", e.target.value)} /></FormField>
           <FormField id="e_phone" label="Phone"><Input id="e_phone" value={form.phone} onChange={(e) => set("phone", e.target.value)} /></FormField>
-          <CategorySelect group="employment_type" label="Employment type" required value={form.employment} onChange={(v) => set("employment", v)}
-            error={errors.employment_type_category_id ?? errors.employment_type_other_text} />
+          {!limited && (
+            <CategorySelect group="employment_type" label="Employment type" required value={form.employment} onChange={(v) => set("employment", v)}
+              error={errors.employment_type_category_id ?? errors.employment_type_other_text} />
+          )}
           <FormField id="e_dept" label="Department">
             <Select id="e_dept" value={form.department_id} onChange={(e) => set("department_id", e.target.value)}>
-              <option value="">—</option>
-              {departments.data?.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+              {!limited && <option value="">—</option>}
+              {deptChoices.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
             </Select>
             {can("employees.manage") && (
               <div className="flex gap-2">
@@ -117,7 +139,7 @@ function EmployeeDialog({ employee, onClose }: { employee: Employee | null; onCl
               </div>
             )}
           </FormField>
-          <FormField id="e_manager" label="Reports to" error={errors.reports_to_id} hint="Their manager reviews their weekly reports. Empty: administrators do.">
+          <FormField id="e_manager" label="Reports to" error={errors.reports_to_id} hint="Their manager reviews their weekly reports. Empty: their department's manager does, else administrators.">
             <Select id="e_manager" value={form.reports_to_id} onChange={(e) => set("reports_to_id", e.target.value)}>
               <option value="">—</option>
               {staff.data?.filter((s) => s.id !== employee?.id && !s.is_hired_manager && (s.status !== "terminated" || s.id === form.reports_to_id))
@@ -137,7 +159,7 @@ function EmployeeDialog({ employee, onClose }: { employee: Employee | null; onCl
                 options={(users.data ?? []).map((u) => ({ value: u.id, label: u.full_name, hint: u.email }))} />
             </FormField>
           )}
-          <FormField id="e_hired" label="Hired manager" className="sm:col-span-2" error={errors.is_hired_manager}
+          {!limited && <FormField id="e_hired" label="Hired manager" className="sm:col-span-2" error={errors.is_hired_manager}
             hint="Someone an employee hires to help run a project. They only see projects they're selected on, whatever role their sign-in has. They're paid through project expenses and get no salary or revenue.">
             <label className="flex items-center gap-2 text-sm">
               <Checkbox id="e_hired" checked={form.is_hired_manager} onChange={(e) => set("is_hired_manager", e.target.checked)} /> This person is a hired manager
@@ -145,7 +167,7 @@ function EmployeeDialog({ employee, onClose }: { employee: Employee | null; onCl
             {form.is_hired_manager && !form.user_id && (
               <p role="status" className="text-xs font-medium text-warning">Link their sign-in account above, or they won&apos;t be able to see their projects.</p>
             )}
-          </FormField>
+          </FormField>}
           <FormField id="e_notes" label="Notes" className="sm:col-span-2"><Textarea id="e_notes" value={form.notes} onChange={(e) => set("notes", e.target.value)} /></FormField>
           <DialogFooter className="sm:col-span-2">
             <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
@@ -159,6 +181,7 @@ function EmployeeDialog({ employee, onClose }: { employee: Employee | null; onCl
 
 export default function EmployeesPage() {
   const can = useCan();
+  const me = useMe();
   const departments = useDepartments();
   const types = useCategories("employment_type", true);
   const [page, setPage] = useState(1);
@@ -196,13 +219,15 @@ export default function EmployeesPage() {
       { accessorKey: "start_date", header: "Started", cell: ({ row }) => formatDate(row.original.start_date) },
       { accessorKey: "status", header: "Status", cell: ({ row }) => <Badge variant={STATUS[row.original.status]?.variant}>{STATUS[row.original.status]?.label}</Badge> },
       { id: "user", header: "Sign-in", accessorFn: (e) => !!e.user_id, cell: ({ row }) => (row.original.user_id ? <Badge variant="outline">Linked</Badge> : row.original.is_hired_manager ? <Badge variant="warning" className="whitespace-nowrap">Not linked</Badge> : <span className="text-xs text-muted-foreground">—</span>) },
-      ...(can("employees.manage")
-        ? [{ id: "edit", header: "", cell: ({ row }: { row: { original: Employee } }) => (
-            <Button variant="ghost" size="sm" onClick={() => setDialog({ employee: row.original })}>Edit</Button>
-          ) } as ColumnDef<Employee, unknown>]
+      // Administrators edit anyone; a department manager edits their members (not themselves).
+      ...(can("employees.manage") || can("employees.read", "department")
+        ? [{ id: "edit", header: "", cell: ({ row }: { row: { original: Employee } }) =>
+            can("employees.manage") || row.original.user_id !== me.id ? (
+              <Button variant="ghost" size="sm" onClick={() => setDialog({ employee: row.original })}>Edit</Button>
+            ) : null } as ColumnDef<Employee, unknown>]
         : []),
     ],
-    [can, departments.data, types.data],
+    [can, departments.data, types.data, me.id],
   );
 
   return (

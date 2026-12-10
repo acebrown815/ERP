@@ -19,6 +19,7 @@ from app.modules.attribution import api as attribution
 from app.modules.auth.api import CurrentUser, require, require_any
 from app.modules.employees import api as employees
 from app.modules.parties import api as parties_api
+from app.modules.payments import group as group_rules
 from app.modules.payments import own as own_rules
 from app.modules.payments import service
 from app.modules.payments.models import PaymentAccount, PaymentEntry
@@ -365,9 +366,10 @@ async def _allocations_out(
     ]
 
 
-async def _own_employee(session: AsyncSession, user: CurrentUser) -> Any:
-    """None when the user reads every payment; otherwise their employee record, the only one whose payments
-    (revenue split to them, salary paid to them, expenses tagged to or shared with them) they may see."""
+async def _own_employee(session: AsyncSession, user: CurrentUser, employee_id: uuid.UUID | None = None) -> Any:
+    """None when the user reads every payment; otherwise the employee record whose payments (revenue split to
+    them, salary paid to them, expenses tagged to or shared with them) they may see: their own, or, when they ask
+    for one, a member of a department they manage (docs/department-managers-plan.md)."""
     own = await employees.for_user(session, user.id)
     if own is not None and user.restricted:  # whatever role they were given
         return own
@@ -375,7 +377,38 @@ async def _own_employee(session: AsyncSession, user: CurrentUser) -> Any:
         return None
     if own is None:
         raise NotFound("Your user is not linked to an employee record")
-    return own
+    if employee_id is not None and employee_id != own.id and employee_id in await _team(session, user):
+        return await employees.get(session, employee_id)
+    return own  # anyone else asked for: still only their own
+
+
+async def _team(session: AsyncSession, user: CurrentUser) -> set[uuid.UUID]:
+    """The department members whose payments this user may see."""
+    if user.restricted or user.scope_for("salary.read") != Scope.DEPARTMENT:
+        return set()
+    return await employees.team_ids_for_user(session, user.id)
+
+
+async def _group(session: AsyncSession, user: CurrentUser, own: Any) -> list[Any] | None:
+    """A department manager's group (them and their members), whose payments they see together; None for others."""
+    team = await _team(session, user)
+    return [own, *await employees.by_ids(session, sorted(team))] if team else None
+
+
+async def _scope(
+    session: AsyncSession, user: CurrentUser, employee_id: uuid.UUID | None
+) -> tuple[Any, uuid.UUID | None, list[tuple[uuid.UUID, uuid.UUID]] | None, set[uuid.UUID] | None]:
+    """Whose payments a list shows: (own record or None, one employee, a group's (employee, party) pairs, the
+    employees whose shares show). Finance: everything. An employee: theirs. A department manager: their group's,
+    or one member's when asked for."""
+    own = await _own_employee(session, user, employee_id)
+    if not own:
+        return None, employee_id, None, None
+    if employee_id is None and own.user_id == user.id and not user.restricted:
+        group = await _group(session, user, own)
+        if group:
+            return own, None, [(e.id, e.party_id) for e in group], {e.id for e in group}
+    return own, own.id, None, {own.id}
 
 
 def _for_viewer(out: EntryOut, user: CurrentUser) -> EntryOut:
@@ -383,7 +416,7 @@ def _for_viewer(out: EntryOut, user: CurrentUser) -> EntryOut:
 
 
 async def _entry_out(
-    session: AsyncSession, pe: PaymentEntry, *, refresh: bool = False, only_employee: uuid.UUID | None = None
+    session: AsyncSession, pe: PaymentEntry, *, refresh: bool = False, only_employees: set[uuid.UUID] | None = None
 ) -> EntryOut:
     if refresh:  # after a write: return stored values (database scale), not in-memory ones
         await session.flush()
@@ -395,7 +428,9 @@ async def _entry_out(
     periods = await lookup.resolve(session, "salary_period", [pe.salary_period_id])
     employee_names = await lookup.resolve(session, "employee", [pe.employee_id])
     rows = [
-        r for r in await attribution.for_payment(session, pe.id) if not only_employee or r.employee_id == only_employee
+        r
+        for r in await attribution.for_payment(session, pe.id)
+        if only_employees is None or r.employee_id in only_employees
     ]
     return out.model_copy(
         update={
@@ -406,13 +441,15 @@ async def _entry_out(
             "salary_period_label": periods.get(pe.salary_period_id) if pe.salary_period_id else None,
             "employee_name": employee_names.get(pe.employee_id) if pe.employee_id else None,
             "allocations": await _allocations_out(session, rows),
-            "my_share": rows[0].amount_base if only_employee and rows else None,
+            "my_share": sum((r.amount_base or Decimal(0) for r in rows), Decimal(0))
+            if only_employees and rows
+            else None,
         }
     )
 
 
 async def _entries_out(
-    session: AsyncSession, entries: list[PaymentEntry], *, only_employee: uuid.UUID | None = None
+    session: AsyncSession, entries: list[PaymentEntry], *, only_employees: set[uuid.UUID] | None = None
 ) -> list[EntryOut]:
     """List pages: the same as _entry_out, with every name and split loaded in a handful of queries."""
     parties = await lookup.resolve(session, "party", (e.party_id for e in entries))
@@ -438,7 +475,7 @@ async def _entries_out(
                 status=a.status,
             )
             for a in splits.get(e.id, [])
-            if not only_employee or a.employee_id == only_employee  # not colleagues' shares
+            if only_employees is None or a.employee_id in only_employees  # not colleagues' shares
         ]
         out.append(
             EntryOut.model_validate(e).model_copy(
@@ -450,7 +487,9 @@ async def _entries_out(
                     "salary_period_label": periods.get(e.salary_period_id) if e.salary_period_id else None,
                     "employee_name": people.get(e.employee_id) if e.employee_id else None,
                     "allocations": allocations,
-                    "my_share": allocations[0].amount if only_employee and allocations else None,
+                    "my_share": sum((a.amount or Decimal(0) for a in allocations), Decimal(0))
+                    if only_employees and allocations
+                    else None,
                 }
             )
         )
@@ -561,9 +600,7 @@ async def list_entries(
     user: CurrentUser = ReadOwnPayments,
     session: AsyncSession = Depends(get_session),
 ) -> Any:
-    own = await _own_employee(session, user)
-    if own:
-        employee_id = own.id
+    own, employee_id, group, only = await _scope(session, user, employee_id)
     if user.restricted:  # Only money that has actually been paid to them.
         status, party_id, payment_account_id, account_ids = "submitted", own.party_id, None, None
     employee_party_id = (await employees.get(session, employee_id)).party_id if employee_id else None
@@ -571,6 +608,7 @@ async def list_entries(
         account_ids=await _ledger_accounts(session, account_ids),
         employee_id=employee_id,
         employee_party_id=employee_party_id,
+        group=group,
         status=status,
         direction=direction,
         party_id=party_id,
@@ -594,7 +632,7 @@ async def list_entries(
         splits: dict[uuid.UUID, list[str]] = {}
         for r in rows:
             allocations = [
-                a for a in await attribution.for_payment(session, r.id) if not own or a.employee_id == own.id
+                a for a in await attribution.for_payment(session, r.id) if only is None or a.employee_id in only
             ]
             if allocations:
                 names = await lookup.resolve(session, "employee", (a.employee_id for a in allocations))
@@ -606,16 +644,12 @@ async def list_entries(
                 ]
         tagged = await lookup.resolve(session, "employee", (r.employee_id for r in rows))
         # Employee view: what each payment means for them (their share of a split one).
-        mine = (
-            {
-                r.id: a.amount_base
-                for r in rows
-                for a in await attribution.for_payment(session, r.id)
-                if a.employee_id == own.id
-            }
-            if own
-            else {}
-        )
+        mine: dict[uuid.UUID, Decimal] = {}
+        if only is not None:
+            for r in rows:
+                for a in await attribution.for_payment(session, r.id):
+                    if a.employee_id in only:
+                        mine[r.id] = mine.get(r.id, Decimal(0)) + (a.amount_base or Decimal(0))
         header = [
             "number",
             "posting_date",
@@ -667,9 +701,7 @@ async def list_entries(
         )
     rows, total = await paginate(session, stmt, params)
     return Page(
-        items=[
-            _for_viewer(o, user) for o in await _entries_out(session, list(rows), only_employee=own.id if own else None)
-        ],
+        items=[_for_viewer(o, user) for o in await _entries_out(session, list(rows), only_employees=only)],
         total=total,
         page=params.page,
         page_size=params.page_size,
@@ -705,9 +737,7 @@ async def entry_totals(
     session: AsyncSession = Depends(get_session),
 ) -> EntryTotalsOut:
     """Totals for the same filters as the list (what an employee or an account moved)."""
-    own = await _own_employee(session, user)
-    if own:
-        employee_id = own.id
+    own, employee_id, group, only = await _scope(session, user, employee_id)
     if user.restricted:
         status, party_id, payment_account_id, account_ids = "submitted", own.party_id, None, None
     employee_party_id = (await employees.get(session, employee_id)).party_id if employee_id else None
@@ -715,6 +745,7 @@ async def entry_totals(
         account_ids=await _ledger_accounts(session, account_ids),
         employee_id=employee_id,
         employee_party_id=employee_party_id,
+        group=group,
         status=status,
         direction=direction,
         party_id=party_id,
@@ -729,7 +760,7 @@ async def entry_totals(
         # Searching a hidden field would let a hire guess what it says.
         search_description=not (user.restricted),
     )
-    t = await service.totals(session, stmt, share_of=own.id if own else None)
+    t = await service.totals(session, stmt, share_of=only)
     return EntryTotalsOut(**t, base_currency=(await settings.base_currency(session)).code)
 
 
@@ -845,11 +876,19 @@ async def get_entry(
 ) -> EntryOut:
     pe = await service.get(session, pe_id)
     own = await _own_employee(session, user)
-    if own and not await service.involves(session, pe.id, employee_id=own.id, employee_party_id=own.party_id):
-        raise NotFound("Payment entry not found")
+    only: set[uuid.UUID] | None = None
+    if own:
+        # Their own payments; a department manager also sees their group's, with the group's shares.
+        people = [own, *await employees.by_ids(session, sorted(await _team(session, user)))]
+        about = [
+            e for e in people if await service.involves(session, pe.id, employee_id=e.id, employee_party_id=e.party_id)
+        ]
+        if not about:
+            raise NotFound("Payment entry not found")
+        only = {e.id for e in people} if len(people) > 1 else {own.id}
     if user.restricted and (pe.status != "submitted" or pe.party_id != own.party_id):
         raise NotFound("Payment entry not found")
-    return _for_viewer(await _entry_out(session, pe, only_employee=own.id if own else None), user)
+    return _for_viewer(await _entry_out(session, pe, only_employees=only), user)
 
 
 @router.post("/payment-entries", response_model=EntryOut, status_code=201)
@@ -868,6 +907,8 @@ async def create_entry(
         )
         if own_only:
             await own_rules.enforce(session, user, pe)
+        elif group_rules.for_group(user):
+            await group_rules.check(session, user, pe)
         return await _entry_out(session, pe, refresh=True)
 
     return await run_idempotent(request, session, user.id, body.model_dump(mode="json"), action, status_code=201)
@@ -881,8 +922,11 @@ async def update_entry(
     session: AsyncSession = Depends(get_session),
 ) -> EntryOut:
     own_only = own_rules.records_own_only(user)
+    group = group_rules.for_group(user)
     if own_only:
         await own_rules.recorded_by_them(session, user, await service.get(session, pe_id))
+    elif group:
+        await group_rules.ensure_in_group(session, user, await service.get(session, pe_id))
     changes = body.model_dump(exclude_unset=True, exclude={"version", "allocations"})
     splits = [r.to_service() for r in body.allocations] if body.allocations is not None else None
     pe = await service.update_draft(
@@ -895,6 +939,8 @@ async def update_entry(
     )
     if own_only:
         await own_rules.enforce(session, user, pe)
+    elif group:
+        await group_rules.check(session, user, pe)
     await session.commit()
     return await _entry_out(session, pe, refresh=True)
 
@@ -907,6 +953,8 @@ async def delete_entry(
 ) -> Response:
     if own_rules.records_own_only(user):
         await own_rules.recorded_by_them(session, user, await service.get(session, pe_id))
+    elif group_rules.for_group(user):
+        await group_rules.ensure_in_group(session, user, await service.get(session, pe_id))
     await service.delete_draft(session, actor_id=user.id, pe_id=pe_id)
     await session.commit()
     return Response(status_code=204)
@@ -920,7 +968,11 @@ async def submit_entry(
     session: AsyncSession = Depends(get_session),
 ) -> Any:
     async def action() -> EntryOut:
-        if own_rules.own_scope(user, "payments.submit"):  # an employee submitting what they recorded
+        if group_rules.for_group(user, "payments.submit"):  # a manager submitting their group's payment
+            pe = await service.get(session, pe_id, lock=True)
+            await group_rules.ensure_in_group(session, user, pe)
+            await group_rules.check(session, user, pe)
+        elif own_rules.own_scope(user, "payments.submit"):  # an employee submitting what they recorded
             pe = await service.get(session, pe_id, lock=True)
             await own_rules.recorded_by_them(session, user, pe)
             if own_rules.records_own_only(user):
@@ -939,7 +991,9 @@ async def cancel_entry(
     session: AsyncSession = Depends(get_session),
 ) -> Any:
     async def action() -> EntryOut:
-        if own_rules.own_scope(user, "payments.cancel"):
+        if group_rules.for_group(user, "payments.cancel"):
+            await group_rules.ensure_in_group(session, user, await service.get(session, pe_id))
+        elif own_rules.own_scope(user, "payments.cancel"):
             await own_rules.recorded_by_them(session, user, await service.get(session, pe_id))
         pe = await service.cancel(session, actor_id=user.id, pe_id=pe_id, reason=body.reason)
         return await _entry_out(session, pe, refresh=True)
@@ -955,11 +1009,16 @@ async def amend_entry(
 ) -> EntryOut:
     if not user.can("payments.create"):
         raise Forbidden("Requires permission payments.create")
-    if own_rules.own_scope(user, "payments.cancel") or own_rules.records_own_only(user):
+    group = group_rules.for_group(user, "payments.cancel")
+    if group:
+        await group_rules.ensure_in_group(session, user, await service.get(session, pe_id))
+    elif own_rules.own_scope(user, "payments.cancel") or own_rules.records_own_only(user):
         await own_rules.recorded_by_them(session, user, await service.get(session, pe_id))
     pe = await service.amend(session, actor_id=user.id, pe_id=pe_id)
     if own_rules.records_own_only(user):  # the corrected copy follows the same rules
         await own_rules.enforce(session, user, pe)
+    elif group:
+        await group_rules.check(session, user, pe)
     await session.commit()
     return await _entry_out(session, pe)
 

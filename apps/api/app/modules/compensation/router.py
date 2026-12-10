@@ -272,9 +272,9 @@ async def list_assignments(
     session: AsyncSession = Depends(get_session),
 ) -> Any:
     if user.scope_for("comp_formulas.read") != Scope.ALL:
-        own = await employees.for_user(session, user.id)
-        if own is None or employee_id != own.id:
-            raise Forbidden("You can only see your own salary formula")
+        visible = await employees.visible_ids(session, user, "comp_formulas.read") or set()
+        if employee_id is None or employee_id not in visible:
+            raise Forbidden("You can only see your own salary formula, and your department members'")
     rows = await service.list_assignments(session, employee_id=employee_id, formula_id=formula_id)
     return await _assignments_out(session, rows)
 

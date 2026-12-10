@@ -1,4 +1,5 @@
 import uuid
+from collections.abc import Collection
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
@@ -282,6 +283,7 @@ def list_stmt(
     employee_id: uuid.UUID | None = None,
     employee_party_id: uuid.UUID | None = None,
     account_ids: list[uuid.UUID] | None = None,
+    group: Collection[tuple[uuid.UUID, uuid.UUID]] | None = None,
     search_description: bool = True,
     task_id: uuid.UUID | None = None,
 ) -> Select[PaymentEntry]:
@@ -295,6 +297,16 @@ def list_stmt(
         if employee_party_id:
             who.append(PaymentEntry.party_id == employee_party_id)
         stmt = stmt.where(or_(*who))
+    if group is not None:
+        # Everything about anyone in a department manager's group: (employee id, their party id) pairs.
+        ids = [e for e, _ in group]
+        stmt = stmt.where(
+            or_(
+                PaymentEntry.employee_id.in_(ids),
+                PaymentEntry.id.in_(attribution.payment_ids_for_employee(ids)),
+                PaymentEntry.party_id.in_([p for _, p in group]),
+            )
+        )
     for col, value in (
         (PaymentEntry.status, status),
         (PaymentEntry.direction, direction),
@@ -863,7 +875,7 @@ async def employee_project_totals(
 
 
 async def totals(
-    session: AsyncSession, stmt: Select[PaymentEntry], *, share_of: uuid.UUID | None = None
+    session: AsyncSession, stmt: Select[PaymentEntry], *, share_of: uuid.UUID | Collection[uuid.UUID] | None = None
 ) -> dict[str, Any]:
     """Count and base-currency totals of a filtered list (submitted entries only count toward money).
     With `share_of`: a payment split between employees counts with that employee's share only."""

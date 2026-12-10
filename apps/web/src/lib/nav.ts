@@ -196,6 +196,7 @@ export const NAV: NavSection[] = [
     icon: Users,
     items: [
       { label: "Directory", href: "/employees", icon: IdCard, anyOf: ["employees.read"], hideForHire: true },
+      { label: "Departments", href: "/employees/departments", icon: Network, anyOf: ["employees.read"], hideForHire: true },
       { label: "Hired Managers", href: "/employees/hired-managers", icon: UserRoundCheck, anyOf: ["hired_managers.read"] },
       { label: "Revenue Contributions", href: "/employees/revenue", icon: TrendingUp, anyOf: ["revenue.read"] },
       { label: "Salary", href: "/employees/salary", icon: Banknote, anyOf: ["salary.read"] },

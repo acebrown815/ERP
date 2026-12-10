@@ -30,13 +30,16 @@ PARTY_KINDS = {"receive": ("customer", "other"), "pay": ("supplier", "other")}
 
 
 def records_own_only(user: CurrentUser) -> bool:
-    """Someone who may record payments only as their own (finance records anyone's)."""
-    return user.can("payments.create") and not user.can("payments.create", Scope.ALL)
+    """Someone who may record payments only as their own (finance records anyone's, a department manager their
+    group's: payments/group.py)."""
+    scope = user.scope_for("payments.create")
+    return scope is not None and scope.rank < Scope.DEPARTMENT.rank
 
 
 def own_scope(user: CurrentUser, permission: str) -> bool:
     """Granted only for their own records: limited to the payments they recorded themselves."""
-    return not user.can(permission, Scope.ALL)
+    scope = user.scope_for(permission)
+    return scope is None or scope.rank < Scope.DEPARTMENT.rank
 
 
 async def employee_of(session: AsyncSession, user: CurrentUser) -> Any:

@@ -189,7 +189,10 @@ export function PaymentEntryEditor({ entry, salary }: { entry?: PaymentEntry; sa
     setForm((f) => ({ ...f, [key]: value, ...(key === "project_id" && value !== f.project_id ? { task_id: null } : {}) }));
   // An employee recording their own payment: a receipt credited to them, or an expense tagged to them. The API
   // applies the same rules whatever is sent (apps/api/app/modules/payments/own.py); this only keeps the form simple.
-  const ownOnly = can("payments.create") && !can("payments.create", "all");
+  const ownOnly = can("payments.create") && !can("payments.create", "department");
+  // A department manager recording their group's payments: the finance form, for the people in their group (the
+  // API checks everyone the payment is about: apps/api/app/modules/payments/group.py). No ledger accounts or transfers.
+  const groupOnly = can("payments.create", "department") && !can("payments.create", "all");
 
   const employees = useEmployees();
   const [prefilled, setPrefilled] = useState(false);
@@ -373,8 +376,8 @@ export function PaymentEntryEditor({ entry, salary }: { entry?: PaymentEntry; sa
             <CardTitle>Payment</CardTitle>
           </CardHeader>
           <CardContent className="flex flex-col gap-5">
-            <div role="radiogroup" aria-label="Direction" className={cn("grid gap-2", ownOnly ? "grid-cols-2" : "grid-cols-3")}>
-              {DIRECTIONS.filter((d) => !ownOnly || d.value !== "internal_transfer").map((d) => (
+            <div role="radiogroup" aria-label="Direction" className={cn("grid gap-2", ownOnly || groupOnly ? "grid-cols-2" : "grid-cols-3")}>
+              {DIRECTIONS.filter((d) => !(ownOnly || groupOnly) || d.value !== "internal_transfer").map((d) => (
                 <button
                   key={d.value}
                   type="button"
@@ -441,7 +444,7 @@ export function PaymentEntryEditor({ entry, salary }: { entry?: PaymentEntry; sa
                 error={errors.party_id}
                 hint={purpose?.system_key === "employee_salary" ? "Salary payments go to an employee." : undefined}
               >
-                {ownOnly ? (
+                {ownOnly || (groupOnly && purpose?.system_key !== "employee_salary") ? (
                   <PartyChoicePicker
                     id="party"
                     direction={form.direction === "receive" ? "receive" : "pay"}
@@ -612,7 +615,7 @@ export function PaymentEntryEditor({ entry, salary }: { entry?: PaymentEntry; sa
                 onChange={(v) => set("category", v)}
                 error={categoryError}
               />
-              {!ownOnly && (
+              {!ownOnly && !groupOnly && (
               <FormField
                 id="counter_account"
                 label={form.direction === "receive" ? "Income account" : "Expense account"}
@@ -652,7 +655,7 @@ export function PaymentEntryEditor({ entry, salary }: { entry?: PaymentEntry; sa
                 </p>
               )}
               {!ownOnly && form.direction === "pay" && purpose?.system_key !== "employee_salary" && !splitPicked && (
-                <FormField id="employee" label="Employee (optional tag)" hint="Lowers this employee's salary. To share the cost between several people for reports, leave empty and use the expense split below.">
+                <FormField id="employee" label={groupOnly ? "Employee" : "Employee (optional tag)"} hint={groupOnly ? "Someone in your group: it lowers their salary. Or leave empty and split it between people in your group below." : "Lowers this employee's salary. To share the cost between several people for reports, leave empty and use the expense split below."}>
                   <EmployeePicker id="employee" excludeHires value={form.employee_id} onChange={(v) => set("employee_id", v)} />
                 </FormField>
               )}

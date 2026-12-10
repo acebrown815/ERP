@@ -111,6 +111,10 @@ async def reviewer_user_ids(session: AsyncSession, employee: employees.Employee)
         manager = await employees.get(session, employee.reports_to_id)
         if manager.user_id and manager.status != "terminated":
             return {manager.user_id}
+    else:  # no "Reports to": their department's manager (docs/department-managers-plan.md, decision 5)
+        dept_manager = await employees.department_manager_of(session, employee)
+        if dept_manager is not None and dept_manager.user_id:
+            return {dept_manager.user_id}
     return await rbac.user_ids_with(session, "work_reports.review") - {employee.user_id}
 
 

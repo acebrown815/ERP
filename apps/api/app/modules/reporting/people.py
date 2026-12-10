@@ -12,13 +12,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import lookup
 from app.core.db import get_session
-from app.core.errors import NotFound
+from app.core.errors import Forbidden, NotFound
 from app.modules.attribution import api as attribution
-from app.modules.auth.api import CurrentUser, require
+from app.modules.auth.api import CurrentUser, require, require_any
 from app.modules.employees import api as employees
 from app.modules.parties import api as parties
 from app.modules.payments import api as payments
 from app.modules.projects import api as projects
+from app.modules.rbac.api import Scope
 from app.modules.reporting import findings
 from app.modules.reporting.periods import ZERO, PeriodCol, bucketer, pct, recent_periods
 from app.modules.reporting.watchlist import INACTIVE_DAYS, HistoryOut, _floor, analyse, windows
@@ -151,9 +152,17 @@ async def _projects(
 
 @router.get("/reports/employees/{employee_id}/analysis", response_model=EmployeeAnalysisOut)
 async def employee_analysis(
-    employee_id: uuid.UUID, _: CurrentUser = Report, session: AsyncSession = Depends(get_session)
+    employee_id: uuid.UUID,
+    user: CurrentUser = Depends(require_any("reports.financial", "salary.read")),
+    session: AsyncSession = Depends(get_session),
 ) -> EmployeeAnalysisOut:
-    """One employee in depth: their months, what their revenue depends on, and what the Watchlist said about them."""
+    """One employee in depth: their months, what their revenue depends on, and what the Watchlist said about them.
+    For finance, and for a department manager about their members (docs/department-managers-plan.md)."""
+    if not user.can("reports.financial"):
+        if user.scope_for("salary.read") != Scope.DEPARTMENT:
+            raise Forbidden("Requires permission reports.financial")
+        if employee_id not in await employees.team_ids_for_user(session, user.id):
+            raise NotFound("Employee not found")
     person = await employees.get(session, employee_id)
     base = (await settings.base_currency(session)).code
     today = await settings.today(session)

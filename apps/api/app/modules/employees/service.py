@@ -1,4 +1,5 @@
 import uuid
+from dataclasses import dataclass
 from datetime import date
 from typing import Any
 
@@ -263,6 +264,20 @@ async def update(
         await _check_hire_change(session, employee)
     for k in EDITABLE:
         setattr(employee, k, merged[k])
+    if await is_restricted(session, employee):
+        managed = await session.execute(select(Department.name).where(Department.manager_employee_id == employee.id))
+        names_ = sorted(managed.scalars())
+        if names_:
+            raise ValidationFailed(
+                "Manages a department",
+                errors=[
+                    field_error(
+                        "employment_type_category_id",
+                        f"Choose another manager for {', '.join(names_)} first: hires, contractors and freelancers "
+                        "can't manage a department",
+                    )
+                ],
+            )
     employee.version += 1
     employee.updated_by = actor_id
     # Keep the financial party in sync with the person's name and contact details.
@@ -413,12 +428,87 @@ async def list_departments(session: AsyncSession) -> list[Department]:
     return list((await session.execute(select(Department).order_by(func.lower(Department.name)))).scalars())
 
 
-async def create_department(session: AsyncSession, *, actor_id: uuid.UUID, name: str) -> Department:
-    if (
-        await session.execute(select(Department.id).where(func.lower(Department.name) == name.strip().lower()))
-    ).first():
+DEPARTMENT_FIELDS = ("name", "parent_id", "manager_employee_id", "share_formula_id")
+
+
+def _department_snapshot(d: Department) -> dict[str, Any]:
+    return {k: getattr(d, k) for k in DEPARTMENT_FIELDS}
+
+
+async def get_department(session: AsyncSession, department_id: uuid.UUID) -> Department:
+    dept = await session.get(Department, department_id)
+    if dept is None:
+        raise NotFound("Department not found")
+    return dept
+
+
+async def _validate_department(session: AsyncSession, data: dict[str, Any], department_id: uuid.UUID | None) -> None:
+    name = (data.get("name") or "").strip()
+    if not name:
+        raise ValidationFailed("Name required", errors=[field_error("name", "Enter a name", "required")])
+    clash = select(Department.id).where(func.lower(Department.name) == name.lower())
+    if department_id is not None:
+        clash = clash.where(Department.id != department_id)
+    if (await session.execute(clash)).first():
         raise Conflict("A department with this name already exists")
-    dept = Department(name=name.strip(), created_by=actor_id, updated_by=actor_id)
+
+    parent_id = data.get("parent_id")
+    if parent_id is not None:
+        parents = {d.id: d.parent_id for d in await list_departments(session)}
+        if parent_id not in parents:
+            raise ValidationFailed("Unknown department", errors=[field_error("parent_id", "Not found")])
+        seen: set[uuid.UUID] = set()
+        at: uuid.UUID | None = parent_id
+        while at is not None and at not in seen:  # walk up from the new parent; meeting ourselves is a cycle
+            if at == department_id:
+                raise ValidationFailed(
+                    "Invalid parent",
+                    errors=[field_error("parent_id", "A department can't sit inside itself or its own sub-department")],
+                )
+            seen.add(at)
+            at = parents.get(at)
+
+    manager_id = data.get("manager_employee_id")
+    if manager_id is not None:
+        manager = await session.get(Employee, manager_id)
+        if manager is None:
+            raise ValidationFailed("Unknown employee", errors=[field_error("manager_employee_id", "Not found")])
+        if manager.status == "terminated":
+            raise ValidationFailed(
+                "Invalid manager", errors=[field_error("manager_employee_id", f"{manager.full_name} has left")]
+            )
+        if await is_restricted(session, manager):
+            raise ValidationFailed(
+                "Invalid manager",
+                errors=[
+                    field_error("manager_employee_id", "Hires, contractors and freelancers can't manage a department")
+                ],
+            )
+
+    formula_id = data.get("share_formula_id")
+    if formula_id is not None:
+        from app.modules.compensation import api as compensation  # compensation depends on this module
+
+        await compensation.get_formula(session, formula_id)
+
+
+async def create_department(
+    session: AsyncSession,
+    *,
+    actor_id: uuid.UUID,
+    name: str,
+    parent_id: uuid.UUID | None = None,
+    manager_employee_id: uuid.UUID | None = None,
+    share_formula_id: uuid.UUID | None = None,
+) -> Department:
+    data = {
+        "name": name.strip(),
+        "parent_id": parent_id,
+        "manager_employee_id": manager_employee_id,
+        "share_formula_id": share_formula_id,
+    }
+    await _validate_department(session, data, None)
+    dept = Department(**data, created_by=actor_id, updated_by=actor_id)
     session.add(dept)
     await session.flush()
     await audit.record(
@@ -427,38 +517,213 @@ async def create_department(session: AsyncSession, *, actor_id: uuid.UUID, name:
         action="department.created",
         entity_type="department",
         entity_id=dept.id,
-        after={"name": dept.name},
+        after={k: v for k, v in _department_snapshot(dept).items() if v is not None},
     )
+    return dept
+
+
+async def update_department(
+    session: AsyncSession, *, actor_id: uuid.UUID, department_id: uuid.UUID, changes: dict[str, Any]
+) -> Department:
+    """Change any of DEPARTMENT_FIELDS. The manager and share formula take effect on open salary periods at once;
+    closed periods keep what they froze."""
+    dept = await get_department(session, department_id)
+    before = _department_snapshot(dept)
+    merged = {**before, **{k: v for k, v in changes.items() if k in DEPARTMENT_FIELDS}}
+    if isinstance(merged["name"], str):
+        merged["name"] = merged["name"].strip()
+    await _validate_department(session, merged, dept.id)
+    for k in DEPARTMENT_FIELDS:
+        setattr(dept, k, merged[k])
+    dept.updated_by = actor_id
+    await session.flush()
+    b, a = audit.diff(before, _department_snapshot(dept))
+    if a:
+        await audit.record(
+            session,
+            actor_id=actor_id,
+            action="department.updated",
+            entity_type="department",
+            entity_id=dept.id,
+            before=b,
+            after=a,
+        )
     return dept
 
 
 async def rename_department(
     session: AsyncSession, *, actor_id: uuid.UUID, department_id: uuid.UUID, name: str
 ) -> Department:
-    dept = await session.get(Department, department_id)
-    if dept is None:
-        raise NotFound("Department not found")
-    clash = (
-        await session.execute(
-            select(Department.id).where(func.lower(Department.name) == name.strip().lower(), Department.id != dept.id)
-        )
-    ).first()
-    if clash:
-        raise Conflict("A department with this name already exists")
-    old = dept.name
-    dept.name = name.strip()
-    dept.updated_by = actor_id
+    return await update_department(session, actor_id=actor_id, department_id=department_id, changes={"name": name})
+
+
+async def delete_department(session: AsyncSession, *, actor_id: uuid.UUID, department_id: uuid.UUID) -> None:
+    dept = await get_department(session, department_id)
+    if (await session.execute(select(Department.id).where(Department.parent_id == dept.id).limit(1))).first():
+        raise Conflict(f"Move or delete {dept.name}'s sub-departments first")
+    if (await session.execute(select(Employee.id).where(Employee.department_id == dept.id).limit(1))).first():
+        raise Conflict(f"Move {dept.name}'s members to another department first")
+    if await _used_by_calendar(session, dept.id):
+        raise Conflict(f"{dept.name} has team calendar events")
+    before = _department_snapshot(dept)
+    await session.delete(dept)
     await session.flush()
     await audit.record(
         session,
         actor_id=actor_id,
-        action="department.renamed",
+        action="department.deleted",
         entity_type="department",
-        entity_id=dept.id,
-        before={"name": old},
-        after={"name": dept.name},
+        entity_id=department_id,
+        before=before,
     )
-    return dept
+
+
+async def _used_by_calendar(session: AsyncSession, department_id: uuid.UUID) -> bool:
+    from sqlalchemy import text as sql
+
+    row = await session.execute(
+        sql("SELECT 1 FROM calendar_events WHERE department_id = :d LIMIT 1"), {"d": department_id}
+    )
+    return row.first() is not None
+
+
+# ---- department managers (docs/department-managers-plan.md) ----------------------------------------------
+
+
+@dataclass
+class Tree:
+    """All departments, for walking up and down. Small: a company has tens of departments, not thousands."""
+
+    by_id: dict[uuid.UUID, Department]
+    children: dict[uuid.UUID, list[uuid.UUID]]
+    members: dict[uuid.UUID, set[uuid.UUID]]  # department -> employees placed directly in it
+
+    def subtree(self, department_id: uuid.UUID) -> set[uuid.UUID]:
+        """The department and every department below it."""
+        out: set[uuid.UUID] = set()
+        stack = [department_id]
+        while stack:
+            d = stack.pop()
+            if d not in out:
+                out.add(d)
+                stack.extend(self.children.get(d, []))
+        return out
+
+    def ancestors(self, department_id: uuid.UUID) -> list[uuid.UUID]:
+        """Parent first, then up to the root."""
+        out: list[uuid.UUID] = []
+        at = self.by_id[department_id].parent_id if department_id in self.by_id else None
+        while at is not None and at not in out and at in self.by_id:
+            out.append(at)
+            at = self.by_id[at].parent_id
+        return out
+
+    def people_under(self, department_id: uuid.UUID) -> set[uuid.UUID]:
+        return set().union(*(self.members.get(d, set()) for d in self.subtree(department_id)))
+
+    def topmost_managed(self, manager_id: uuid.UUID) -> list[Department]:
+        """The departments this person manages, leaving out any that sit under another they also manage (those
+        are already counted in the higher one)."""
+        managed = {d.id for d in self.by_id.values() if d.manager_employee_id == manager_id}
+        return [
+            self.by_id[d]
+            for d in sorted(managed, key=lambda i: self.by_id[i].name.lower())
+            if not managed.intersection(self.ancestors(d))
+        ]
+
+    def team(self, manager_id: uuid.UUID) -> set[uuid.UUID]:
+        """Everyone in the departments this person manages, sub-departments included, but not themselves."""
+        out: set[uuid.UUID] = set()
+        for d in self.topmost_managed(manager_id):
+            out |= self.people_under(d.id)
+        out.discard(manager_id)
+        return out
+
+
+async def department_tree(session: AsyncSession) -> Tree:
+    depts = await list_departments(session)
+    children: dict[uuid.UUID, list[uuid.UUID]] = {}
+    for d in depts:
+        if d.parent_id is not None:
+            children.setdefault(d.parent_id, []).append(d.id)
+    members: dict[uuid.UUID, set[uuid.UUID]] = {}
+    rows = await session.execute(select(Employee.department_id, Employee.id).where(Employee.department_id.is_not(None)))
+    for dept_id, emp_id in rows.all():
+        if dept_id is not None:
+            members.setdefault(dept_id, set()).add(emp_id)
+
+    return Tree({d.id: d for d in depts}, children, members)
+
+
+async def is_department_manager(session: AsyncSession, employee: Employee) -> bool:
+    """Whether this person manages a department and may act as its manager (staff who haven't left)."""
+    if employee.status == "terminated":
+        return False
+    managed = await session.execute(select(Department.id).where(Department.manager_employee_id == employee.id).limit(1))
+    return managed.first() is not None and not await is_restricted(session, employee)
+
+
+async def team_ids(session: AsyncSession, manager_id: uuid.UUID) -> set[uuid.UUID]:
+    """The members a department manager sees: everyone under the departments they manage, except themselves."""
+    if not (
+        await session.execute(select(Department.id).where(Department.manager_employee_id == manager_id).limit(1))
+    ).first():
+        return set()
+    return (await department_tree(session)).team(manager_id)
+
+
+async def team_ids_for_user(session: AsyncSession, user_id: uuid.UUID) -> set[uuid.UUID]:
+    own = await for_user(session, user_id)
+    if own is None or not await is_department_manager(session, own):
+        return set()
+    return await team_ids(session, own.id)
+
+
+async def visible_ids(session: AsyncSession, user: Any, permission: str) -> set[uuid.UUID] | None:
+    """Employee ids `user` may see under `permission`; None = everyone. Own: themselves. Project: also the teams of
+    their projects. Department: also everyone in the departments they manage (docs/department-managers-plan.md)."""
+    scope = user.scope_for(permission)
+    if scope == rbac.Scope.ALL:
+        return None
+    if scope is None:
+        return set()
+    own = await for_user(session, user.id)
+    if own is None:
+        return set()
+    ids = {own.id}
+    if scope.rank >= rbac.Scope.PROJECT.rank and rbac.Scope.PROJECT in rbac.get_permission(permission).scopes:
+        from app.modules.projects import api as projects  # projects depends on this module
+
+        ids |= await projects.team_ids(session, await projects.connected_project_ids(session, {own.id}))
+    if scope == rbac.Scope.DEPARTMENT:
+        ids |= await team_ids(session, own.id)
+    return ids
+
+
+async def _nearest_manager_id(
+    session: AsyncSession, tree: Tree, employee: Employee, eligible: dict[uuid.UUID, bool]
+) -> uuid.UUID | None:
+    """The nearest department manager above this employee other than themselves, among staff who haven't left.
+    `eligible` caches who qualifies, across calls."""
+    if employee.department_id is None or employee.department_id not in tree.by_id:
+        return None
+    for dept_id in [employee.department_id, *tree.ancestors(employee.department_id)]:
+        manager_id = tree.by_id[dept_id].manager_employee_id
+        if manager_id is None or manager_id == employee.id:
+            continue
+        if manager_id not in eligible:
+            manager = await session.get(Employee, manager_id)
+            eligible[manager_id] = manager is not None and await is_department_manager(session, manager)
+        if eligible[manager_id]:
+            return manager_id
+    return None
+
+
+async def department_manager_of(session: AsyncSession, employee: Employee) -> Employee | None:
+    """The nearest department manager above this employee: their own department's, or, when they manage that
+    one themselves, the next one up with a manager. Only staff who haven't left."""
+    manager_id = await _nearest_manager_id(session, await department_tree(session), employee, {})
+    return await session.get(Employee, manager_id) if manager_id else None
 
 
 async def find_by_email(session: AsyncSession, email: str) -> Employee | None:
@@ -492,5 +757,15 @@ async def active_in(
 
 
 async def direct_report_ids(session: AsyncSession, manager_id: uuid.UUID) -> set[uuid.UUID]:
-    """The people who report to this employee (their "Reports to")."""
-    return set((await session.execute(select(Employee.id).where(Employee.reports_to_id == manager_id))).scalars())
+    """The people whose weekly reports this employee reviews: those who report to them ("Reports to"), and those
+    with no "Reports to" whose nearest department manager they are (docs/department-managers-plan.md, decision 5)."""
+    out = set((await session.execute(select(Employee.id).where(Employee.reports_to_id == manager_id))).scalars())
+    tree = await department_tree(session)
+    members = tree.team(manager_id)
+    if not members:
+        return out
+    eligible: dict[uuid.UUID, bool] = {}
+    for e in await by_ids(session, list(members)):
+        if e.reports_to_id is None and await _nearest_manager_id(session, tree, e, eligible) == manager_id:
+            out.add(e.id)
+    return out

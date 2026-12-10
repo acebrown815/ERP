@@ -10,10 +10,24 @@ EMPLOYEE_STATUSES = ("active", "on_leave", "terminated")
 
 
 class Department(UUIDPk, Authored, Base):
+    """A team. Departments nest; a manager sees and earns a share from everyone in their department's subtree
+    (docs/department-managers-plan.md)."""
+
     __tablename__ = "departments"
-    __table_args__ = (Index("uq_departments_name_lower", text("lower(name)"), unique=True),)
+    __table_args__ = (
+        Index("uq_departments_name_lower", text("lower(name)"), unique=True),
+        CheckConstraint("parent_id IS NULL OR parent_id <> id", name="not_own_parent"),
+        Index("ix_departments_parent", "parent_id"),
+        Index("ix_departments_manager", "manager_employee_id"),
+    )
 
     name: Mapped[str] = mapped_column(String(120))
+    parent_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("departments.id", ondelete="RESTRICT"))
+    manager_employee_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("employees.id", ondelete="SET NULL", use_alter=True)
+    )
+    # Paid to the manager on the department's revenue, on top of their own formula. Empty: no department share.
+    share_formula_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("comp_formulas.id", ondelete="RESTRICT"))
 
 
 class Employee(UUIDPk, Authored, Base):

@@ -204,7 +204,10 @@ export function EmployeeSalaryView({ employeeId, path, showRevenue = true }: { e
           value={`${formatAmount(cur?.revenue ?? "0")} ${base}`}
           hint={cur ? `${formatAmount(cur.gross_revenue)} revenue − ${formatAmount(cur.expenses)} expenses · ${periodRange({ start_date: cur.period_start, end_date: cur.period_end })}` : undefined}
         />
-        <Stat label="Projected salary this period" value={`${formatAmount(cur?.calculated ?? "0")} ${base}`} hint={cur?.formula_name ? `at ${formatRate(cur.rate)}` : "No formula"} />
+        <Stat label="Projected salary this period" value={`${formatAmount(cur?.calculated ?? "0")} ${base}`} hint={[
+            cur?.formula_name ? `at ${formatRate(cur.rate)}` : "No formula",
+            cur && sign(cur.department_revenue) ? `incl. ${formatAmount(cur.department_amount)} share of ${formatAmount(cur.department_revenue)} department revenue` : null,
+          ].filter(Boolean).join(" · ")} />
         <Stat label="Salary balance" value={`${formatAmount(s.balance)} ${base}`} hint={bal > 0 ? "Owed, not yet paid" : bal < 0 ? "Paid ahead" : "All settled"} />
         <Stat label="Paid to date" value={`${formatAmount(s.paid_total)} ${base}`} hint={`of ${formatAmount(s.calculated_total)} calculated`} />
       </div>
@@ -250,7 +253,10 @@ export function EmployeeSalaryView({ employeeId, path, showRevenue = true }: { e
                     <TD className="tabular text-right text-muted-foreground">{sign(x.expenses) ? `−${formatAmount(x.expenses)}` : "—"}</TD>
                     <TD className={`tabular text-right ${sign(x.revenue) < 0 ? "text-destructive" : ""}`}>{formatAmount(x.revenue)}</TD>
                     <TD className="tabular text-right">{x.formula_name ? formatRate(x.rate) : "—"}</TD>
-                    <TD className="tabular text-right">{formatAmount(x.calculated)}</TD>
+                    <TD className="tabular text-right">
+                      {formatAmount(x.calculated)}
+                      {sign(x.department_amount) !== 0 && <p className="text-xs text-muted-foreground">incl. {formatAmount(x.department_amount)} dept.</p>}
+                    </TD>
                     <TD className="tabular text-right">{formatAmount(x.paid)}</TD>
                     <TD><SalaryStatus status={x.status} /></TD>
                   </TR>

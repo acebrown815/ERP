@@ -2,7 +2,7 @@
 
 from app.modules.rbac.permissions import Scope
 
-A, P, OWN = Scope.ALL, Scope.PROJECT, Scope.OWN
+A, P, OWN, D = Scope.ALL, Scope.PROJECT, Scope.OWN, Scope.DEPARTMENT
 
 # What every hired manager, contractor and freelancer can do. It comes from their employee record, linked to their
 # sign-in, not from a role. 'project' scope means only the projects they're connected to: tasks there, nothing else.
@@ -11,6 +11,28 @@ RESTRICTED_GRANTS = {
     "tasks.manage": P,
     "tasks.update_own": P,
     "payments.read_own": A,
+}
+
+# What managing a department adds, on top of the manager's roles (a role that grants more keeps it): their members'
+# records, revenue, salary and formula, the projects those members are on, their team calendar and leave, and their
+# payments. Salary adjustments, formulas and closing periods stay with finance (docs/department-managers-plan.md).
+DEPARTMENT_MANAGER_GRANTS = {
+    "employees.read": D,
+    "employees.read_compensation": D,
+    "revenue.read": D,
+    "salary.read": D,
+    "comp_formulas.read": D,
+    "projects.read": D,
+    "projects.manage": D,
+    "tasks.manage": D,
+    "tasks.update_own": D,
+    "parties.read": D,
+    "calendar.manage.team": D,
+    "leave.approve": D,
+    # Their group's payments: receipts split to members, expenses tagged to them, members' salary (payments/group.py)
+    "payments.create": D,
+    "payments.submit": D,
+    "payments.cancel": D,
 }
 
 DEFAULT_ROLES: list[dict] = [

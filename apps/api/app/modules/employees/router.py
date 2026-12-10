@@ -2,7 +2,7 @@ import uuid
 from datetime import date, datetime
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Response
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -49,6 +49,10 @@ class EmployeeOut(BaseModel):
 
 class EmployeeDetailOut(EmployeeOut):
     bidding_profile_names: list[str]
+    # The viewer is a department manager above them, so sees their pay, revenue and payments.
+    managed_by_me: bool = False
+    # The viewer reviews their weekly reports: "Reports to", or their nearest department manager.
+    reviewed_by_me: bool = False
 
 
 class HireOptionOut(BaseModel):
@@ -98,30 +102,37 @@ class EmployeeUpdateIn(BaseModel):
 
 
 class DepartmentOut(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
     id: uuid.UUID
     name: str
+    parent_id: uuid.UUID | None = None
+    manager_employee_id: uuid.UUID | None = None
+    manager_name: str | None = None
+    # Only for those who manage employees or read every formula: what the manager is paid on the department.
+    share_formula_id: uuid.UUID | None = None
+    share_formula_name: str | None = None
+    members: int = 0  # placed directly in this department
+    members_total: int = 0  # in it or any sub-department
 
 
 class DepartmentIn(BaseModel):
     name: str = Field(min_length=1, max_length=120)
+    parent_id: uuid.UUID | None = None
+    manager_employee_id: uuid.UUID | None = None
+    share_formula_id: uuid.UUID | None = None
+
+
+class DepartmentPatch(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    parent_id: uuid.UUID | None = None
+    manager_employee_id: uuid.UUID | None = None
+    share_formula_id: uuid.UUID | None = None
 
 
 async def _scope_filter(session: AsyncSession, user: CurrentUser) -> tuple[uuid.UUID | None, set[uuid.UUID] | None]:
     """(only this user's record, or only these employee ids) depending on the employees.read scope."""
-    from app.modules.projects import api as projects
-
-    scope = user.scope_for("employees.read")
-    if scope == Scope.ALL:
-        return None, None
-    if scope == Scope.PROJECT:
-        ids = await projects.team_ids(session, await projects.visible_project_ids(session, user))
-        own = await service.for_user(session, user.id)
-        if own:
-            ids.add(own.id)
-        return None, ids
-    return user.id, None
+    if user.scope_for("employees.read") == Scope.OWN:
+        return user.id, None
+    return None, await service.visible_ids(session, user, "employees.read")
 
 
 @router.get("/employees", response_model=Page[EmployeeOut])
@@ -196,9 +207,12 @@ async def get_employee(
     only_user, only_ids = await _scope_filter(session, user)
     if (only_user and employee.user_id != only_user) or (only_ids is not None and employee.id not in only_ids):
         raise NotFound("Employee not found")
+    me = await service.for_user(session, user.id)
     return EmployeeDetailOut(
         **EmployeeOut.model_validate(employee).model_dump(),
         bidding_profile_names=await service.profile_names(session, employee.id),
+        managed_by_me=employee.id in await service.team_ids_for_user(session, user.id),
+        reviewed_by_me=me is not None and employee.id in await service.direct_report_ids(session, me.id),
     )
 
 
@@ -217,23 +231,96 @@ async def create_employee(
 async def update_employee(
     employee_id: uuid.UUID,
     body: EmployeeUpdateIn,
-    actor: CurrentUser = Depends(require("employees.manage")),
+    actor: CurrentUser = Depends(require_any("employees.manage", "employees.read")),
     session: AsyncSession = Depends(get_session),
 ) -> Any:
+    changes = body.model_dump(exclude_unset=True, exclude={"version"})
+    if not actor.can("employees.manage"):
+        await _check_manager_edit(session, actor, employee_id, changes)
     employee = await service.update(
-        session,
-        actor_id=actor.id,
-        employee_id=employee_id,
-        version=body.version,
-        changes=body.model_dump(exclude_unset=True, exclude={"version"}),
+        session, actor_id=actor.id, employee_id=employee_id, version=body.version, changes=changes
     )
     await session.commit()
     return employee
 
 
+# What a department manager may change on a member's record: not their sign-in, employment type or hire status,
+# which decide access and pay (docs/department-managers-plan.md).
+MANAGER_EDITABLE = {
+    "full_name",
+    "email",
+    "phone",
+    "department_id",
+    "job_title",
+    "status",
+    "start_date",
+    "end_date",
+    "timezone",
+    "notes",
+    "reports_to_id",
+}
+
+
+async def _check_manager_edit(
+    session: AsyncSession, actor: CurrentUser, employee_id: uuid.UUID, changes: dict[str, Any]
+) -> None:
+    """A department manager edits the records of their members (not their own), within their departments."""
+    if actor.scope_for("employees.read") != Scope.DEPARTMENT:
+        raise Forbidden("Requires permission employees.manage")
+    own = await service.for_user(session, actor.id)
+    team = await service.team_ids(session, own.id) if own else set()
+    if employee_id not in team:
+        raise NotFound("Employee not found")
+    refused = sorted(set(changes) - MANAGER_EDITABLE)
+    if refused:
+        raise Forbidden(f"Only an administrator changes {', '.join(refused)}")
+    if changes.get("department_id") is not None:
+        tree = await service.department_tree(session)
+        mine = set().union(*(tree.subtree(d.id) for d in tree.topmost_managed(own.id)))  # type: ignore[union-attr]
+        if changes["department_id"] not in mine:
+            raise Forbidden("Choose one of the departments you manage")
+    if "department_id" in changes and changes["department_id"] is None:
+        raise Forbidden("Choose one of the departments you manage")
+    if changes.get("reports_to_id") is not None and changes["reports_to_id"] not in team | {own.id}:  # type: ignore[union-attr]
+        raise Forbidden("Choose someone in your group, or leave it empty")
+
+
+async def _departments_out(session: AsyncSession, user: CurrentUser) -> list[DepartmentOut]:
+    from app.modules.compensation import api as compensation  # compensation depends on this module
+
+    tree = await service.department_tree(session)
+    depts = list(tree.by_id.values())
+    managers = await service.names(session, [d.manager_employee_id for d in depts if d.manager_employee_id])
+    sees_formula = user.can("employees.manage") or user.can("comp_formulas.read", Scope.ALL)
+    formulas: dict[uuid.UUID, str] = {}
+    if sees_formula:
+        for fid in {d.share_formula_id for d in depts if d.share_formula_id}:
+            formulas[fid] = (await compensation.get_formula(session, fid)).name
+    return [
+        DepartmentOut(
+            id=d.id,
+            name=d.name,
+            parent_id=d.parent_id,
+            manager_employee_id=d.manager_employee_id,
+            manager_name=managers.get(d.manager_employee_id) if d.manager_employee_id else None,
+            share_formula_id=d.share_formula_id if sees_formula else None,
+            share_formula_name=formulas.get(d.share_formula_id) if d.share_formula_id else None,
+            members=len(tree.members.get(d.id, set())),
+            members_total=len(tree.people_under(d.id)),
+        )
+        for d in sorted(depts, key=lambda x: x.name.lower())
+    ]
+
+
+async def _department_out(session: AsyncSession, user: CurrentUser, department_id: uuid.UUID) -> DepartmentOut:
+    return next(d for d in await _departments_out(session, user) if d.id == department_id)
+
+
 @router.get("/departments", response_model=list[DepartmentOut])
-async def list_departments(_: CurrentUser = Depends(current_user), session: AsyncSession = Depends(get_session)) -> Any:
-    return await service.list_departments(session)
+async def list_departments(
+    user: CurrentUser = Depends(current_user), session: AsyncSession = Depends(get_session)
+) -> Any:
+    return await _departments_out(session, user)
 
 
 @router.post("/departments", response_model=DepartmentOut, status_code=201)
@@ -242,18 +329,32 @@ async def create_department(
     actor: CurrentUser = Depends(require("employees.manage")),
     session: AsyncSession = Depends(get_session),
 ) -> Any:
-    dept = await service.create_department(session, actor_id=actor.id, name=body.name)
+    dept = await service.create_department(session, actor_id=actor.id, **body.model_dump())
     await session.commit()
-    return dept
+    return await _department_out(session, actor, dept.id)
 
 
 @router.patch("/departments/{department_id}", response_model=DepartmentOut)
-async def rename_department(
+async def update_department(
     department_id: uuid.UUID,
-    body: DepartmentIn,
+    body: DepartmentPatch,
     actor: CurrentUser = Depends(require("employees.manage")),
     session: AsyncSession = Depends(get_session),
 ) -> Any:
-    dept = await service.rename_department(session, actor_id=actor.id, department_id=department_id, name=body.name)
+    """Only the fields sent change; send null to clear the parent, manager or share formula."""
+    await service.update_department(
+        session, actor_id=actor.id, department_id=department_id, changes=body.model_dump(exclude_unset=True)
+    )
     await session.commit()
-    return dept
+    return await _department_out(session, actor, department_id)
+
+
+@router.delete("/departments/{department_id}", status_code=204)
+async def delete_department(
+    department_id: uuid.UUID,
+    actor: CurrentUser = Depends(require("employees.manage")),
+    session: AsyncSession = Depends(get_session),
+) -> Response:
+    await service.delete_department(session, actor_id=actor.id, department_id=department_id)
+    await session.commit()
+    return Response(status_code=204)

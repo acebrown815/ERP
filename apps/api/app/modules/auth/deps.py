@@ -83,12 +83,20 @@ async def _restricted_record(session: AsyncSession, user_id: uuid.UUID):
     return own if own is not None and await employees.is_restricted(session, own) else None
 
 
+async def _manages_department(session: AsyncSession, user_id: uuid.UUID) -> bool:
+    from app.modules.employees import api as employees  # imported here: employees depends on this module
+
+    own = await employees.for_user(session, user_id)
+    return own is not None and await employees.is_department_manager(session, own)
+
+
 async def user_grants(session: AsyncSession, user_id: uuid.UUID) -> dict[str, rbac.Scope]:
     """The user's permissions. A restricted sign-in's are fixed, so selecting a different role can't widen them, and
     someone who has left has none."""
     record = await _restricted_record(session, user_id)
     if record is None:
-        return await rbac.effective_grants(session, user_id)
+        grants = await rbac.effective_grants(session, user_id)
+        return rbac.with_department_manager(grants) if await _manages_department(session, user_id) else grants
     return {} if record.status == "terminated" else rbac.restricted_grants()
 
 

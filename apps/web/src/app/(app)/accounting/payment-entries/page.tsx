@@ -70,8 +70,11 @@ function PaymentEntriesList() {
   // read-only, so the filters that need company lookups are hidden.
   const ownOnly = !can("payments.create", "all") && !can("reports.financial");
   // A hired manager only ever sees completed payments to them, so those filters and columns don't apply.
-  const isHire = useMe().restricted_access;
-  const employees = useEmployees(!ownOnly);
+  const me = useMe();
+  const isHire = me.restricted_access;
+  // A department manager: their group's payments (them and their members), and one member's when picked.
+  const group = ownOnly && me.permissions["salary.read"] === "department";
+  const employees = useEmployees(!ownOnly || group);
   const accounts = usePaymentAccounts(true, !ownOnly);
   const ledger = useAccounts(!ownOnly);
   const filtered = !!(filters.party_id || filters.employee_id || filters.payment_account_id || filters.account_ids || filters.project_id || filters.task_id || filters.q || filters.direction || filters.from || filters.to);
@@ -187,7 +190,7 @@ function PaymentEntriesList() {
                 {out ? "−" : ""}
                 {formatShort(e.my_share)} {base}
                 <span className="block text-xs text-muted-foreground">
-                  your share of {formatShort(e.amount, currencyPrecision(currencies.data, e.currency))} {e.currency}
+                  {group ? (filters.employee_id ? "their share" : "group's share") : "your share"} of {formatShort(e.amount, currencyPrecision(currencies.data, e.currency))} {e.currency}
                 </span>
               </span>
             );
@@ -202,7 +205,7 @@ function PaymentEntriesList() {
       },
       { accessorKey: "status", header: "Status", cell: ({ row }) => <StatusBadge status={row.original.status} /> },
     ],
-    [currencies.data, base, isHire],
+    [currencies.data, base, isHire, group, filters.employee_id],
   );
 
 
@@ -213,6 +216,8 @@ function PaymentEntriesList() {
         description={
           isHire
             ? "What you've been paid, by project."
+            : group
+            ? "Payments about your group: revenue credited to you or your members, salary paid to them, and expenses tagged to or shared with them."
             : ownOnly
             ? "Payments about you: revenue credited to you, salary paid to you, and expenses tagged to or shared with you."
             : "Every payment received, paid or moved between our accounts. Submitting a payment posts it to the ledger."
@@ -268,6 +273,11 @@ function PaymentEntriesList() {
                 {myHires.data?.map((h) => <option key={h.party_id} value={h.party_id}>{h.full_name}</option>)}
               </Select>
             )}
+            {group && (
+              <div className="md:w-56">
+                <EmployeePicker id="f_employee" value={filters.employee_id || null} onChange={(v) => setFilter("employee_id", v ?? "")} placeholder="Everyone in my group" />
+              </div>
+            )}
             {!ownOnly && (
             <>
             <div className="md:w-64">
@@ -313,7 +323,7 @@ function PaymentEntriesList() {
             {sign(totals.data.transferred) !== 0 && <span className="text-muted-foreground">Transfers <span className="tabular">{formatAmount(totals.data.transferred)}</span></span>}
             <span className="text-xs text-muted-foreground">
               {totals.data.base_currency}{!isHire && ", submitted only"}
-              {isHire ? "" : ownOnly ? " · shared payments count with your share" : who ? " · includes revenue split to them, salary paid to them and expenses tagged to or shared with them" : ""}
+              {isHire ? "" : group && !who ? " · shared payments count with your group's share" : ownOnly && !who ? " · shared payments count with your share" : who ? " · includes revenue split to them, salary paid to them and expenses tagged to or shared with them" : ""}
             </span>
           </div>
         )}

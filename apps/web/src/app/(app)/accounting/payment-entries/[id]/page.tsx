@@ -22,9 +22,10 @@ export default function PaymentEntryPage({ params }: { params: Promise<{ id: str
   if (entry.isError) return <ErrorState error={entry.error} onRetry={() => entry.refetch()} />;
   if (!entry.data) return <Skeleton className="h-96 w-full" />;
   const e = entry.data;
-  // Finance edits any draft; an employee recording their own payments edits the drafts they made.
+  // Finance edits any draft, a department manager their group's (the API only shows them those); an employee
+  // recording their own payments edits the drafts they made.
   const editable =
-    e.status === "draft" && (can("payments.create", "all") || (can("payments.create") && e.created_by === me.id));
+    e.status === "draft" && (can("payments.create", "department") || (can("payments.create") && e.created_by === me.id));
 
   return (
     <>

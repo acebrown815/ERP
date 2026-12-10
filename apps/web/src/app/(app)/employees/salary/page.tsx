@@ -22,7 +22,7 @@ import { api, ApiError } from "@/lib/api";
 import { formatAmount, sign, subtract, sum } from "@/lib/money";
 import { useCompany, useSalaryPeriods } from "@/lib/queries";
 import { useCan } from "@/lib/session";
-import type { SalaryAdjustment, SalaryBoard, SalaryBoardRow } from "@/lib/types";
+import type { Employee, SalaryAdjustment, SalaryBoard, SalaryBoardRow } from "@/lib/types";
 import { cn, formatDateTime } from "@/lib/utils";
 
 const errorText = (err: unknown) => (err instanceof ApiError ? [err.message, ...err.errors.map((e) => e.message)].join(" · ") : "Something went wrong");
@@ -139,6 +139,8 @@ function Detail({ row, periodId, editable }: { row: SalaryBoardRow; periodId: st
 export default function SalaryBoardPage() {
   const qc = useQueryClient();
   const can = useCan();
+  // A department manager pays their members, not themselves (finance pays them).
+  const myId = useQuery({ queryKey: ["employee", "me"], queryFn: () => api.get<Employee>("/employees/me"), retry: false }).data?.id;
   const base = useCompany().data?.base_currency ?? "USD";
   const periods = useSalaryPeriods();
   const [periodId, setPeriodId] = useState<string>();
@@ -280,7 +282,14 @@ export default function SalaryBoardPage() {
                       <TD className="tabular text-right text-muted-foreground">{sign(r.expenses) ? `−${formatAmount(r.expenses)}` : "—"}</TD>
                       <TD className={cn("tabular text-right font-medium", sign(r.revenue) < 0 && "text-destructive")}>{formatAmount(r.revenue)}</TD>
                       <TD className="tabular text-right">{r.formula_name ? formatRate(r.rate) : "—"}</TD>
-                      <TD className="tabular text-right">{formatAmount(r.formula_amount)}</TD>
+                      <TD className="tabular text-right">
+                        {formatAmount(r.formula_amount)}
+                        {sign(r.department_amount) !== 0 && (
+                          <p className="text-xs text-muted-foreground" title={`Department share on ${formatAmount(r.department_revenue)} of department revenue`}>
+                            incl. {formatAmount(r.department_amount)} dept.
+                          </p>
+                        )}
+                      </TD>
                       <TD className="tabular text-right">{sign(r.adjustments_total) ? formatAmount(r.adjustments_total) : "—"}</TD>
                       <TD className="tabular text-right font-medium">{formatAmount(r.calculated)}</TD>
                       <TD className="tabular text-right">{formatAmount(r.paid)}</TD>
@@ -288,7 +297,7 @@ export default function SalaryBoardPage() {
                       <TD className={`tabular text-right ${sign(r.balance) > 0 ? "font-medium" : "text-muted-foreground"}`}>{formatAmount(r.balance)}</TD>
                       <TD className="whitespace-nowrap">
                         {editable && <Button variant="ghost" size="sm" onClick={() => setAdjusting(r)}><Plus /> Adjust</Button>}
-                        {can("payments.create", "all") && (payDue || sign(r.balance) > 0) && (
+                        {(can("payments.create", "all") || (can("payments.create", "department") && r.employee_id !== myId)) && (payDue || sign(r.balance) > 0) && (
                           <Button variant="outline" size="sm" asChild>
                             <Link href={`/accounting/payment-entries/new?salary_employee=${r.employee_id}&amount=${payDue ? due : r.balance}${payDue ? `&period=${r.period_id}` : ""}`}>
                               <Wallet /> Pay
