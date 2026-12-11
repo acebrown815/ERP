@@ -174,7 +174,7 @@ async def facts(session: AsyncSession, row: WatchlistFinding, today: date) -> tu
         months = await _months(session, subject, today)  # type: ignore[arg-type]
         out += ["", "Their months (salary periods, oldest first; * still in progress):"]
         out += [
-            f"- {m.label}{'*' if m.in_progress else ''}: revenue credited {_money(m.revenue, base)}, expenses tagged "
+            f"- {m.label}{'*' if m.in_progress else ''}: revenue credited {_money(m.revenue, base)}, expenses "
             f"{_money(m.expenses, base)}, salary earned {_money(m.salary, base)}"
             for m in months
         ]

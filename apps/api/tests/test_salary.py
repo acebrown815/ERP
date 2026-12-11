@@ -494,6 +494,11 @@ async def test_split_expense_is_reports_only(finance, scenario) -> None:  # type
     own = (await finance.get(f"{API}/employees/{scenario['a']}/salary")).json()
     line = next(x for x in own["statements"] if x["period_label"] == "Nov 2026")
     assert D(line["shared_expenses"]) == 500 and D(line["expenses"]) == 0
+    # Employee Analysis: the share counts in expenses and contribution, the salary stays the board's.
+    an = (await finance.get(f"{API}/reports/employees/{scenario['a']}/analysis")).json()
+    month = next(x for x in an["months"] if x["label"] == "Nov 2026")
+    assert D(month["expenses"]) == 500 and D(month["salary"]) == D(after[a["employee_name"]]["calculated"])
+    assert D(month["contribution"]) == D(month["revenue"]) - 500 - D(month["salary"])
     # The employee filter on payments finds the shared bill.
     found = (await finance.get(PE, params={"employee_id": scenario["b"]})).json()
     assert expense["id"] in [p["id"] for p in found["items"]]

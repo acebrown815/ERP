@@ -76,7 +76,7 @@ export default function MyPerformancePage() {
               </>
             ) : (
               <>
-                <StatTile label={`Expenses, ${span}`} value={formatAmount(a.expenses_12)} unit={base} hint="Tagged to you" />
+                <StatTile label={`Expenses, ${span}`} value={formatAmount(a.expenses_12)} unit={base} hint="Tagged to you, and your share of split ones" />
                 <StatTile label="Customers" value={a.customers} hint="Your revenue came from, last 180 days" />
               </>
             )}
