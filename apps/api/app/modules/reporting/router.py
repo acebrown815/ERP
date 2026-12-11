@@ -1085,21 +1085,29 @@ async def group_figures(session: AsyncSession, own: Any) -> GroupDashboardOut:
         for line in b.lines:
             by_period.setdefault(line.period.id, (line.period, []))[1].append(line)
     ordered = sorted(by_period.values(), key=lambda x: x[0].start_date)
+    started = [(p, lines) for p, lines in ordered if p.start_date <= today][-12:]
+    earlier = [(p, lines) for p, lines in ordered if p.end_date < period.start_date]
+    # Shares of expenses split between employees: in expenses and net (what is left for the company), never salary.
+    shared: dict[uuid.UUID, dict[uuid.UUID, Decimal]] = {}
+    for p in {x[0].id: x[0] for x in [*started, *earlier[-1:], (period, [])]}.values():
+        shared[p.id] = await attribution.expense_totals(
+            session, date_from=p.start_date, date_to=p.end_date, employee_ids=group
+        )
 
-    def totals(label: str, lines: list[Any]) -> GroupPeriodOut:
+    def totals(p: Any, lines: list[Any]) -> GroupPeriodOut:
+        split = sum(shared.get(p.id, {}).values(), ZERO)
         return GroupPeriodOut(
-            label=label,
+            label=p.label,
             gross_revenue=sum((x.gross_revenue for x in lines), ZERO),
-            expenses=sum((x.expenses for x in lines), ZERO),
-            net_revenue=sum((x.revenue for x in lines), ZERO),
+            expenses=sum((x.expenses for x in lines), ZERO) + split,
+            net_revenue=sum((x.revenue for x in lines), ZERO) - split,
             salary=sum((x.calculated for x in lines), ZERO),
             paid=sum((x.paid for x in lines), ZERO),
         )
 
-    months = [totals(p.label, lines) for p, lines in ordered if p.start_date <= today][-12:]
-    current = totals(period.label, by_period.get(period.id, (period, []))[1])
-    earlier = [(p, lines) for p, lines in ordered if p.end_date < period.start_date]
-    previous = totals(earlier[-1][0].label, earlier[-1][1]) if earlier else None
+    months = [totals(p, lines) for p, lines in started]
+    current = totals(period, by_period.get(period.id, (period, []))[1])
+    previous = totals(earlier[-1][0], earlier[-1][1]) if earlier else None
 
     names = await employees.names(session, group)
     people = {e.id: e for e in await employees.by_ids(session, group)}
@@ -1109,6 +1117,8 @@ async def group_figures(session: AsyncSession, own: Any) -> GroupDashboardOut:
         now = next((x for x in acct.lines if x.period.id == period.id), None) if acct else None
         before = next((x for x in acct.lines if earlier and x.period.id == earlier[-1][0].id), None) if acct else None
         dept = people[emp].department_id if emp in people else None
+        split_now = shared[period.id].get(emp) or ZERO
+        split_before = shared[earlier[-1][0].id].get(emp) or ZERO if earlier else ZERO
         members.append(
             GroupMemberOut(
                 employee_id=emp,
@@ -1116,9 +1126,9 @@ async def group_figures(session: AsyncSession, own: Any) -> GroupDashboardOut:
                 department=tree.by_id[dept].name if dept in tree.by_id else None,
                 is_me=emp == own.id,
                 gross_revenue=now.gross_revenue if now else ZERO,
-                expenses=now.expenses if now else ZERO,
-                net_revenue=now.revenue if now else ZERO,
-                previous_net_revenue=before.revenue if before else None,
+                expenses=(now.expenses if now else ZERO) + split_now,
+                net_revenue=(now.revenue if now else ZERO) - split_now,
+                previous_net_revenue=before.revenue - split_before if before else None,
                 salary=now.calculated if now else ZERO,
                 owed=acct.balance if acct else ZERO,
             )

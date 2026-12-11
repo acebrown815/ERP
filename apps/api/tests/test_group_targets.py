@@ -15,7 +15,7 @@ from app.modules.calendar.models import Notification
 from tests.factories import customer, employee, receipt_body
 from tests.test_department_managers import department, finance, flat_formula, org, place, today  # noqa: F401
 from tests.test_payments import create_and_submit
-from tests.test_salary import board, period
+from tests.test_salary import board, expense_body, period
 
 API = "/api/v1"
 D = Decimal
@@ -134,6 +134,21 @@ async def test_the_monthly_group_report(org, admin: httpx.AsyncClient, finance: 
     theirs = (await admin.get(f"{API}/reports/group-month", params={"manager_id": org["ana"]})).json()
     assert D(theirs["current"]["revenue"]) == D(21000)
     assert (await ana.get(f"{API}/reports/group-month", params={"manager_id": org["ben"]})).status_code == 403
+
+    # An office bill split between Ana and Cy leaves the company too: it lowers what is left, never the salary.
+    before, dash = m, (await ana.get(f"{API}/dashboard/department")).json()
+    body = {**await expense_body(org["ana"], "600", on="2026-11-05"), "employee_id": None}
+    split = [{"employee_id": org["ana"], "percent": "50"}, {"employee_id": org["cy"], "percent": "50"}]
+    await create_and_submit(finance, {**body, "allocations": split})
+    m = (await ana.get(f"{API}/reports/group-month")).json()
+    cur, was = m["current"], before["current"]
+    assert D(cur["expenses"]) == D(was["expenses"]) + 600 and D(cur["net"]) == D(was["net"]) - 600
+    assert D(cur["salary"]) == D(was["salary"]) and D(cur["contribution"]) == D(was["contribution"]) - 600
+    ana_row = next(x for x in m["members"] if x["name"] == "Ana")
+    assert D(ana_row["expenses"]) == D(next(x for x in before["members"] if x["name"] == "Ana")["expenses"]) + 300
+    after = (await ana.get(f"{API}/dashboard/department")).json()
+    assert D(after["contribution"]) == D(dash["contribution"]) - 600 == D(cur["contribution"])
+    assert D(after["current"]["salary"]) == D(dash["current"]["salary"])
 
     # Closing the period tells each manager their group's month is ready, and it becomes the default.
     clock.freeze(date(2026, 11, 25))
