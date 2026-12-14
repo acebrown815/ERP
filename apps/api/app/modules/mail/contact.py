@@ -1,14 +1,17 @@
-"""The public website's contact form: each inquiry is emailed to ERP_CONTACT_EMAIL (contact@chonryong.com).
+"""The public website's contact form: each inquiry goes to ERP_CONTACT_EMAIL (contact@chonryong.com).
 
-It goes out through the notification sender an administrator saves (Settings -> Notifications), so it needs no
-mailbox of its own: From is that sender, Reply-To is the visitor, and replying in any mail app answers them.
-Nothing is stored. Without a working sender the form says so and offers the visitor's own email app instead.
+It uses the notification sender's mailbox (Settings -> Notifications), so it needs no mailbox of its own: From is
+that sender, Reply-To is the visitor, and replying in any mail app answers them. With ERP_CONTACT_DELIVERY=inbox
+(the default) it's put straight into that mailbox's Inbox over IMAP, since contact@ is an alias of the same mailbox
+and mail from a mailbox to itself may never reach the Inbox; with "email" it's sent over SMTP.
+Nothing is stored in the ERP. Without a working sender the form says so and offers the visitor's own email app instead.
 """
 
 import asyncio
 import html
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from email import policy
 from email.message import EmailMessage
 from email.utils import format_datetime, formataddr, make_msgid
 
@@ -72,16 +75,30 @@ def message(s: alerts.Sender, to: str, inquiry: Inquiry, *, ip: str | None) -> E
     return msg
 
 
+def _put_in_inbox(username: str, password: str, msg: EmailMessage) -> None:
+    """Blocking: the message straight into the mailbox's Inbox, unread, as if it had been delivered."""
+    mailbox = transport.connect(username, password)
+    try:
+        mailbox.append("INBOX", msg.as_bytes(policy=policy.SMTP), ())  # IMAP wants CRLF line endings
+    finally:
+        mailbox.close()
+
+
 async def send(session: AsyncSession, inquiry: Inquiry, *, ip: str | None) -> None:
-    """Emails the inquiry; ServiceUnavailable when there's no sender or the mail server fails."""
+    """Delivers the inquiry (ERP_CONTACT_DELIVERY); ServiceUnavailable when there's no sender or the server fails."""
     s = await alerts.sender(session)
     if s is None:
         log.warning("contact_form_no_sender")
         raise ServiceUnavailable(UNAVAILABLE)
-    to = get_settings().contact_email
+    settings = get_settings()
+    to, how = settings.contact_email, settings.contact_delivery
+    msg = message(s, to, inquiry, ip=ip)
     try:
-        await asyncio.to_thread(transport.send, s.username, s.password, message(s, to, inquiry, ip=ip), [to])
-    except (transport.LoginFailed, transport.MailServerError) as exc:
-        log.error("contact_form_send_failed", error=str(exc))
+        if how == "inbox":
+            await asyncio.to_thread(_put_in_inbox, s.username, s.password, msg)
+        else:
+            await asyncio.to_thread(transport.send, s.username, s.password, msg, [to])
+    except Exception as exc:  # login refused, server down, an IMAP or SMTP error: the visitor gets the fallback
+        log.error("contact_form_send_failed", delivery=how, error=f"{exc.__class__.__name__}: {exc}")
         raise ServiceUnavailable(UNAVAILABLE) from exc
-    log.info("contact_form_sent", to=to)
+    log.info("contact_form_sent", delivery=how, to=to, mailbox=s.username)

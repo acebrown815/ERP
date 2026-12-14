@@ -56,9 +56,12 @@ class Settings(BaseSettings):
 
     # The site's own address (https://chonryong.com), for links in the emails it sends. Empty: no links.
     public_url: str = ""
-    # Where the website's contact form sends inquiries. They go out through the notification sender
-    # (Settings -> Notifications), with Reply-To set to the visitor.
+    # Where the website's contact form sends inquiries, using the notification sender's mailbox (Settings ->
+    # Notifications), with Reply-To set to the visitor. "inbox": put them straight into that mailbox's Inbox over IMAP,
+    # for when contact_email is an alias of the same mailbox (mail from a mailbox to itself may never show up).
+    # "email": send them to contact_email over SMTP, for when it is a mailbox of its own.
     contact_email: str = "contact@chonryong.com"
+    contact_delivery: Literal["inbox", "email"] = "inbox"
     contact_max_per_hour: int = 5  # per visitor IP address
 
     log_json: bool = False

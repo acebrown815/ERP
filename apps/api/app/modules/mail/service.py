@@ -293,7 +293,7 @@ async def _sync_folders(
             lowest = min([r["uid"] for r in rows] + ([lowest] if lowest is not None else []))
             if not first and rf.role == "inbox":
                 arrived.extend(
-                    {k: r[k] for k in ("uid", "folder_id", "from_name", "from_addr", "subject")}
+                    {k: r[k] for k in ("uid", "folder_id", "from_name", "from_addr", "subject", "reply_to")}
                     for r in rows
                     if not r["seen"]
                 )
@@ -355,9 +355,10 @@ async def sync_account(
         if connection is None:
             await _blocking(mailbox.close)
     account.status, account.last_error, account.last_synced_at = "ok", None, datetime.now(UTC)
-    # A notification email is already about a bell notification: it doesn't ring the bell again.
+    # A notification email is already about a bell notification: it doesn't ring the bell again. Website inquiries
+    # come from the same address but carry the visitor as Reply-To (notification emails never have one): they do.
     own = await alerts.own_address(session)
-    arrived = [r for r in arrived if not own or (r["from_addr"] or "").lower() != own]
+    arrived = [r for r in arrived if not own or (r["from_addr"] or "").lower() != own or r["reply_to"]]
     if arrived:
         newest = max(arrived, key=lambda r: r["uid"])
         who = newest["from_name"] or newest["from_addr"]
