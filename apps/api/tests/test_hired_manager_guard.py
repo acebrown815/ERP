@@ -23,7 +23,13 @@ from tests.test_hired_managers_flow import (
 )
 
 # Public, or used to get signed in: never reach the guard.
-NO_SESSION = {"/api/health", "/api/health/ready", "/api/v1/auth/login", "/api/v1/public/company"}
+NO_SESSION = {
+    "/api/health",
+    "/api/health/ready",
+    "/api/v1/auth/login",
+    "/api/v1/public/company",
+    "/api/v1/public/contact",
+}
 # Would end the session the test depends on, or change its password.
 LEAVE_ALONE = {"/api/v1/auth/logout", "/api/v1/auth/logout-all", "/api/v1/auth/change-password"}
 
