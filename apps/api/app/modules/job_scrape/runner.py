@@ -12,6 +12,8 @@ The sheet is the second copy: if it fails, the run carries on with the database 
 """
 
 import asyncio
+import os
+import sys
 import threading
 import time
 import uuid
@@ -37,6 +39,49 @@ log = structlog.get_logger()
 SessionFactory = async_sessionmaker[AsyncSession]
 REPORT_SECONDS = 5.0  # progress, proxies and the log are saved this often while a run goes
 WRITE_TIMEOUT_SECONDS = 600.0
+
+
+def _open_files() -> int | None:
+    """Files and sockets this process has open (Linux); None where that can't be counted."""
+    try:
+        return len(os.listdir("/proc/self/fd"))
+    except OSError:
+        return None
+
+
+def _open_files_limit() -> int | None:
+    if sys.platform == "win32":
+        return None
+    import resource
+
+    soft, _ = resource.getrlimit(resource.RLIMIT_NOFILE)
+    return None if soft == resource.RLIM_INFINITY else soft
+
+
+class OpenFiles:
+    """The most files and sockets open at once during a run, for its activity log: a peak that keeps growing from
+    run to run would mean connections aren't being closed; one that drops back after the run means they are."""
+
+    def __init__(self) -> None:
+        self.peak = 0
+
+    def sample(self) -> int | None:
+        n = _open_files()
+        if n is not None:
+            self.peak = max(self.peak, n)
+        return n
+
+    def report(self, events: "Events", after: int | None) -> None:
+        if not self.peak:
+            return
+        limit = _open_files_limit()
+        text = f"Open files and connections: at most {self.peak:,} during the crawl"
+        if after is not None:
+            text += f", {after:,} once it ended"
+        if limit:
+            text += f" (limit {limit:,})"
+        level: service.LogLevel = "warn" if limit and self.peak >= limit * 0.8 else "info"
+        events.add(level, text, {"peak": self.peak, "after": after, "limit": limit})
 
 
 class Events:
@@ -217,6 +262,8 @@ async def execute(
     net.use(pool)
     progress = Progress()
     tabs = [Tab(name, filters) for name, filters in service.tab_filters()]
+    open_files = OpenFiles()
+    open_files.sample()
 
     # Ended by a signal, not cancelled: a cancel in the middle of a save lost the log lines it had taken.
     reporting_done = asyncio.Event()
@@ -228,6 +275,7 @@ async def execute(
                 return
             except TimeoutError:
                 pass
+            open_files.sample()
             try:
                 await _save_state(session_factory, run_id, progress, tabs, pool, events, extra_tabs, stop)
             except Exception:
@@ -282,7 +330,9 @@ async def execute(
                 await asyncio.to_thread(sheet.finish)
             except Exception as e:
                 events.add("error", "Trimming the job-list sheet failed", {"error": str(e)[:500]})
+        open_files.sample()
         pool.close()
+        open_files.report(events, _open_files())
     await _finish(session_factory, run_id, status, error, progress, tabs, pool, events, extra_tabs)
 
 

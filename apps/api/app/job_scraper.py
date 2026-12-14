@@ -8,6 +8,7 @@ when it's due. A scrape takes from minutes to hours, so it runs here rather than
 import asyncio
 import contextlib
 import signal
+import sys
 import threading
 
 import structlog
@@ -53,8 +54,31 @@ async def run() -> None:
     log.info("job_scraper.stopped")
 
 
+OPEN_FILES_WANTED = 65536
+
+
+def _raise_open_files_limit() -> None:
+    """A crawl holds a connection pool per proxy plus ~160 requests at once: far past Docker's default soft limit of
+    1,024 open files, at which point anything that opens a file or socket fails (EMFILE). Raise the soft limit as far
+    as the hard limit allows (infra/docker-compose.yml raises the hard limit too)."""
+    if sys.platform == "win32":  # no such limit
+        return
+    import resource
+
+    soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+    wanted = OPEN_FILES_WANTED if hard == resource.RLIM_INFINITY else min(OPEN_FILES_WANTED, hard)
+    if soft == resource.RLIM_INFINITY or soft >= wanted:
+        return
+    try:
+        resource.setrlimit(resource.RLIMIT_NOFILE, (wanted, hard))
+        log.info("job_scraper.open_files_limit", before=soft, now=wanted, hard=hard)
+    except (ValueError, OSError) as exc:
+        log.warning("job_scraper.open_files_limit_unchanged", soft=soft, hard=hard, error=str(exc))
+
+
 def main() -> None:
     configure_logging()
+    _raise_open_files_limit()
     import_all_models()
     with contextlib.suppress(KeyboardInterrupt):
         asyncio.run(run())

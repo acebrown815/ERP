@@ -469,3 +469,25 @@ async def test_gone_companies_are_checked_again_after_twelve_hours(
         rows = {d.slug: d.found_at for d in (await s.execute(select(DeadCompany))).scalars()}
     assert set(rows) == {"gone", "slowco"}  # acme answers again: off the list
     assert rows["gone"] > now - timedelta(minutes=5)  # gone again: skipped for the next 12 hours
+
+
+def test_a_run_logs_its_peak_open_files(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Each run says how many files and connections it held at most, and how many were left once it closed them."""
+    from app.modules.job_scrape import runner
+
+    monkeypatch.setattr(runner, "_open_files_limit", lambda: 65536)
+    counts = iter([40, 900, 600])
+    monkeypatch.setattr(runner, "_open_files", lambda: next(counts))
+    tracker, events = runner.OpenFiles(), runner.Events()
+    for _ in range(3):
+        tracker.sample()
+    tracker.report(events, 35)
+    [(level, text, detail)] = events.take()
+    assert level == "info"
+    assert text == "Open files and connections: at most 900 during the crawl, 35 once it ended (limit 65,536)"
+    assert detail == {"peak": 900, "after": 35, "limit": 65536}
+
+    # Close to the limit: a warning.
+    monkeypatch.setattr(runner, "_open_files_limit", lambda: 1024)
+    tracker.report(events, 35)
+    assert events.take()[0][0] == "warn"

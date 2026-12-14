@@ -83,6 +83,10 @@ services:
       migrate:
         condition: service_completed_successfully
     stop_grace_period: 60s  # time to save what it found before a deploy restarts it (it then starts the scrape again)
+    ulimits:
+      nofile:  # a connection pool per proxy plus ~160 requests at once: Docker's default 1,024 open files runs out
+        soft: 65536
+        hard: 65536
     restart: unless-stopped
 
   backup:
