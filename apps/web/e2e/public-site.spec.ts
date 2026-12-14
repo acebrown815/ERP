@@ -84,14 +84,35 @@ test("on a phone the page reads in one column", async ({ browser }) => {
   await page.close();
 });
 
-test("the contact form prepares an email to the company", async ({ page }) => {
+test("the contact form sends the inquiry, or offers the visitor's email app when it can't", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "Prepare email" }).click();
+  const send = page.getByRole("button", { name: "Send message" });
+  await send.click();
   await expect(page.getByRole("status")).toHaveText("Please complete the required fields.");
-  await page.getByLabel("Your name").fill("Jane Smith");
-  await page.getByLabel("Work email").fill("jane@company.com");
-  await page.getByLabel("What can we help with?").selectOption("Data engineering");
-  await page.getByLabel("Project details").fill("We need a data pipeline for our sales data.");
-  await page.getByRole("button", { name: "Prepare email" }).click();
-  await expect(page.getByRole("status")).toContainText("Your email app will open");
+  const fill = async () => {
+    await page.getByLabel("Your name").fill("Jane Smith");
+    await page.getByLabel("Work email").fill("jane@company.com");
+    await page.getByLabel("What can we help with?").selectOption("Data engineering");
+    await page.getByLabel("Project details").fill("We need a data pipeline for our sales data.");
+  };
+
+  // Sent: the API answers 204 and the form clears.
+  let posted: unknown = null;
+  await page.route("**/api/v1/public/contact", async (route) => {
+    posted = route.request().postDataJSON();
+    await route.fulfill({ status: 204 });
+  });
+  await fill();
+  await send.click();
+  await expect(page.getByRole("status")).toContainText("your message has been sent");
+  expect(posted).toMatchObject({ name: "Jane Smith", email: "jane@company.com", service: "Data engineering", website: "" });
+  await expect(page.getByLabel("Your name")).toHaveValue("");
+
+  // Can't send (this test server has no notification sender): the same message, ready in the visitor's email app.
+  await page.unroute("**/api/v1/public/contact");
+  await fill();
+  await send.click();
+  await expect(page.getByRole("status")).toContainText("We couldn't send your message right now.");
+  const fallback = page.getByRole("link", { name: "Send it from your email app instead" });
+  await expect(fallback).toHaveAttribute("href", /^mailto:contact@chonryong\.com\?subject=Project%20inquiry%3A%20Data%20engineering/);
 });

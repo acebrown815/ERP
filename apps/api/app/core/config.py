@@ -56,6 +56,10 @@ class Settings(BaseSettings):
 
     # The site's own address (https://chonryong.com), for links in the emails it sends. Empty: no links.
     public_url: str = ""
+    # Where the website's contact form sends inquiries. They go out through the notification sender
+    # (Settings -> Notifications), with Reply-To set to the visitor.
+    contact_email: str = "contact@chonryong.com"
+    contact_max_per_hour: int = 5  # per visitor IP address
 
     log_json: bool = False
     log_level: str = "INFO"

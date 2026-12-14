@@ -10,10 +10,10 @@ export const metadata: Metadata = {
   alternates: { canonical: "/privacy" },
 };
 
-const UPDATED = "November 12, 2026";
+const UPDATED = "December 13, 2026";
 
 /** Written for what this site actually does: no analytics or trackers, fonts and video served from our own server,
- * a contact form that opens the visitor's own email app, and sign-in cookies for staff only. Keep it in step. */
+ * a contact form that emails the company (nothing kept on the site), and sign-in cookies for staff only. Keep it in step. */
 export default async function PrivacyPage() {
   const name = await companyName();
   const legal = COMPANY.legalName || name;
@@ -61,9 +61,10 @@ export default async function PrivacyPage() {
       title: "Our contact form",
       body: (
         <p>
-          The form on our home page does not send or store anything on this website. When you press
-          &ldquo;Prepare email&rdquo;, it opens your own email app with your message filled in, and nothing reaches us
-          until you send that email yourself. From then on, it is handled like any other email you send us.
+          When you press &ldquo;Send message&rdquo; on our home page, the details you entered (your name, email
+          address, the service, budget and project details) are emailed to our team at {mail}, along with your
+          internet (IP) address, which helps us stop spam. This website does not keep a copy. From then on, your
+          message is handled like any other email you send us, and we use your email address only to reply to you.
         </p>
       ),
     },

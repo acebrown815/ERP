@@ -49,6 +49,10 @@ class TooManyRequests(AppError):
     status, code, title = 429, "too_many_requests", "Too many requests"
 
 
+class ServiceUnavailable(AppError):
+    status, code, title = 503, "service_unavailable", "Service unavailable"
+
+
 def field_error(field: str, message: str, code: str = "invalid") -> dict[str, Any]:
     return {"field": field, "code": code, "message": message}
 

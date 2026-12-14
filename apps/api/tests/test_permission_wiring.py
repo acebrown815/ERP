@@ -13,12 +13,14 @@ from app.modules.rbac.defaults import DEFAULT_ROLES, DEPARTMENT_MANAGER_GRANTS, 
 from app.modules.rbac.permissions import PERMISSIONS, Scope
 
 NAV = Path(__file__).resolve().parents[2] / "web" / "src" / "lib" / "nav.ts"
-# The public website reads the display name (and only that) from /public/company.
+# The public website reads the display name (and only that) from /public/company, and its contact form posts to
+# /public/contact (limited per IP address).
 OPEN_ROUTES = {
     ("POST", "/auth/login"),
     ("GET", "/api/health"),
     ("GET", "/api/health/ready"),
     ("GET", "/public/company"),
+    ("POST", "/public/contact"),
 }
 
 
