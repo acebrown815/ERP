@@ -11,6 +11,7 @@ per platform, not per company. Thread-safe: the crawl calls it from many threads
 
 import itertools
 import random
+import ssl
 import threading
 import time
 from collections.abc import Callable
@@ -28,6 +29,19 @@ MAX_ATTEMPTS = 4  # one request, through at most this many proxies
 
 # Tests replace it with an httpx.MockTransport (then no real proxy is contacted).
 transport: httpx.BaseTransport | None = None
+
+_ssl: ssl.SSLContext | None = None
+_ssl_lock = threading.Lock()
+
+
+def _ssl_context() -> ssl.SSLContext:
+    """One TLS setup (trusted certificates loaded once) for every proxy's client. Left to httpx, each client loads its
+    own copy twice (its direct and its proxy route): about 6,000 copies with 3,000 proxies, gigabytes of memory."""
+    global _ssl
+    with _ssl_lock:
+        if _ssl is None:
+            _ssl = httpx.create_ssl_context()
+        return _ssl
 
 
 @dataclass
@@ -91,7 +105,11 @@ class Pool:
                 limits = httpx.Limits(max_connections=200, max_keepalive_connections=1)
                 if exit.url and transport is None:
                     exit.client = httpx.Client(
-                        timeout=TIMEOUT_SECONDS, proxy=exit.url, limits=limits, follow_redirects=True
+                        timeout=TIMEOUT_SECONDS,
+                        proxy=exit.url,
+                        limits=limits,
+                        follow_redirects=True,
+                        verify=_ssl_context(),
                     )
                 else:
                     exit.client = httpx.Client(

@@ -476,6 +476,7 @@ def test_a_run_logs_its_peak_open_files(monkeypatch: pytest.MonkeyPatch) -> None
     from app.modules.job_scrape import runner
 
     monkeypatch.setattr(runner, "_open_files_limit", lambda: 65536)
+    monkeypatch.setattr(runner, "_memory", lambda: None)  # not readable here: no memory line
     counts = iter([40, 900, 600])
     monkeypatch.setattr(runner, "_open_files", lambda: next(counts))
     tracker, events = runner.OpenFiles(), runner.Events()
@@ -524,3 +525,32 @@ def test_workday_retries_only_server_errors(monkeypatch: pytest.MonkeyPatch, sta
         net.use(net.Pool([]))
     assert (slug, jobs, got) == ("cat|wd5|caterpillarcareers", [], status)
     assert len(calls) == tries
+
+
+def test_a_run_logs_the_scrapers_memory(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.modules.job_scrape import runner
+
+    monkeypatch.setattr(runner, "_open_files_limit", lambda: 65536)
+    monkeypatch.setattr(runner, "_memory", lambda: (int(1.25 * 1024**3), int(6.8 * 1024**3)))
+    monkeypatch.setattr(runner, "_open_files", lambda: 500)
+    tracker, events = runner.OpenFiles(), runner.Events()
+    tracker.sample()
+    tracker.report(events, 30)
+    lines = [text for _, text, _ in events.take()]
+    assert lines[1] == "Scraper memory: 1.2 GB now, 6.8 GB at most since the scraper started"
+
+
+def test_every_proxy_shares_one_tls_setup(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Each client loading its own trusted certificates cost gigabytes with thousands of proxies."""
+    monkeypatch.setattr(net, "transport", None)
+    pool = net.Pool([net.Exit(label=f"p{i}", url=f"http://p{i}:8080") for i in range(3)])
+    try:
+        routes = []
+        for e in pool.exits:
+            client = pool._client(e)
+            routes.append(client._transport)  # direct
+            routes.extend(m for m in client._mounts.values() if m is not None)  # through the proxy
+        shared = [r._pool._ssl_context is net._ssl_context() for r in routes]  # type: ignore[attr-defined]
+    finally:
+        pool.close()
+    assert len(shared) == 6 and all(shared)

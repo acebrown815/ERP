@@ -58,6 +58,21 @@ def _open_files_limit() -> int | None:
     return None if soft == resource.RLIM_INFINITY else soft
 
 
+def _memory() -> tuple[int, int] | None:
+    """This process's memory in bytes (Linux): (now, the most since it started). None where that can't be read."""
+    try:
+        with open("/proc/self/status", encoding="ascii") as f:
+            fields = dict(line.split(":", 1) for line in f if ":" in line)
+        now, peak = (int(fields[k].split()[0]) * 1024 for k in ("VmRSS", "VmHWM"))  # reported in kB
+    except (OSError, KeyError, ValueError):
+        return None
+    return now, peak
+
+
+def _gb(n: int) -> str:
+    return f"{n / 1024**3:.1f} GB"
+
+
 class OpenFiles:
     """The most files and sockets open at once during a run, for its activity log: a peak that keeps growing from
     run to run would mean connections aren't being closed; one that drops back after the run means they are."""
@@ -82,6 +97,15 @@ class OpenFiles:
             text += f" (limit {limit:,})"
         level: service.LogLevel = "warn" if limit and self.peak >= limit * 0.8 else "info"
         events.add(level, text, {"peak": self.peak, "after": after, "limit": limit})
+        # Memory too, read once the run's connections are closed: "now" should fall back between runs.
+        memory = _memory()
+        if memory is not None:
+            now, peak = memory
+            events.add(
+                "info",
+                f"Scraper memory: {_gb(now)} now, {_gb(peak)} at most since the scraper started",
+                {"memory_bytes": now, "memory_peak_bytes": peak},
+            )
 
 
 class Events:

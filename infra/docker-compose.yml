@@ -76,7 +76,11 @@ services:
     # and the job-list sheet. Its own process: a full crawl takes hours and holds many connections open.
     build: ../apps/api
     command: ["python", "-m", "app.job_scraper"]
-    environment: *api-env
+    environment:
+      <<: *api-env
+      # ~160 crawl threads: glibc would give them up to 8 memory pools per CPU, and memory freed in them is seldom
+      # handed back to the system, so the scraper kept growing. Two pools is the usual fix for threaded Python.
+      MALLOC_ARENA_MAX: "2"
     volumes:
       - secrets:/data/secrets  # the proxies' addresses are encrypted with the server's key
     depends_on:
