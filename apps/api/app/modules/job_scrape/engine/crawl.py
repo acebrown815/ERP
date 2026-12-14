@@ -11,7 +11,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from typing import Any
 
-from app.modules.job_scrape.engine.fetchers import FETCHERS, MAX_WORKERS, load_paylocity
+from app.modules.job_scrape.engine.fetchers import FETCHERS, MAX_WORKERS, load_paylocity, workday_slug_ok
 from app.modules.job_scrape.engine.filters import DATA_DIR, Job
 
 PLATFORMS = tuple(FETCHERS)
@@ -36,6 +36,8 @@ def load_companies(platform: str) -> list[str]:
         return []
     data = json.loads(path.read_text(encoding="utf-8"))
     companies = load_paylocity(data) if platform == "paylocity" else {str(s) for s in data}
+    if platform == "workday":
+        companies = {s for s in companies if workday_slug_ok(s)}
     return sorted(companies)
 
 

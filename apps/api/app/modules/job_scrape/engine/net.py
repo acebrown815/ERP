@@ -86,8 +86,9 @@ class Pool:
     def _client(self, exit: Exit) -> httpx.Client:
         with self._lock:
             if exit.client is None:
-                # Idle connections kept per proxy: with dozens of proxies, 50 each ran out of open files (EMFILE).
-                limits = httpx.Limits(max_connections=200, max_keepalive_connections=10)
+                # Idle connections kept per proxy. With thousands of proxies in turn, one is seldom reused before it
+                # expires, and each kept one is an open file: 50 each ran out of them (EMFILE).
+                limits = httpx.Limits(max_connections=200, max_keepalive_connections=1)
                 if exit.url and transport is None:
                     exit.client = httpx.Client(
                         timeout=TIMEOUT_SECONDS, proxy=exit.url, limits=limits, follow_redirects=True

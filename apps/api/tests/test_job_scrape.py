@@ -491,3 +491,36 @@ def test_a_run_logs_its_peak_open_files(monkeypatch: pytest.MonkeyPatch) -> None
     monkeypatch.setattr(runner, "_open_files_limit", lambda: 1024)
     tracker.report(events, 35)
     assert events.take()[0][0] == "warn"
+
+
+def test_workday_entries_without_a_company_are_left_out() -> None:
+    """About half the Workday list has "wd1", "wd102", ... where the company belongs: Workday always answers 422."""
+    assert fetchers.workday_slug_ok("cat|wd5|caterpillarcareers")
+    assert not fetchers.workday_slug_ok("wd1|wd1|reacareers")
+    assert not fetchers.workday_slug_ok("wd102|wd1|external")
+    assert not fetchers.workday_slug_ok("cat|wd5")
+    assert not fetchers.workday_slug_ok("|wd5|site")
+    listed = crawl.load_companies("workday")
+    assert listed and all(fetchers.workday_slug_ok(s) for s in listed)
+
+
+@pytest.mark.parametrize(("status", "tries"), [(403, 4), (429, 4), (422, 1), (503, 3)])
+def test_workday_retries_only_server_errors(monkeypatch: pytest.MonkeyPatch, status: int, tries: int) -> None:
+    """403/429: the pool already tried 4 proxies; the fetcher trying again would rest more of them for every Workday
+    site. 422: no such company or site. Only a server error is tried again, twice (by the fetcher, not the pool)."""
+    monkeypatch.setattr(fetchers, "_jitter", lambda *_: None)
+    calls: list[str] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        calls.append(request.url.host)
+        return httpx.Response(status, json={})
+
+    pool = net.Pool([_exit(f"p{i}", answer) for i in range(6)])
+    net.use(pool)
+    try:
+        slug, jobs, got = fetchers.fetch_company_jobs_workday("cat|wd5|caterpillarcareers")
+    finally:
+        pool.close()
+        net.use(net.Pool([]))
+    assert (slug, jobs, got) == ("cat|wd5|caterpillarcareers", [], status)
+    assert len(calls) == tries

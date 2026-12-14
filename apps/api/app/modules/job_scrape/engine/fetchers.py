@@ -326,6 +326,13 @@ def _parse_workday_posted_on(text: Any) -> str | None:
     return None
 
 
+def workday_slug_ok(slug: str) -> bool:
+    """ "company|wd#|site_id" with a real company. About half the list has "wd1", "wd102", ... as the company (career
+    sites on wdN.myworkdaysite.com imported without their company): Workday answers those with 422, every time."""
+    parts = slug.split("|")
+    return len(parts) == 3 and all(parts) and re.fullmatch(r"wd\d+", parts[0]) is None
+
+
 def fetch_company_jobs_workday(slug: str) -> Result:
     """slug "company|wd#|site_id", e.g. "kohls|wd1|kohlscareers":
     https://{company}.wd{num}.myworkdayjobs.com/wday/cxs/{company}/{site_id}/jobs"""
@@ -352,6 +359,10 @@ def fetch_company_jobs_workday(slug: str) -> Result:
             response = net.pool().post(api_url, json=payload, headers=headers, timeout=30)
             status = response.status_code
             if status != 200:
+                # 4xx is final: 403/429 were already tried through other proxies by net.Pool, and 404/422 mean the
+                # company or site isn't there. Trying again only rests more proxies for every Workday site.
+                if status < 500 and status != 408:
+                    break
                 if retries < max_retries:
                     retries += 1
                     _jitter(2.0, 4.0)
