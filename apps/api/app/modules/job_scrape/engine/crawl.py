@@ -35,6 +35,9 @@ COMPANY_FILES = {
 }
 
 
+# This many companies in a row with no answer or a server error (5xx): the site itself is down (iCIMS's servers
+# behind its CDN answered every request with 504 after ~15s), so the rest of it waits for the next run.
+SITE_DOWN_AFTER = 100
 FEED_STATE = ("tried_at", "last_modified", "wait_until")  # what a feed's progress carries from run to run
 
 
@@ -119,6 +122,7 @@ def crawl_platform(
                     on_note(platform, note.ok, note.text)
 
     total = 0
+    failing = 0  # companies in a row with no answer or a 5xx
     executor = ThreadPoolExecutor(max_workers=MAX_WORKERS.get(platform, 30), thread_name_prefix=f"scrape-{platform}")
     try:
         futures = [executor.submit(fetcher, slug) for slug in companies]
@@ -140,6 +144,17 @@ def crawl_platform(
                     state.newly_dead += 1
                 elif status_code is None or status_code >= 400:
                     state.errors += 1
+            failing = failing + 1 if not jobs and (status_code is None or status_code >= 500) else 0
+            if failing >= SITE_DOWN_AFTER:
+                if on_note:
+                    on_note(
+                        platform,
+                        False,
+                        f"the last {failing} companies in a row didn't answer or answered with a server error: the "
+                        f"site looks down, so its other {len(companies) - state.checked:,} companies wait for the "
+                        "next run",
+                    )
+                break
     finally:
         # Stopped, or on_jobs failed: don't keep fetching the remaining companies.
         executor.shutdown(wait=False, cancel_futures=True)
@@ -165,7 +180,8 @@ def crawl(
     `skip`: companies already checked (before a restart), by platform.
     For a feed (Workable): `wanted_title`, which titles to keep while reading it (it holds far more jobs than any tab
     wants); `feed_state`, its tried_at, last_modified and wait_until from earlier runs, carried into this run's
-    progress for the runs after it; `on_note(platform, ok, text)`, what its download said."""
+    progress for the runs after it.
+    `on_note(platform, ok, text)`: what a feed's download said, and a site given up on for this run."""
     work = []
     for platform in platforms:
         all_companies = load_companies(platform)

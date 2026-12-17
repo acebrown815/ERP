@@ -410,8 +410,8 @@ SITEMAP_NS = {"s": "http://www.sitemaps.org/schemas/sitemap/0.9"}
 def fetch_company_jobs_icims(slug: str) -> Result:
     """https://careers-{slug}.icims.com/sitemap.xml. The title comes from the job's link; no location there."""
     headers = {"Accept": "application/xml", "User-Agent": random.choice(USER_AGENTS)}
-    try:
-        resp = net.pool().get(f"https://careers-{slug}.icims.com/sitemap.xml", headers=headers, timeout=10)
+    try:  # the pool's 30s timeout: iCIMS can take 15s+ to answer, even with an error
+        resp = net.pool().get(f"https://careers-{slug}.icims.com/sitemap.xml", headers=headers)
         if resp.status_code != 200:
             return slug, [], resp.status_code
         root = ET.fromstring(resp.content)

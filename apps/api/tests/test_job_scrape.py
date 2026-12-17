@@ -7,7 +7,7 @@ import io
 import json
 import threading
 import xml.etree.ElementTree as ET
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
@@ -796,3 +796,24 @@ async def test_workable_is_downloaded_at_most_once_an_hour_and_not_while_it_says
     await tried(2, wait_until=(datetime.now(UTC) - timedelta(minutes=1)).isoformat())
     await _workable_run(admin)  # the day is over
     assert len(feed.calls) == 3
+
+
+def test_a_site_that_is_down_is_left_for_the_next_run(monkeypatch: pytest.MonkeyPatch) -> None:
+    """iCIMS's servers behind its CDN answered every request with 504: not 10,000 companies' worth of waiting."""
+
+    def run(answer: Callable[[int], int | None]) -> tuple[crawl.PlatformProgress, list[Any], set[str]]:
+        monkeypatch.setitem(crawl.FETCHERS, "icims", lambda slug: (slug, [], answer(int(slug[1:]))))
+        monkeypatch.setattr(crawl, "load_companies", lambda p: [f"c{i:04}" for i in range(1000)])
+        notes: list[Any] = []
+        progress = crawl.Progress()
+        crawl.crawl(
+            ["icims"], lambda jobs: None, progress=progress, stop=threading.Event(), on_note=lambda *a: notes.append(a)
+        )
+        return progress.platforms["icims"], notes, progress.checked["icims"]
+
+    state, notes, checked = run(lambda i: 504 if i % 2 else None)  # down: no answer, or the CDN's 504
+    assert (state.checked, state.done, len(checked)) == (100, True, 100)  # the other 900: the next run
+    assert notes[0][:2] == ("icims", False) and "other 900 companies wait for the next run" in notes[0][2]
+
+    state, notes, checked = run(lambda i: 504 if i % 2 else 404)  # a gone board is an answer: the site is up
+    assert (state.checked, notes) == (1000, [])
