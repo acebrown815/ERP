@@ -8,8 +8,8 @@ and the request is sent again through the next one. A proxy that works again is 
 What a site thinks of each proxy is also kept from run to run (``Exit.load`` / ``Pool.site_changes``, saved by the
 runner): a proxy a site refuses when it hasn't worked there within KNOWN_GOOD is frozen for that site for FREEZE
 (Cloudflare in front of Workday refuses most datacenter addresses, every time), and unfrozen by itself after that.
-Proxies that worked for a site within KNOWN_GOOD are used first; one request in 1 / EXPLORE tries another, to find
-more that work.
+Proxies that worked for a site within KNOWN_GOOD are used first; one request in 1 / EXPLORE tries another first, to
+find more that work.
 
 Sites are told apart by their domain (acme.bamboohr.com and other.bamboohr.com are both bamboohr.com): a block is
 per platform, not per company. Thread-safe: the crawl calls it from many threads at once.
@@ -169,8 +169,10 @@ class Pool:
             return exit.client
 
     def pick(self, site: str, avoid: set[int]) -> Exit:
-        """The next exit in turn that isn't resting for this site (nor tried already for this request). All resting:
-        the one whose rest ends first."""
+        """The next exit in turn that isn't resting for this site (nor tried already for this request), from the ones
+        known to work for it first. Only a request's first try may explore (EXPLORE) another: a retry after a refusal
+        goes to one that works, so exploring never costs a request its answer. All resting: the one whose rest ends
+        first."""
         now = time.monotonic()
         n = len(self.exits)
         with self._lock:
@@ -179,7 +181,7 @@ class Pool:
             good_turn = self._good_turns.setdefault(site, itertools.count())
             # From a random place, so the many sites with only a few requests don't all start on the first proxies.
             turn = self._turns.setdefault(site, itertools.count(random.randrange(n)))
-        if n_good and random.random() >= EXPLORE:
+        if n_good and (avoid or random.random() >= EXPLORE):
             start = next(good_turn)
             for i in range(n_good):
                 exit = good[(start + i) % n_good]

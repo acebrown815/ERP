@@ -55,13 +55,15 @@ def test_a_proxy_a_site_refuses_rests_for_that_site_and_the_request_goes_through
     # It never worked for Workday: frozen there for days (counted for the run's log, not logged per proxy).
     assert rested == [] and pool.frozen == {"myworkdayjobs.com": 1}
     assert a.frozen_until["myworkdayjobs.com"] > datetime.now(UTC) + timedelta(days=2)
-    # Resting for Workday only: Workday goes to b every time, Greenhouse is still shared by both.
+    # Frozen for Workday only: Workday goes to b every time, and a still carries Greenhouse.
     seen.clear()
     for _ in range(4):
-        pool.get("https://other.wd5.myworkdayjobs.com/jobs")
-        pool.get("https://boards-api.greenhouse.io/v1/boards/x/jobs")
-    assert all(s.startswith("b") for s in seen if "myworkdayjobs" in s)
-    assert {s.split()[0] for s in seen if "greenhouse" in s} == {"a", "b"}
+        assert pool.get("https://other.wd5.myworkdayjobs.com/jobs").status_code == 200
+    assert seen and all(s.startswith("b") for s in seen)
+    b.rest_until["greenhouse.io"] = float("inf")  # b out of the way: Greenhouse can only go through a
+    assert pool.get("https://boards-api.greenhouse.io/v1/boards/x/jobs").status_code == 200
+    assert seen[-1] == "a boards-api.greenhouse.io"
+    b.rest_until.pop("greenhouse.io")
     stats = {s["label"]: s for s in pool.stats()}
     assert stats["a"]["blocked"] == 1 and stats["a"]["resting_for"] == ["myworkdayjobs.com"]
     assert stats["b"]["blocked"] == 0 and stats["b"]["resting_for"] == []
