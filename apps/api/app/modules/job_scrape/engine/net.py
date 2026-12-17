@@ -5,6 +5,12 @@ address. When a site refuses one (HTTP 403 / 429, or a challenge page) or the pr
 (unreachable, timed out, its login refused), that proxy rests for that site only, longer each time it happens again,
 and the request is sent again through the next one. A proxy that works again is used again once its rest is over.
 
+What a site thinks of each proxy is also kept from run to run (``Exit.load`` / ``Pool.site_changes``, saved by the
+runner): a proxy a site refuses when it hasn't worked there within KNOWN_GOOD is frozen for that site for FREEZE
+(Cloudflare in front of Workday refuses most datacenter addresses, every time), and unfrozen by itself after that.
+Proxies that worked for a site within KNOWN_GOOD are used first; one request in 1 / EXPLORE tries another, to find
+more that work.
+
 Sites are told apart by their domain (acme.bamboohr.com and other.bamboohr.com are both bamboohr.com): a block is
 per platform, not per company. Thread-safe: the crawl calls it from many threads at once.
 """
@@ -16,6 +22,7 @@ import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -26,6 +33,9 @@ REST_SECONDS = 120.0  # the first rest after a block; doubled each time it happe
 MAX_REST_SECONDS = 1800.0
 BLOCK_STATUSES = frozenset({403, 429})
 MAX_ATTEMPTS = 4  # one request, through at most this many proxies
+FREEZE = timedelta(days=3)  # refused by a site it never worked for: not used for that site for this long
+KNOWN_GOOD = timedelta(days=7)  # worked for a site this recently: used first for it
+EXPLORE = 0.2  # share of requests that try a proxy not known to work, while some are
 
 # Tests replace it with an httpx.MockTransport (then no real proxy is contacted).
 transport: httpx.BaseTransport | None = None
@@ -57,9 +67,26 @@ class Exit:
     rest_until: dict[str, float] = field(default_factory=dict)  # site -> monotonic time it may be used again
     strikes: dict[str, int] = field(default_factory=dict)  # site -> blocks in a row
     client: httpx.Client | None = None
+    # Kept from run to run (saved proxies only): site -> when it last worked / until when it's frozen there.
+    worked_at: dict[str, datetime] = field(default_factory=dict)
+    frozen_until: dict[str, datetime] = field(default_factory=dict)
+    changed: set[str] = field(default_factory=set)  # sites whose worked_at / frozen_until this run changed
 
     def resting(self, site: str, now: float) -> bool:
         return self.rest_until.get(site, 0.0) > now
+
+    def load(self, site: str, worked_at: datetime | None, frozen_until: datetime | None, now: datetime) -> None:
+        """What earlier runs found for this site: frozen (resting all run, or until the freeze ends) and when it
+        last worked."""
+        if worked_at:
+            self.worked_at[site] = worked_at
+        if frozen_until and frozen_until > now:
+            self.frozen_until[site] = frozen_until
+            self.rest_until[site] = time.monotonic() + (frozen_until - now).total_seconds()
+
+    def known_good(self, site: str, now: datetime) -> bool:
+        worked = self.worked_at.get(site)
+        return worked is not None and worked > now - KNOWN_GOOD and site not in self.frozen_until
 
     def stats(self) -> dict[str, Any]:
         now = time.monotonic()
@@ -92,6 +119,30 @@ class Pool:
         self.on_rest = on_rest
         self._lock = threading.Lock()
         self._turns: dict[str, itertools.count[int]] = {}  # per site, so each site's requests take turns
+        self._good: dict[str, list[Exit]] = {}  # site -> proxies known to work for it, used first
+        self._good_turns: dict[str, itertools.count[int]] = {}
+        self.frozen: dict[str, int] = {}  # site -> proxies frozen for it this run
+
+    def start(self) -> None:
+        """Once the exits have their saved state (Exit.load): the proxies known to work, by site."""
+        now = datetime.now(UTC)
+        with self._lock:
+            for e in self.exits:
+                for site in e.worked_at:
+                    if e.known_good(site, now):
+                        self._good.setdefault(site, []).append(e)
+
+    def known(self, site: str) -> tuple[int, int]:
+        """(proxies frozen for this site, proxies known to work for it), right now."""
+        now = datetime.now(UTC)
+        with self._lock:
+            frozen = sum(1 for e in self.exits if e.frozen_until.get(site, now) > now)
+            return frozen, len(self._good.get(site, []))
+
+    def sites(self) -> set[str]:
+        """Every site some proxy has a saved state for, or was frozen for this run."""
+        with self._lock:
+            return {s for e in self.exits for s in (*e.worked_at, *e.frozen_until)}
 
     @property
     def direct_only(self) -> bool:
@@ -123,8 +174,17 @@ class Pool:
         now = time.monotonic()
         n = len(self.exits)
         with self._lock:
+            good = self._good.get(site, [])
+            n_good = len(good)  # only ever appended to: the first n_good stay as they are
+            good_turn = self._good_turns.setdefault(site, itertools.count())
             # From a random place, so the many sites with only a few requests don't all start on the first proxies.
             turn = self._turns.setdefault(site, itertools.count(random.randrange(n)))
+        if n_good and random.random() >= EXPLORE:
+            start = next(good_turn)
+            for i in range(n_good):
+                exit = good[(start + i) % n_good]
+                if id(exit) not in avoid and not exit.resting(site, now):
+                    return exit
         start = next(turn)
         for i in range(n):
             exit = self.exits[(start + i) % n]
@@ -132,6 +192,16 @@ class Pool:
                 return exit
         candidates = [e for e in self.exits if id(e) not in avoid] or self.exits
         return min(candidates, key=lambda e: e.rest_until.get(site, 0.0))
+
+    def freeze(self, exit: Exit, site: str) -> None:
+        """Refused by a site it hasn't worked for lately: not used for that site for FREEZE, in this run and the next
+        ones."""
+        until = datetime.now(UTC) + FREEZE
+        with self._lock:
+            exit.frozen_until[site] = until
+            exit.rest_until[site] = time.monotonic() + FREEZE.total_seconds()
+            exit.changed.add(site)
+            self.frozen[site] = self.frozen.get(site, 0) + 1
 
     def rest(self, exit: Exit, site: str, why: str) -> None:
         with self._lock:
@@ -142,9 +212,28 @@ class Pool:
             self.on_rest(exit.label, site, why)
 
     def _ok(self, exit: Exit, site: str) -> None:
-        if exit.strikes.get(site):
-            with self._lock:
-                exit.strikes.pop(site, None)
+        now = datetime.now(UTC)
+        with self._lock:
+            exit.strikes.pop(site, None)
+            if exit.url is None:
+                return  # the server's own address: nothing to remember
+            was_good = exit.known_good(site, now)
+            last = exit.worked_at.get(site)
+            exit.worked_at[site] = now
+            if exit.frozen_until.pop(site, None) is not None or last is None or now - last > timedelta(hours=1):
+                exit.changed.add(site)  # saved; a proxy working all run isn't re-saved on every request
+            if not was_good:
+                self._good.setdefault(site, []).append(exit)
+
+    def site_changes(self) -> list[tuple[str, str, datetime | None, datetime | None]]:
+        """(proxy id, site, worked_at, frozen_until) for every saved proxy whose state for a site changed this run."""
+        with self._lock:
+            return [
+                (e.id, site, e.worked_at.get(site), e.frozen_until.get(site))
+                for e in self.exits
+                if e.id
+                for site in sorted(e.changed)
+            ]
 
     def request(self, method: str, url: str, **kwargs: Any) -> httpx.Response:
         """Like httpx.request. A refused or failed attempt is sent again through another exit; the last answer
@@ -172,7 +261,10 @@ class Pool:
             if response.status_code in BLOCK_STATUSES:
                 with self._lock:
                     exit.blocked += 1
-                self.rest(exit, site, f"refused it (HTTP {response.status_code})")
+                if exit.url is not None and not exit.known_good(site, datetime.now(UTC)):
+                    self.freeze(exit, site)  # counted and logged once per site, not per proxy
+                else:  # it worked here before: too many requests for now, not refused for good
+                    self.rest(exit, site, f"refused it (HTTP {response.status_code})")
                 continue
             self._ok(exit, site)
             return response

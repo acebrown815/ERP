@@ -399,6 +399,10 @@ def fetch_company_jobs_workday(slug: str) -> Result:
             if offset >= total:
                 break
             _jitter(0.3, 1.0)  # between pages (critical)
+        if status == 422 and not normalized:
+            # No such company or career site: Workday says so every time. Reported as gone (404), so it's skipped
+            # for 12 hours like a gone board, not asked again by every run.
+            return slug, [], 404
         return slug, normalized, status
     except Exception:
         return slug, [], None

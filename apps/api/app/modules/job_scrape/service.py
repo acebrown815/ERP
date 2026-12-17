@@ -19,7 +19,7 @@ from app.modules.audit import api as audit
 from app.modules.job_scrape.engine.crawl import FEED_STATE, PLATFORMS
 from app.modules.job_scrape.engine.fetchers import FEED_EVERY, FEEDS
 from app.modules.job_scrape.engine.filters import job_identity
-from app.modules.job_scrape.models import DeadCompany, JobScrapeRun, JobScrapeSettings, ScrapedJob
+from app.modules.job_scrape.models import DeadCompany, JobScrapeRun, JobScrapeSettings, ProxySite, ScrapedJob
 from app.modules.settings import api as company_settings
 
 log = structlog.get_logger()
@@ -386,6 +386,44 @@ def feed_wait(state: dict[str, Any], now: datetime) -> datetime | None:
         times.append(datetime.fromisoformat(state["wait_until"]))
     until = max(times, default=None)
     return until if until and until > now else None
+
+
+ProxySiteRow = tuple[str, str, datetime | None, datetime | None]  # proxy id, site, worked_at, frozen_until
+
+
+async def proxy_sites(session: AsyncSession) -> list[ProxySiteRow]:
+    """What each site thinks of each saved proxy, from earlier runs (net.Exit.load)."""
+    rows = await session.execute(
+        select(ProxySite.proxy_id, ProxySite.site, ProxySite.worked_at, ProxySite.frozen_until)
+    )
+    return [(str(pid), site, worked, frozen) for pid, site, worked, frozen in rows]
+
+
+async def save_proxy_sites(session: AsyncSession, changes: list[ProxySiteRow]) -> None:
+    """A run's changes (net.Pool.site_changes). A freeze keeps the worked_at saved before; a proxy deleted during
+    the run is left out."""
+    ids = {uuid.UUID(pid) for pid, *_ in changes}
+    if not ids:
+        return
+    # By table name, as the foreign key does: the proxies belong to dev_search (Sourcing -> Keys & Proxies).
+    found = await session.execute(text("SELECT id FROM github_proxies WHERE id = ANY(:ids)"), {"ids": list(ids)})
+    existing = set(found.scalars())
+    values = [
+        {"proxy_id": uuid.UUID(pid), "site": site[:100], "worked_at": worked, "frozen_until": frozen}
+        for pid, site, worked, frozen in changes
+        if uuid.UUID(pid) in existing
+    ]
+    for start in range(0, len(values), 1000):
+        stmt = insert(ProxySite).values(values[start : start + 1000])
+        await session.execute(
+            stmt.on_conflict_do_update(
+                index_elements=["proxy_id", "site"],
+                set_={
+                    "worked_at": func.coalesce(stmt.excluded.worked_at, ProxySite.worked_at),
+                    "frozen_until": stmt.excluded.frozen_until,
+                },
+            )
+        )
 
 
 async def add_dead(session: AsyncSession, dead: dict[str, set[str]], now: datetime) -> None:

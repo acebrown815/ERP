@@ -6,6 +6,7 @@ import gzip
 import io
 import json
 import threading
+import uuid
 import xml.etree.ElementTree as ET
 from collections.abc import Callable, Iterator
 from datetime import UTC, date, datetime, timedelta
@@ -49,9 +50,11 @@ def test_a_proxy_a_site_refuses_rests_for_that_site_and_the_request_goes_through
     rested: list[tuple[str, str, str]] = []
     a, b = _exit("a", refuses_workday), _exit("b", fine)
     pool = net.Pool([a, b], on_rest=lambda *x: rested.append(x))
-    for _ in range(2):  # each site starts its turns at a random proxy: one of two in a row goes to a
+    while not a.requests:  # b works, so it's used first: a gets tried now and then
         assert pool.get("https://acme.wd1.myworkdayjobs.com/jobs").status_code == 200
-    assert rested == [("a", "myworkdayjobs.com", "refused it (HTTP 429)")]
+    # It never worked for Workday: frozen there for days (counted for the run's log, not logged per proxy).
+    assert rested == [] and pool.frozen == {"myworkdayjobs.com": 1}
+    assert a.frozen_until["myworkdayjobs.com"] > datetime.now(UTC) + timedelta(days=2)
     # Resting for Workday only: Workday goes to b every time, Greenhouse is still shared by both.
     seen.clear()
     for _ in range(4):
@@ -529,7 +532,8 @@ def test_workday_retries_only_server_errors(monkeypatch: pytest.MonkeyPatch, sta
     finally:
         pool.close()
         net.use(net.Pool([]))
-    assert (slug, jobs, got) == ("cat|wd5|caterpillarcareers", [], status)
+    # 422 (no such company or site, every time) is reported as gone: skipped for 12 hours like a 404
+    assert (slug, jobs, got) == ("cat|wd5|caterpillarcareers", [], 404 if status == 422 else status)
     assert len(calls) == tries
 
 
@@ -817,3 +821,87 @@ def test_a_site_that_is_down_is_left_for_the_next_run(monkeypatch: pytest.Monkey
 
     state, notes, checked = run(lambda i: 504 if i % 2 else 404)  # a gone board is an answer: the site is up
     assert (state.checked, notes) == (1000, [])
+
+
+def test_proxies_that_worked_for_a_site_go_first_and_one_refused_after_working_only_rests() -> None:
+    now = datetime.now(UTC)
+    # Three worked for Workday before; the others are refused (Cloudflare refuses most proxies' addresses).
+    exits = [_exit(f"p{i}", lambda r, i=i: httpx.Response(200 if i < 3 else 403, json={})) for i in range(20)]
+    for e in exits[:3]:
+        e.load("myworkdayjobs.com", now - timedelta(days=1), None, now)  # worked yesterday
+    exits[3].load("myworkdayjobs.com", now - timedelta(days=30), None, now)  # too long ago: not known good
+    exits[4].load("myworkdayjobs.com", None, now + timedelta(days=1), now)  # frozen
+    exits[5].load("myworkdayjobs.com", None, now - timedelta(hours=1), now)  # its freeze is over
+    pool = net.Pool(exits)
+    pool.start()
+    assert pool.known("myworkdayjobs.com") == (1, 3)
+    for _ in range(500):
+        assert pool.get("https://acme.wd1.myworkdayjobs.com/jobs").status_code == 200
+    assert sum(e.requests for e in exits[:3]) == 500  # every request got through one that works
+    # The others were each tried once now and then (1 in 5 requests), refused, and frozen: not tried again.
+    assert all(e.requests <= 1 for e in exits[3:]) and exits[4].requests == 0  # 4 was frozen already
+    assert pool.frozen["myworkdayjobs.com"] == sum(e.requests for e in exits[3:])
+    assert pool.site_changes() == []  # no ids: only saved proxies are saved
+
+    calls: list[str] = []
+
+    def refuses(request: httpx.Request) -> httpx.Response:
+        calls.append(request.url.host)
+        return httpx.Response(403)
+
+    rested: list[Any] = []
+    good = net.Exit(label="good", url="http://good:8080", id="1")
+    good.client = httpx.Client(transport=httpx.MockTransport(refuses))
+    good.load("myworkdayjobs.com", now - timedelta(hours=2), None, now)
+    pool = net.Pool([good, _exit("other", lambda r: httpx.Response(200))], on_rest=lambda *x: rested.append(x))
+    pool.start()
+    for _ in range(3):
+        pool.get("https://acme.wd1.myworkdayjobs.com/jobs")
+    # Too many requests for now, not refused for good: rested in this run, not frozen for days
+    assert rested and rested[0][:2] == ("good", "myworkdayjobs.com") and pool.frozen == {}
+    assert "myworkdayjobs.com" not in good.frozen_until and pool.site_changes() == []
+
+
+async def test_what_sites_think_of_proxies_is_kept_for_the_next_runs(
+    admin: httpx.AsyncClient, sites: FakeSheet
+) -> None:
+    now = datetime.now(UTC)
+    async with SessionLocal() as s:
+        admin_id = admin.user_id  # type: ignore[attr-defined]
+        a = await dev_search.create_proxy(s, actor_id=admin_id, label="A", url="http://u:p@10.0.0.1:3128")
+        b = await dev_search.create_proxy(s, actor_id=admin_id, label="B", url="http://u:p@10.0.0.2:3128")
+        gone = await dev_search.create_proxy(s, actor_id=admin_id, label="Gone", url="http://u:p@10.0.0.3:3128")
+        await s.commit()
+    later = now + timedelta(days=3)
+    async with SessionLocal() as s:
+        await service.save_proxy_sites(
+            s,
+            [
+                (str(a.id), "myworkdayjobs.com", now - timedelta(days=1), None),
+                (str(b.id), "myworkdayjobs.com", None, later),
+                (str(uuid.uuid4()), "myworkdayjobs.com", None, later),  # deleted during the run: left out
+            ],
+        )
+        await s.commit()
+        # Frozen after it had worked: the worked_at saved before stays. Working again: unfrozen.
+        await service.save_proxy_sites(
+            s,
+            [(str(a.id), "myworkdayjobs.com", None, later), (str(b.id), "myworkdayjobs.com", now, None)],
+        )
+        await s.commit()
+        rows = {(pid, site): (w, f) for pid, site, w, f in await service.proxy_sites(s)}
+    assert rows == {
+        (str(a.id), "myworkdayjobs.com"): (now - timedelta(days=1), later),
+        (str(b.id), "myworkdayjobs.com"): (now, None),
+    }
+    assert gone.id not in {pid for pid, _ in rows}
+
+    # The next run starts with them, and says so
+    await _settings(admin, platforms=["greenhouse"])
+    started = await admin.post(f"{API}/runs")
+    assert await runner.tick(SessionLocal) is True
+    run = (await admin.get(f"{API}/runs/{started.json()['id']}")).json()
+    assert any(
+        e["text"].startswith("myworkdayjobs.com: 1 proxies known to work there (used first), 1 frozen there")
+        for e in run["log"]
+    ), [e["text"] for e in run["log"]]

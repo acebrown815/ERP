@@ -104,3 +104,16 @@ class DeadCompany(Base):
     platform: Mapped[str] = mapped_column(String(20), primary_key=True)
     slug: Mapped[str] = mapped_column(String(300), primary_key=True)
     found_at: Mapped[datetime]
+
+
+class ProxySite(Base):
+    """What a site thinks of a saved proxy, kept from run to run (engine/net.py): when it last worked there, and
+    until when it's frozen there after the site refused it (Cloudflare in front of Workday refuses most datacenter
+    addresses). A frozen proxy is skipped for that site only, and unfrozen by itself when the time is up."""
+
+    __tablename__ = "job_scrape_proxy_sites"
+
+    proxy_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("github_proxies.id", ondelete="CASCADE"), primary_key=True)
+    site: Mapped[str] = mapped_column(String(100), primary_key=True)  # its domain, e.g. myworkdayjobs.com
+    worked_at: Mapped[datetime | None]
+    frozen_until: Mapped[datetime | None]

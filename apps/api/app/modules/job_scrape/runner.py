@@ -251,6 +251,11 @@ async def execute(
         run.status, run.started_at, run.heartbeat_at = "running", datetime.now(UTC), datetime.now(UTC)
         today = await service.company_today(session)
         exits = await _exits(session, settings.use_direct)
+        by_id = {e.id: e for e in exits if e.id}
+        now = datetime.now(UTC)
+        for pid, site, worked, frozen in await service.proxy_sites(session):
+            if pid in by_id:
+                by_id[pid].load(site, worked, frozen, now)
         proxies = [e for e in exits if e.url]
         if proxies:
             service.add_log(
@@ -298,7 +303,16 @@ async def execute(
     pool = net.Pool(
         exits, on_rest=lambda label, site, why: events.add("warn", f"{site} {why} through {label}: resting it")
     )
+    pool.start()
     net.use(pool)
+    for site in sorted(pool.sites()):
+        n_frozen, n_good = pool.known(site)
+        if n_frozen or n_good:
+            events.add(
+                "info",
+                f"{site}: {n_good:,} proxies known to work there (used first), {n_frozen:,} frozen there "
+                f"(refused within the last {net.FREEZE.days} days; each unfreezes by itself)",
+            )
     progress = Progress()
     tabs = [Tab(name, filters) for name, filters in service.tab_filters()]
     open_files = OpenFiles()
@@ -511,6 +525,14 @@ async def _finish(
                 run,
                 "info",
                 f"{gone:,} companies' job boards are gone (HTTP 404 / 410): skipped for 12 hours, then checked again",
+            )
+        await service.save_proxy_sites(session, pool.site_changes())
+        for site, frozen in sorted(pool.frozen.items()):
+            service.add_log(
+                run,
+                "info",
+                f"{site} refused {frozen:,} proxies that hadn't worked there lately: they're frozen for it for "
+                f"{net.FREEZE.days} days",
             )
         saved = sum(t.added.get("saved", 0) for t in tabs)
         in_sheet = sum(t.added.get("sheet", 0) for t in tabs)
