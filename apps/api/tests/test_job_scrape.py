@@ -13,7 +13,7 @@ from sqlalchemy import select
 from app.core.db import SessionLocal
 from app.modules.dev_search import api as dev_search
 from app.modules.job_scrape import runner, service
-from app.modules.job_scrape.engine import crawl, fetchers, net, sheet
+from app.modules.job_scrape.engine import crawl, fetchers, filters, geolocation, net, sheet
 from app.modules.job_scrape.models import JobScrapeRun, ScrapedJob
 
 API = "/api/v1/job-scrape"
@@ -554,3 +554,45 @@ def test_every_proxy_shares_one_tls_setup(monkeypatch: pytest.MonkeyPatch) -> No
     finally:
         pool.close()
     assert len(shared) == 6 and all(shared)
+
+
+def _regions(location: str) -> list[str]:
+    """The regions whose Software tab keeps a remote Software Engineer job at this location."""
+    job = fetchers._job("acme", "acme", "Software Engineer", location, "https://x/1", "Greenhouse", remote=True)
+    tabs = [(n, f) for n, f in service.tab_filters() if n.endswith(" - Software")]
+    return [n.split(" - ")[0] for n, f in tabs if filters.apply_filters([dict(job)], f)]
+
+
+@pytest.mark.parametrize(
+    ("location", "regions"),
+    [
+        ("Remote", ["US"]),  # no place named: a US company hiring in the US, not EU / APAC
+        ("Anywhere in the world", ["US"]),
+        ("Remote - US", ["US"]),
+        ("Remote - EMEA", ["EU"]),
+        ("Remote - Krakow", ["EU"]),  # a known city, not an unknown place
+        ("Remote - Munich", ["EU"]),
+        ("Tokyo", ["APAC"]),
+        ("Remote - Bangalore", []),  # India has no tab
+        ("New York, NY; London, UK", ["US", "EU"]),
+        ("Austin, TX | Singapore", ["US", "APAC"]),
+        ("Paris or Berlin", ["EU"]),
+    ],
+)
+def test_a_job_goes_to_the_regions_its_location_names(location: str, regions: list[str]) -> None:
+    assert _regions(location) == regions
+
+
+@pytest.mark.parametrize(
+    ("location", "country", "countries"),
+    [
+        ("New York, NY; London, UK", "US", ["US", "GB"]),
+        ("Portland, OR", "US", ["US"]),  # "OR" is Oregon, not "or"
+        ("Melbourne, FL", "US", ["US"]),  # the state wins over the famous city
+        ("Melbourne", "AU", ["AU"]),
+        ("Remote - US; Remote - UK", None, []),  # remote: the tabs read every place named
+    ],
+)
+def test_location_countries(location: str, country: str | None, countries: list[str]) -> None:
+    parsed = geolocation.parse_job_location(location)
+    assert (parsed["country"], parsed["countries"]) == (country, countries)

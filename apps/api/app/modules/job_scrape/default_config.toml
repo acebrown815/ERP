@@ -77,10 +77,10 @@ flush_seconds = 60           # ...or this often, while the scrape is running
 # max_rows), and picks one [[roles]] name with `role`. The scrape runs once; each tab is
 # filtered and synced separately. Remove these to write a single tab named by
 # [sheets].worksheet (it then gets every role).
-# Plain "Remote"/"Anywhere" jobs (no place named) go to every region; set
-# keep_unplaced_remote = false on the EU and APAC tabs to keep only jobs naming a place
-# in that region. APAC = China, Japan, Hong Kong, Taiwan, Southeast Asia and
-# Australia/New Zealand; South Korea and South Asia (India, Pakistan, ...) are left out.
+# Plain "Remote"/"Anywhere" jobs (no place named) go to the US tabs only: the EU and APAC
+# tabs set keep_unplaced_remote = false and keep only jobs naming a place in that region
+# (such jobs are almost always US companies hiring in the US). APAC = China, Japan,
+# Hong Kong, Taiwan, Southeast Asia and Australia/New Zealand; South Korea and South Asia (India, Pakistan, ...) are left out.
 [[tabs]]
 worksheet = "US - Software"
 countries = ["US"]
@@ -104,39 +104,47 @@ role = "DevOps/SRE"
 [[tabs]]
 worksheet = "EU - Software"
 countries = ["EU"]
+keep_unplaced_remote = false
 role = "Software"
 
 [[tabs]]
 worksheet = "EU - ML/AI"
 countries = ["EU"]
+keep_unplaced_remote = false
 role = "ML/AI"
 
 [[tabs]]
 worksheet = "EU - Data"
 countries = ["EU"]
+keep_unplaced_remote = false
 role = "Data"
 
 [[tabs]]
 worksheet = "EU - DevOps/SRE"
 countries = ["EU"]
+keep_unplaced_remote = false
 role = "DevOps/SRE"
 
 [[tabs]]
 worksheet = "APAC - Software"
 countries = ["CN", "JP", "HK", "TW", "Southeast Asia", "ANZ"]
+keep_unplaced_remote = false
 role = "Software"
 
 [[tabs]]
 worksheet = "APAC - ML/AI"
 countries = ["CN", "JP", "HK", "TW", "Southeast Asia", "ANZ"]
+keep_unplaced_remote = false
 role = "ML/AI"
 
 [[tabs]]
 worksheet = "APAC - Data"
 countries = ["CN", "JP", "HK", "TW", "Southeast Asia", "ANZ"]
+keep_unplaced_remote = false
 role = "Data"
 
 [[tabs]]
 worksheet = "APAC - DevOps/SRE"
 countries = ["CN", "JP", "HK", "TW", "Southeast Asia", "ANZ"]
+keep_unplaced_remote = false
 role = "DevOps/SRE"

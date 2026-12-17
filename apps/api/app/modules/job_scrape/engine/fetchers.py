@@ -136,6 +136,7 @@ def _job(
         "location": location,
         "remote": bool(remote) or parsed["remote"],
         "country": parsed["country"],
+        "countries": parsed["countries"],
         "url": url,
         "id": job_id,
         "departments": departments or [],

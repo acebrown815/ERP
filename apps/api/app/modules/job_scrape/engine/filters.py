@@ -72,9 +72,11 @@ def expand_countries(names: list[str]) -> set[str]:
 def _in_countries(job: Job, countries: set[str], keep_unplaced: bool = True) -> bool:
     """On-site jobs need a parsed country in the list. Remote jobs pass if their location names an allowed country or
     region ("Remote, US", "North America"), or names no place at all ("Remote", "Anywhere") when ``keep_unplaced``.
-    Remote jobs tied to other countries ("Remote - LATAM", "Brazil") or to unrecognized places are dropped."""
-    if job.get("country"):
-        return job["country"] in countries
+    Remote jobs tied to other countries ("Remote - LATAM", "Brazil") or to unrecognized places are dropped. A job
+    in several places ("New York, NY; London, UK") goes to every tab one of them is in."""
+    placed = job.get("countries") or ([job["country"]] if job.get("country") else [])
+    if placed:
+        return bool(set(placed) & countries)
     if not job.get("remote"):
         return False
     codes, unknown = location_places(job.get("location"))

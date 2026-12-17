@@ -534,6 +534,133 @@ FAMOUS_CITY_DEFAULTS = {
     "dhaka": "BD",
     "colombo": "LK",
     "kathmandu": "NP",
+    # Tech hubs often posted alone ("Remote - Krakow"): without them a remote job naming one
+    # was dropped as an unknown place. Names shared with a US city ("Melbourne, FL") stay in
+    # the US when a state is given.
+    "new york city": "US",
+    "los angeles": "US",
+    "washington": "US",
+    "austin": "US",
+    "atlanta": "US",
+    "dallas": "US",
+    "houston": "US",
+    "miami": "US",
+    "san diego": "US",
+    "san jose": "US",
+    "palo alto": "US",
+    "mountain view": "US",
+    "menlo park": "US",
+    "sunnyvale": "US",
+    "cupertino": "US",
+    "santa clara": "US",
+    "redmond": "US",
+    "bellevue": "US",
+    "philadelphia": "US",
+    "pittsburgh": "US",
+    "minneapolis": "US",
+    "detroit": "US",
+    "nashville": "US",
+    "raleigh": "US",
+    "phoenix": "US",
+    "salt lake city": "US",
+    "las vegas": "US",
+    "vancouver": "CA",
+    "montreal": "CA",
+    "ottawa": "CA",
+    "calgary": "CA",
+    "amsterdam": "NL",
+    "rotterdam": "NL",
+    "eindhoven": "NL",
+    "utrecht": "NL",
+    "munich": "DE",
+    "munchen": "DE",
+    "hamburg": "DE",
+    "frankfurt": "DE",
+    "cologne": "DE",
+    "stuttgart": "DE",
+    "dusseldorf": "DE",
+    "barcelona": "ES",
+    "valencia": "ES",
+    "lisbon": "PT",
+    "porto": "PT",
+    "milan": "IT",
+    "turin": "IT",
+    "zurich": "CH",
+    "geneva": "CH",
+    "brussels": "BE",
+    "antwerp": "BE",
+    "copenhagen": "DK",
+    "stockholm": "SE",
+    "gothenburg": "SE",
+    "oslo": "NO",
+    "helsinki": "FI",
+    "warsaw": "PL",
+    "krakow": "PL",
+    "wroclaw": "PL",
+    "gdansk": "PL",
+    "poznan": "PL",
+    "prague": "CZ",
+    "brno": "CZ",
+    "budapest": "HU",
+    "bucharest": "RO",
+    "cluj napoca": "RO",
+    "sofia": "BG",
+    "belgrade": "RS",
+    "zagreb": "HR",
+    "ljubljana": "SI",
+    "bratislava": "SK",
+    "tallinn": "EE",
+    "riga": "LV",
+    "vilnius": "LT",
+    "kyiv": "UA",
+    "kiev": "UA",
+    "lviv": "UA",
+    "edinburgh": "GB",
+    "manchester": "GB",
+    "bristol": "GB",
+    "belfast": "GB",
+    "glasgow": "GB",
+    "lyon": "FR",
+    "toulouse": "FR",
+    "seoul": "KR",
+    "melbourne": "AU",
+    "brisbane": "AU",
+    "perth": "AU",
+    "adelaide": "AU",
+    "canberra": "AU",
+    "auckland": "NZ",
+    "wellington": "NZ",
+    "yokohama": "JP",
+    "kyoto": "JP",
+    "fukuoka": "JP",
+    "guangzhou": "CN",
+    "chengdu": "CN",
+    "nanjing": "CN",
+    "suzhou": "CN",
+    "wuhan": "CN",
+    "hsinchu": "TW",
+    "taichung": "TW",
+    "kaohsiung": "TW",
+    "penang": "MY",
+    "cebu": "PH",
+    "makati": "PH",
+    "taguig": "PH",
+    "da nang": "VN",
+    "hyderabad": "IN",
+    "delhi": "IN",
+    "ahmedabad": "IN",
+    "mexico city": "MX",
+    "guadalajara": "MX",
+    "sao paulo": "BR",
+    "rio de janeiro": "BR",
+    "buenos aires": "AR",
+    "bogota": "CO",
+    "medellin": "CO",
+    "santiago": "CL",
+    "lima": "PE",
+    "tel aviv": "IL",
+    "dubai": "AE",
+    "istanbul": "TR",
 }
 
 
@@ -694,6 +821,9 @@ FILLER_WORDS = {
     "region",
     "open",
     "friendly",
+    "world",  # "Anywhere in the world"
+    "wide",  # "World-wide"
+    "earth",
 }
 
 
@@ -775,7 +905,24 @@ def strip_work_arrangement(normalized):
     return normalized
 
 
+# Between the places of a multi-place location: "New York, NY; London, UK", "Austin | Berlin",
+# "Paris or Berlin". A lowercase " or " only, so "Portland, OR" stays whole.
+LOCATION_SEPARATORS = re.compile(r"\s*[;|•\n]\s*|\s+or\s+")
+
+
 def parse_job_location(location_str):
+    """{remote, city, admin, country, countries}. ``countries`` is every country an on-site location names
+    ("New York, NY; London, UK" -> US, GB) and ``country`` the first of them, with its city."""
+    parts = [p for p in LOCATION_SEPARATORS.split(location_str or "") if p.strip(" ,-")]
+    if len(parts) > 1 and not _parse_place(location_str)["remote"]:
+        found = [_parse_place(p) for p in parts]
+        main = next((r for r in found if r["country"]), found[0])
+        return {**main, "countries": list(dict.fromkeys(r["country"] for r in found if r["country"]))}
+    result = _parse_place(location_str)
+    return {**result, "countries": [result["country"]] if result["country"] else []}
+
+
+def _parse_place(location_str):
     result = {"remote": False, "city": None, "admin": None, "country": None}
 
     if not location_str:
@@ -890,8 +1037,9 @@ def _place_codes(phrase, word):
         return {"CA" if phrase in CANADIAN_PROVINCES else "US"}, False
     if phrase in US_STATES and phrase != "in":
         return {"US"}, len(phrase) == 2
-    if phrase in FAMOUS_CITY_DEFAULTS:
-        return {FAMOUS_CITY_DEFAULTS[phrase]}, False
+    city = CITY_ALIASES.get(phrase, phrase)  # "Bangalore", "NYC", "Bay Area"
+    if city in FAMOUS_CITY_DEFAULTS:
+        return {FAMOUS_CITY_DEFAULTS[city]}, False
     return None
 
 
