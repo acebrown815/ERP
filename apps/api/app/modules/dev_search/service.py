@@ -18,7 +18,7 @@ import re
 import traceback
 import uuid
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Any, Literal, cast
 from zoneinfo import ZoneInfo
@@ -708,7 +708,7 @@ CSV_COLUMNS = [
 async def email_sources(session: AsyncSession, f: CandidateFilter) -> dict[str, int]:
     """How many of the developers matching `f` (whatever its email_source) have a GitHub profile email, a commit
     one, one from ContactOut, and one uploaded from a CSV file."""
-    matching = candidates_stmt(CandidateFilter(**{**f.__dict__, "email_source": None})).order_by(None).subquery()
+    matching = candidates_stmt(replace(f, email_source=None)).order_by(None).subquery()
     from_commit = matching.c.email_commit_url.is_not(None)
     from_github = matching.c.source == "github"
     row = (

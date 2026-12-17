@@ -11,6 +11,7 @@ import asyncio
 import functools
 import time
 from collections.abc import Awaitable, Callable
+from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any
 
@@ -197,8 +198,8 @@ class SnapshotCache:
             self._bid_tabs,
             self._job_tabs,
             now=self._now(),
-            bids_source=snap.SourceState(**vars(self._bids_state) | {"tabs_read": list(self._bids_state.tabs_read)}),
-            jobs_source=snap.SourceState(**vars(self._jobs_state) | {"tabs_read": list(self._jobs_state.tabs_read)}),
+            bids_source=replace(self._bids_state, tabs_read=list(self._bids_state.tabs_read)),
+            jobs_source=replace(self._jobs_state, tabs_read=list(self._jobs_state.tabs_read)),
             taken=self._taken,
         )
         self._loaded_at = self._monotonic() if generation == self._generation else float("-inf")
