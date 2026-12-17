@@ -9,9 +9,18 @@ import threading
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from app.modules.job_scrape.engine.fetchers import FETCHERS, MAX_WORKERS, load_paylocity, workday_slug_ok
+from app.modules.job_scrape.engine.fetchers import (
+    FEEDS,
+    FETCHERS,
+    MAX_WORKERS,
+    FeedNote,
+    Result,
+    load_paylocity,
+    workday_slug_ok,
+)
 from app.modules.job_scrape.engine.filters import DATA_DIR, Job
 
 PLATFORMS = tuple(FETCHERS)
@@ -26,11 +35,16 @@ COMPANY_FILES = {
 }
 
 
+FEED_STATE = ("tried_at", "last_modified", "wait_until")  # what a feed's progress carries from run to run
+
+
 class Stopped(Exception):
     """The run was stopped (by a person, or because writing the jobs failed)."""
 
 
 def load_companies(platform: str) -> list[str]:
+    if platform in FEEDS:
+        return [platform]  # the feed itself is the one "company"
     path = DATA_DIR / COMPANY_FILES[platform]
     if not path.exists():
         return []
@@ -56,6 +70,12 @@ class PlatformProgress:
     errors: int = 0  # no answer (network), or an unexpected status
     newly_dead: int = 0
     done: bool = False
+    # A feed (Workable): when it was asked for, what it said, and what the next run needs to know about it.
+    tried_at: str | None = None
+    note: str = ""
+    note_ok: bool = True
+    last_modified: str | None = None
+    wait_until: str | None = None  # the site asked us to stay away until then
 
 
 @dataclass
@@ -76,9 +96,28 @@ def crawl_platform(
     on_jobs: Callable[[list[Job]], None],
     progress: Progress,
     stop: threading.Event,
+    wanted_title: Callable[[str], bool] | None = None,
+    on_note: Callable[[str, bool, str], None] | None = None,
 ) -> int:
-    fetcher = FETCHERS[platform]
     state = progress.platforms[platform]
+    fetcher: Callable[[str], Result] = FETCHERS[platform]
+    if platform in FEEDS:
+
+        def fetcher(slug: str) -> Result:
+            note = FeedNote()
+            with progress.lock:
+                state.tried_at = datetime.now(UTC).isoformat()
+            try:
+                return FEEDS[platform](slug, wanted=wanted_title, since=state.last_modified, note=note, stop=stop)
+            finally:
+                with progress.lock:
+                    state.note, state.note_ok = note.text, note.ok
+                    state.last_modified = note.last_modified or state.last_modified
+                    if note.retry_after:
+                        state.wait_until = (datetime.now(UTC) + timedelta(seconds=note.retry_after)).isoformat()
+                if on_note and note.text:
+                    on_note(platform, note.ok, note.text)
+
     total = 0
     executor = ThreadPoolExecutor(max_workers=MAX_WORKERS.get(platform, 30), thread_name_prefix=f"scrape-{platform}")
     try:
@@ -118,9 +157,15 @@ def crawl(
     dead: dict[str, set[str]] | None = None,
     max_companies: int | None = None,
     skip: dict[str, set[str]] | None = None,
+    wanted_title: Callable[[str], bool] | None = None,
+    feed_state: dict[str, dict[str, Any]] | None = None,
+    on_note: Callable[[str, bool, str], None] | None = None,
 ) -> int:
     """Crawl the platforms at the same time. Returns the number of jobs fetched; raises Stopped when stopped.
-    `skip`: companies already checked (before a restart), by platform."""
+    `skip`: companies already checked (before a restart), by platform.
+    For a feed (Workable): `wanted_title`, which titles to keep while reading it (it holds far more jobs than any tab
+    wants); `feed_state`, its tried_at, last_modified and wait_until from earlier runs, carried into this run's
+    progress for the runs after it; `on_note(platform, ok, text)`, what its download said."""
     work = []
     for platform in platforms:
         all_companies = load_companies(platform)
@@ -131,7 +176,10 @@ def crawl(
         before = (skip or {}).get(platform, set())
         live = [s for s in alive if s not in before]
         progress.platforms[platform] = PlatformProgress(
-            companies=len(live), skipped_dead=len(all_companies) - len(alive), resumed=len(alive) - len(live)
+            companies=len(live),
+            skipped_dead=len(all_companies) - len(alive),
+            resumed=len(alive) - len(live),
+            **{k: v for k, v in (feed_state or {}).get(platform, {}).items() if k in FEED_STATE},
         )
         if live:
             work.append((platform, live))
@@ -139,7 +187,9 @@ def crawl(
             progress.platforms[platform].done = True
     total = 0
     with ThreadPoolExecutor(max_workers=max(len(work), 1), thread_name_prefix="scrape") as executor:
-        futures = [executor.submit(crawl_platform, p, c, on_jobs, progress, stop) for p, c in work]
+        futures = [
+            executor.submit(crawl_platform, p, c, on_jobs, progress, stop, wanted_title, on_note) for p, c in work
+        ]
         try:
             for future in as_completed(futures):
                 total += future.result()

@@ -19,6 +19,7 @@ from app.modules.bidding import api as bidding
 from app.modules.dev_search import api as dev_search
 from app.modules.job_scrape import service
 from app.modules.job_scrape.engine.crawl import PLATFORMS, company_counts
+from app.modules.job_scrape.engine.fetchers import FEEDS
 from app.modules.job_scrape.models import JobScrapeRun
 
 router = APIRouter(prefix="/job-scrape", tags=["job-scrape"])
@@ -31,6 +32,7 @@ class JobScrapePlatformOut(BaseModel):
     name: str
     companies: int
     dead: int  # known gone, skipped
+    feed: bool = False  # one feed with every company's jobs (Workable), not a company list
 
 
 class JobScrapeSettingsOut(BaseModel):
@@ -171,7 +173,11 @@ async def overview(user: CurrentUser = Reader, session: AsyncSession = Depends(g
         settings=_settings_out(settings),
         platforms=[
             JobScrapePlatformOut(
-                key=p, name=service.PLATFORM_NAMES[p], companies=companies.get(p, 0), dead=dead.get(p, 0)
+                key=p,
+                name=service.PLATFORM_NAMES[p],
+                companies=companies.get(p, 0),
+                dead=dead.get(p, 0),
+                feed=p in FEEDS,
             )
             for p in PLATFORMS
         ],

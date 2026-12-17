@@ -5031,6 +5031,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/public/contact": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Send Contact */
+        post: operations["send_contact_api_v1_public_contact_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/health": {
         parameters: {
             query?: never;
@@ -6689,6 +6706,30 @@ export interface components {
             message: string;
             /** Tabs */
             tabs: components["schemas"]["TabCount"][];
+        };
+        /** ContactIn */
+        ContactIn: {
+            /** Name */
+            name: string;
+            /**
+             * Email
+             * Format: email
+             */
+            email: string;
+            /** Service */
+            service: string;
+            /**
+             * Budget
+             * @default
+             */
+            budget: string;
+            /** Message */
+            message: string;
+            /**
+             * Website
+             * @default
+             */
+            website: string;
         };
         /** ContactOutCountOut */
         ContactOutCountOut: {
@@ -9740,6 +9781,11 @@ export interface components {
             companies: number;
             /** Dead */
             dead: number;
+            /**
+             * Feed
+             * @default false
+             */
+            feed: boolean;
         };
         /** JobScrapeRunDetailOut */
         JobScrapeRunDetailOut: {
@@ -25273,6 +25319,37 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["EmailPrefsOut"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    send_contact_api_v1_public_contact_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ContactIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

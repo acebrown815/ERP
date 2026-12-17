@@ -4,6 +4,7 @@ what it keeps."""
 import functools
 import json
 import re
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -92,6 +93,37 @@ def classify_role(title: str | None, roles: list[dict[str, Any]]) -> str | None:
         if any(re.search(p, title or "", re.I) for p in role.get("title_include", [])):
             return str(role["name"])
     return None
+
+
+def title_wanted(tab_filters: list[dict[str, Any]]) -> Callable[[str], bool]:
+    """True for a title that some tab's title checks (title_include, title_exclude, roles, role) accept. Lets a
+    source with a huge number of jobs (the Workable feed) keep only those, before it builds the rest of each job."""
+    groups: dict[str, tuple[list[re.Pattern[str]], list[re.Pattern[str]], list[dict[str, Any]], set[str | None]]] = {}
+    for f in tab_filters:
+        sig = json.dumps([f.get("title_include") or [], f.get("title_exclude") or [], f.get("roles") or []])
+        if sig not in groups:
+            groups[sig] = (
+                [re.compile(p, re.I) for p in f.get("title_include") or []],
+                [re.compile(p, re.I) for p in f.get("title_exclude") or []],
+                f.get("roles") or [],
+                set(),
+            )
+        groups[sig][3].add(f.get("role"))  # None: any role
+
+    def wanted(title: str) -> bool:
+        for include, exclude, roles, tab_roles in groups.values():
+            if include and not any(p.search(title) for p in include):
+                continue
+            if any(p.search(title) for p in exclude):
+                continue
+            if roles:
+                role = classify_role(title, roles)
+                if role is None or (None not in tab_roles and role not in tab_roles):
+                    continue
+            return True
+        return False
+
+    return wanted
 
 
 def apply_filters(jobs: list[Job], filters: dict[str, Any]) -> list[Job]:

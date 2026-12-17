@@ -29,7 +29,8 @@ from app.modules.dev_search import api as dev_search
 from app.modules.job_scrape import service
 from app.modules.job_scrape.engine import net
 from app.modules.job_scrape.engine.crawl import Progress, Stopped, crawl
-from app.modules.job_scrape.engine.filters import Job, job_identity
+from app.modules.job_scrape.engine.fetchers import FEEDS
+from app.modules.job_scrape.engine.filters import Job, job_identity, title_wanted
 from app.modules.job_scrape.engine.sheet import SheetWriter, WebAppClient
 from app.modules.job_scrape.engine.stream import Streamer, Tab
 from app.modules.job_scrape.models import JobScrapeRun
@@ -278,6 +279,20 @@ async def execute(
             )
         platforms, max_companies = list(run.platforms), run.max_companies
         skip = {p: set(v) for p, v in (run.resume or {}).items()}
+        feeds = await service.feed_state(session, datetime.now(UTC))
+        for p in platforms:
+            until = service.feed_wait(feeds.get(p, {}), datetime.now(UTC)) if p in FEEDS else None
+            if until is not None and p not in skip.get(p, set()):
+                # Workable blocks an address for a day if its feed is downloaded twice within an hour.
+                skip.setdefault(p, set()).add(p)
+                hours = (until - datetime.now(UTC)).total_seconds() / 3600
+                wait = f"{hours:.0f} hours" if hours >= 1.5 else f"{hours * 60:.0f} minutes"
+                service.add_log(
+                    run,
+                    "info",
+                    f"{service.PLATFORM_NAMES[p]} skipped this time: its feed was downloaded (or asked for) too "
+                    f"recently. It may be downloaded again in {wait}",
+                )
         await session.commit()
 
     pool = net.Pool(
@@ -335,6 +350,11 @@ async def execute(
                 dead=dead,
                 max_companies=max_companies,
                 skip=skip,
+                wanted_title=title_wanted([t.filters for t in tabs]),
+                feed_state=feeds,
+                on_note=lambda p, ok, text: events.add(
+                    "info" if ok else "warn", f"{service.PLATFORM_NAMES[p]}: {text}"
+                ),
             )
         finally:
             await asyncio.to_thread(streamer.close)

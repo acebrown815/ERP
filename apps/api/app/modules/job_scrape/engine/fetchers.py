@@ -8,17 +8,21 @@ import html
 import json
 import random
 import re
+import tempfile
+import threading
 import time
 import xml.etree.ElementTree as ET
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from email.utils import parsedate_to_datetime
+from typing import IO, Any, Protocol
 from urllib.parse import unquote
 
 import httpx
 
 from app.modules.job_scrape.engine import net
-from app.modules.job_scrape.engine.geolocation import parse_job_location
+from app.modules.job_scrape.engine.geolocation import COUNTRY_ALIASES, parse_job_location
 
 Job = dict[str, Any]
 Result = tuple[str, list[Job], int | None]
@@ -512,6 +516,223 @@ def fetch_company_jobs_paylocity(slug: str) -> Result:
     return slug, [], None
 
 
+# ---- Workable: one feed, no company list -------------------------------------------------------------------------
+# From job-board-aggregator's scraper.py. Workable publishes one XML feed with every customer's postings, rebuilt
+# hourly for job boards (https://help.workable.com/hc/en-us/articles/4420464031767):
+#   <source><job><title/><date/><referencenumber/><url/><company/><city/><state/><country/><remote/>
+#     <description/>...</job>...</source>
+# It is about 870 MB of XML (sent gzipped). Workable answers a second download within the hour with 429 and blocks
+# the address for a day, failed downloads included: so it is fetched at most once per run and once per FEED_EVERY
+# (the runner checks the earlier runs), with If-Modified-Since, straight from this server (one request: no proxy
+# traffic). It goes to a temporary file first: reading straight from the socket ties the download to the parser,
+# and Workable drops a reader that falls behind.
+# The file is then read one <job> at a time, keeping only titles some tab wants (``wanted``).
+# A posting in several places has one <job> per place, all with the same <url>: they're folded into one job that
+# keeps every country. Workable asks that the <url> is not changed: it uses it to attribute candidates.
+
+WORKABLE_FEED_URL = "https://www.workable.com/boards/workable.xml"
+WORKABLE_TIMEOUT = httpx.Timeout(300, connect=30)  # read: between chunks
+
+# ISO code -> English name ("DE" -> "Germany"), so a Workable location reads like the other sites' ones.
+_COUNTRY_NAMES: dict[str, str] = {}
+for _alias, _code in COUNTRY_ALIASES.items():
+    if _code not in _COUNTRY_NAMES and len(_alias) > 3 and "." not in _alias:
+        _COUNTRY_NAMES[_code] = _alias.title()
+
+
+@dataclass(frozen=True)
+class _WorkableRow:
+    title: str
+    company: str
+    date: str | None
+    id: str | None
+    city: str
+    state: str
+    country: str
+    remote: bool
+
+
+def _workable_date(text: str | None) -> str | None:
+    """'Wed, 28 Jul 2021 10:24:17 UTC' -> ISO 8601."""
+    if not text:
+        return None
+    try:
+        dt = parsedate_to_datetime(text)
+    except (TypeError, ValueError):
+        return None
+    return (dt if dt.tzinfo else dt.replace(tzinfo=UTC)).astimezone(UTC).isoformat().replace("+00:00", "Z")
+
+
+def _workable_location(row: _WorkableRow) -> str:
+    """'City, State, Country', or 'Remote, Country' for a remote posting with no city."""
+    parts: list[str] = []
+    for p in (row.city, row.state, _COUNTRY_NAMES.get(row.country, row.country)):
+        if p and p not in parts:
+            parts.append(p)
+    text = ", ".join(parts)
+    if row.remote and not row.city:
+        text = f"Remote, {text}" if text else "Remote"
+    return text or "Not specified"
+
+
+class FeedStopped(Exception):
+    """The run was stopped while a feed was being downloaded or read."""
+
+
+def parse_workable_feed(
+    stream: IO[bytes], wanted: Callable[[str], bool] | None = None, stop: threading.Event | None = None
+) -> list[Job]:
+    """The feed's jobs, one per posting URL. Raises ET.ParseError when the document is cut short or not the feed, so
+    a partial feed is never used, and FeedStopped when ``stop`` is set."""
+    rows_by_url: dict[str, list[_WorkableRow]] = {}
+    root = None
+    for n, (event, elem) in enumerate(ET.iterparse(stream, events=("start", "end"))):
+        if stop is not None and n % 10000 == 0 and stop.is_set():
+            raise FeedStopped()
+        if event == "start":
+            if root is None:
+                if elem.tag != "source":
+                    raise ET.ParseError(f"unexpected root element <{elem.tag}>")
+                root = elem
+            continue
+        if elem.tag != "job" or root is None:
+            continue
+        f = {child.tag: (child.text or "").strip() for child in elem}
+        elem.clear()  # the document is too large to keep: free each <job> once read
+        root.remove(elem)
+        url, title, company = f.get("url", ""), f.get("title", ""), f.get("company", "")
+        if not url.startswith("https://") or not title or not company or (wanted and not wanted(title)):
+            continue
+        country = f.get("country", "").upper()
+        rows_by_url.setdefault(url, []).append(
+            _WorkableRow(
+                title=title,
+                company=company,
+                date=_workable_date(f.get("date")),
+                id=f.get("referencenumber") or None,
+                city=f.get("city", ""),
+                state=f.get("state", ""),
+                country="GB" if country == "UK" else country,
+                remote=f.get("remote", "").lower() == "true",
+            )
+        )
+
+    jobs = []
+    for url, rows in rows_by_url.items():
+        rows.sort(key=lambda r: r.date or "9999")  # a posting's date is when it was first published
+        first = rows[0]
+        location = _workable_location(first)
+        if len(rows) > 1:
+            more = f" (+{len(rows) - 1} more)"  # cut the first place, not the count, to 50 characters
+            location = location[: 50 - len(more)] + more
+        job = _job(
+            first.company,
+            first.company,
+            first.title,
+            location[:50],
+            url,
+            "Workable",
+            updated_at=first.date,
+            remote=any(r.remote for r in rows),
+            job_id=first.id,
+        )
+        # The feed's own ISO codes, for every place: surer than reading them back from the location text.
+        codes = list(dict.fromkeys(r.country for r in rows if r.country))
+        if codes:
+            job["country"], job["countries"] = codes[0], codes
+        jobs.append(job)
+    return jobs
+
+
+@dataclass
+class FeedNote:
+    """What a feed download said: for the run's log, and for the next run's guard (Workable blocks a site that
+    downloads more than once an hour for a day, failed downloads included)."""
+
+    text: str = ""
+    ok: bool = True
+    last_modified: str | None = None  # of the feed we have: sent as If-Modified-Since next time
+    retry_after: int | None = None  # seconds the site asked us to stay away
+
+
+def _retry_after(value: str | None) -> int:
+    """Retry-After in seconds (a number or an HTTP date). Missing or unreadable: a day, as Workable's block lasts."""
+    if value and value.strip().isdigit():
+        return int(value.strip())
+    try:
+        return max(int((parsedate_to_datetime(value or "") - datetime.now(UTC)).total_seconds()), 0)
+    except (TypeError, ValueError):
+        return 24 * 3600
+
+
+def fetch_workable_feed(
+    slug: str,
+    wanted: Callable[[str], bool] | None = None,
+    since: str | None = None,
+    note: FeedNote | None = None,
+    stop: threading.Event | None = None,
+) -> Result:
+    """The whole feed, as one "company". No jobs on any failure, never a partial feed. ``since``: the Last-Modified
+    of the last download; an unchanged feed answers 304 and isn't sent again. A missing feed (404) isn't reported as
+    gone, or the next runs would skip it."""
+    note = note if note is not None else FeedNote()
+    received, started = 0, time.monotonic()
+    headers = {"User-Agent": random.choice(USER_AGENTS), "Accept-Encoding": "gzip"}
+    if since:
+        headers["If-Modified-Since"] = since
+    try:
+        with tempfile.TemporaryFile() as feed:
+            # The feed is served directly: a redirect is not the feed.
+            with httpx.stream("GET", WORKABLE_FEED_URL, headers=headers, timeout=WORKABLE_TIMEOUT) as response:
+                status = response.status_code
+                if status == 304:
+                    note.text, note.last_modified = "the feed hasn't changed since the last download", since
+                    return slug, [], 304
+                if status != 200:
+                    note.ok = False
+                    note.text = f"the feed answered HTTP {status}"
+                    if status == 429:
+                        note.retry_after = _retry_after(response.headers.get("Retry-After"))
+                        note.text += f": not downloaded again for {note.retry_after / 3600:.0f} hours"
+                    return slug, [], None if status in (404, 410) else status
+                for chunk in response.iter_bytes(1 << 20):  # un-gzipped as it comes
+                    if stop is not None and stop.is_set():
+                        raise FeedStopped()
+                    feed.write(chunk)
+                    received += len(chunk)
+                last_modified = response.headers.get("Last-Modified")
+            feed.seek(0)
+            jobs = parse_workable_feed(feed, wanted, stop)
+    except FeedStopped:
+        note.text = f"stopped after {received / 1e6:,.0f} MB, with the run"
+        return slug, [], None
+    except Exception as e:  # cut short (an httpx error) or ended early (ParseError)
+        note.ok = False
+        note.text = f"failed after {received / 1e6:,.0f} MB and {time.monotonic() - started:,.0f}s: {e!r}"[:500]
+        return slug, [], None
+    note.last_modified = last_modified
+    note.text = (
+        f"read {received / 1e6:,.0f} MB of XML in {time.monotonic() - started:,.0f}s: "
+        f"{len(jobs):,} postings with a title some tab wants"
+    )
+    return slug, jobs, 200
+
+
+class FeedFetcher(Protocol):
+    def __call__(
+        self,
+        slug: str,
+        wanted: Callable[[str], bool] | None = ...,
+        since: str | None = ...,
+        note: FeedNote | None = ...,
+        stop: threading.Event | None = ...,
+    ) -> Result: ...
+
+
+FEEDS: dict[str, FeedFetcher] = {"workable": fetch_workable_feed}  # read from one feed, not company by company
+FEED_EVERY = timedelta(minutes=65)  # Workable: "at most once per hour", with a margin
+
+
 FETCHERS: dict[str, Callable[[str], Result]] = {
     "greenhouse": fetch_company_jobs_greenhouse,
     "lever": fetch_company_jobs_lever,
@@ -520,6 +741,7 @@ FETCHERS: dict[str, Callable[[str], Result]] = {
     "workday": fetch_company_jobs_workday,
     "icims": fetch_company_jobs_icims,
     "paylocity": fetch_company_jobs_paylocity,
+    "workable": fetch_workable_feed,
 }
 
 # Parallel requests per site, tuned to each one's rate limits.
@@ -531,4 +753,5 @@ MAX_WORKERS = {
     "workday": 50,
     "icims": 30,
     "paylocity": 5,
+    "workable": 1,
 }

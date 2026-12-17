@@ -16,14 +16,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import Conflict, NotFound, PreconditionFailed, ValidationFailed, field_error
 from app.modules.audit import api as audit
-from app.modules.job_scrape.engine.crawl import PLATFORMS
+from app.modules.job_scrape.engine.crawl import FEED_STATE, PLATFORMS
+from app.modules.job_scrape.engine.fetchers import FEED_EVERY, FEEDS
 from app.modules.job_scrape.engine.filters import job_identity
 from app.modules.job_scrape.models import DeadCompany, JobScrapeRun, JobScrapeSettings, ScrapedJob
 from app.modules.settings import api as company_settings
 
 log = structlog.get_logger()
 
-DEFAULT_PLATFORMS = ["greenhouse", "lever", "ashby", "workday"]  # what job-scraper's own config ran
+DEFAULT_PLATFORMS = ["greenhouse", "lever", "ashby", "workday", "workable"]
 PLATFORM_NAMES = {
     "greenhouse": "Greenhouse",
     "lever": "Lever",
@@ -32,6 +33,7 @@ PLATFORM_NAMES = {
     "workday": "Workday",
     "icims": "iCIMS",
     "paylocity": "Paylocity",
+    "workable": "Workable",
 }
 ACTIVE = ("queued", "running")
 RUN_LOG_KEEP = 500
@@ -354,6 +356,36 @@ async def dead_companies(session: AsyncSession, now: datetime) -> dict[str, set[
     for platform, slug in rows:
         out.setdefault(platform, set()).add(slug)
     return out
+
+
+async def feed_state(session: AsyncSession, now: datetime) -> dict[str, dict[str, Any]]:
+    """Each feed's (Workable's) latest tried_at, wait_until and last_modified, from the runs of the last two days
+    (a block lasts a day): the run that tried it last may not be the latest run."""
+    out: dict[str, dict[str, Any]] = {}
+    rows = await session.execute(
+        select(JobScrapeRun.progress)
+        .where(JobScrapeRun.created_at > now - timedelta(days=2))
+        .order_by(JobScrapeRun.created_at)
+    )
+    for (progress,) in rows:
+        for platform in FEEDS:
+            p = (progress or {}).get(platform) or {}
+            state = out.setdefault(platform, {})
+            for key in FEED_STATE:  # ISO times compare as text; a later run's last_modified is the newer one
+                value = p.get(key)
+                if value and (key == "last_modified" or value > (state.get(key) or "")):
+                    state[key] = value
+    return out
+
+
+def feed_wait(state: dict[str, Any], now: datetime) -> datetime | None:
+    """Until when a feed mustn't be downloaded again (FEED_EVERY after the last try, or when the site said); None:
+    it may be now."""
+    times = [datetime.fromisoformat(state["tried_at"]) + FEED_EVERY] if state.get("tried_at") else []
+    if state.get("wait_until"):
+        times.append(datetime.fromisoformat(state["wait_until"]))
+    until = max(times, default=None)
+    return until if until and until > now else None
 
 
 async def add_dead(session: AsyncSession, dead: dict[str, set[str]], now: datetime) -> None:

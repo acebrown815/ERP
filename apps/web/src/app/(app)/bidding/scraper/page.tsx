@@ -348,7 +348,7 @@ function SettingsCard({ o }: { o: JobScrapeOverview }) {
   });
   const toggle = (p: string) => setS((x) => ({ ...x, platforms: x.platforms.includes(p) ? x.platforms.filter((y) => y !== p) : [...x.platforms, p] }));
   const dead = o.platforms.reduce((sum, p) => sum + p.dead, 0);
-  const companies = o.platforms.filter((p) => s.platforms.includes(p.key)).reduce((sum, p) => sum + p.companies - p.dead, 0);
+  const companies = o.platforms.filter((p) => s.platforms.includes(p.key) && !p.feed).reduce((sum, p) => sum + p.companies - p.dead, 0);
   return (
     <Card>
       <CardHeader>
@@ -363,7 +363,7 @@ function SettingsCard({ o }: { o: JobScrapeOverview }) {
               <label key={p.key} className="flex items-center gap-2">
                 <Checkbox checked={s.platforms.includes(p.key)} onChange={() => toggle(p.key)} />
                 <span>{p.name}</span>
-                <span className="text-xs text-muted-foreground">{n(p.companies)} companies{p.dead ? `, ${n(p.dead)} gone` : ""}</span>
+                <span className="text-xs text-muted-foreground">{p.feed ? "one feed with every company's jobs" : `${n(p.companies)} companies${p.dead ? `, ${n(p.dead)} gone` : ""}`}</span>
               </label>
             ))}
           </div>

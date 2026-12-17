@@ -1,7 +1,12 @@
 """Bidding -> Job scraper: the proxies it switches between, a run end to end (sites, database, sheet), and the page's
 API. The job sites and the Google web app are replaced by fakes; nothing leaves the machine."""
 
+import contextlib
+import gzip
+import io
 import json
+import threading
+import xml.etree.ElementTree as ET
 from collections.abc import Iterator
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
@@ -14,6 +19,7 @@ from app.core.db import SessionLocal
 from app.modules.dev_search import api as dev_search
 from app.modules.job_scrape import runner, service
 from app.modules.job_scrape.engine import crawl, fetchers, filters, geolocation, net, sheet
+from app.modules.job_scrape.engine.filters import clean_job_data
 from app.modules.job_scrape.models import JobScrapeRun, ScrapedJob
 
 API = "/api/v1/job-scrape"
@@ -596,3 +602,197 @@ def test_a_job_goes_to_the_regions_its_location_names(location: str, regions: li
 def test_location_countries(location: str, country: str | None, countries: list[str]) -> None:
     parsed = geolocation.parse_job_location(location)
     assert (parsed["country"], parsed["countries"]) == (country, countries)
+
+
+WORKABLE_FEED = b"""<?xml version="1.0" encoding="UTF-8"?>
+<source>
+  <job><title>Senior Software Engineer</title><date>Tue, 08 Dec 2026 10:00:00 UTC</date>
+    <referencenumber>A1</referencenumber><url>https://apply.workable.com/acme/j/A1/</url><company>Acme</company>
+    <city>Berlin</city><state></state><country>DE</country><remote>true</remote><description>long text</description>
+  </job>
+  <job><title>Office Manager</title><date>Tue, 08 Dec 2026 10:00:00 UTC</date>
+    <url>https://apply.workable.com/acme/j/B2/</url><company>Acme</company><country>US</country></job>
+  <job><title>Senior Software Engineer</title><date>Mon, 07 Dec 2026 09:00:00 UTC</date>
+    <referencenumber>A1</referencenumber><url>https://apply.workable.com/acme/j/A1/</url><company>Acme</company>
+    <city>Paris</city><country>FR</country><remote>false</remote></job>
+  <job><title>Backend Developer</title><date>Wed, 09 Dec 2026 08:00:00 UTC</date>
+    <url>https://apply.workable.com/beta/j/C3/</url><company>Beta</company><remote>true</remote></job>
+  <job><title>Data Engineer</title><url>http://example.com/not-https</url><company>Gamma</company></job>
+  <job><title>Platform Engineer</title><url>https://apply.workable.com/delta/j/D4/</url><company>Delta</company>
+    <city>London</city><country>UK</country><remote>true</remote></job>
+</source>"""
+
+
+def _wanted() -> Any:
+    return filters.title_wanted([f for _, f in service.tab_filters()])
+
+
+def test_workable_feed_keeps_wanted_titles_and_folds_a_posting_in_several_places() -> None:
+    jobs = {j["url"]: j for j in fetchers.parse_workable_feed(io.BytesIO(WORKABLE_FEED), _wanted())}
+    # "Office Manager" is no tab's role; the http:// link is not kept
+    assert sorted(jobs) == [
+        "https://apply.workable.com/acme/j/A1/",
+        "https://apply.workable.com/beta/j/C3/",
+        "https://apply.workable.com/delta/j/D4/",
+    ]
+    acme = jobs["https://apply.workable.com/acme/j/A1/"]
+    # the oldest row (Paris) leads; every country is kept, and remote if any place is
+    assert acme["location"] == "Paris, France (+1 more)"
+    assert (acme["country"], acme["countries"], acme["remote"]) == ("FR", ["FR", "DE"], True)
+    assert (acme["updated_at"], acme["id"], acme["ats"]) == ("2026-12-07T09:00:00Z", "A1", "Workable")
+    beta = jobs["https://apply.workable.com/beta/j/C3/"]
+    assert (beta["location"], beta["country"], beta["countries"], beta["remote"]) == ("Remote", None, [], True)
+    assert jobs["https://apply.workable.com/delta/j/D4/"]["countries"] == ["GB"]  # "UK" is GB
+
+
+def test_workable_jobs_go_to_their_regions() -> None:
+    tabs = [(n, f) for n, f in service.tab_filters() if n.endswith(" - Software")]
+    jobs = clean_job_data(fetchers.parse_workable_feed(io.BytesIO(WORKABLE_FEED)))
+    regions = {
+        j["title"]: [n.split(" - ")[0] for n, f in tabs if filters.apply_filters([j], f)]
+        for j in jobs
+        if j["company"] in ("Acme", "Beta") and j["title"] != "Office Manager"
+    }
+    # France / Germany goes to EU; a plain "Remote" to the US
+    assert regions == {"Senior Software Engineer": ["EU"], "Backend Developer": ["US"]}
+
+
+def test_a_workable_feed_cut_short_gives_no_jobs(monkeypatch: pytest.MonkeyPatch) -> None:
+    with pytest.raises(ET.ParseError):
+        fetchers.parse_workable_feed(io.BytesIO(WORKABLE_FEED[:700]))
+
+    def stream(body: bytes, status: int = 200) -> Any:
+        response = httpx.Response(status, content=gzip.compress(body), headers={"Content-Encoding": "gzip"})
+        return lambda *a, **k: contextlib.nullcontext(response)
+
+    monkeypatch.setattr(fetchers.httpx, "stream", stream(WORKABLE_FEED[:700]))
+    assert fetchers.fetch_workable_feed("workable") == ("workable", [], None)
+    monkeypatch.setattr(fetchers.httpx, "stream", stream(b"", 429))  # a second download within the hour
+    assert fetchers.fetch_workable_feed("workable") == ("workable", [], 429)
+    monkeypatch.setattr(fetchers.httpx, "stream", stream(b"", 404))  # not "gone": the next run tries again
+    assert fetchers.fetch_workable_feed("workable") == ("workable", [], None)
+    monkeypatch.setattr(fetchers.httpx, "stream", stream(WORKABLE_FEED))  # gzipped, as Workable sends it
+    slug, jobs, status = fetchers.fetch_workable_feed("workable", _wanted())
+    assert (slug, len(jobs), status) == ("workable", 3, 200)
+
+
+class FakeFeed:
+    """The Workable feed, by call: what each download says."""
+
+    def __init__(self) -> None:
+        self.calls: list[dict[str, Any]] = []
+        self.answer: tuple[int, str | None, int | None] = (200, "Wed, 16 Dec 2026 10:00:00 GMT", None)
+
+    def __call__(
+        self,
+        slug: str,
+        wanted: Any = None,
+        since: str | None = None,
+        note: fetchers.FeedNote | None = None,
+        stop: threading.Event | None = None,
+    ) -> fetchers.Result:
+        wanted_ok = wanted("Senior Software Engineer") and not wanted("Office Manager")
+        self.calls.append({"since": since, "wanted": wanted_ok})
+        assert note is not None
+        status, note.last_modified, note.retry_after = self.answer
+        note.ok, note.text = status == 200, f"answered {status}"
+        jobs = [_job("acme", "Software Engineer", "https://apply.workable.com/acme/j/1/", ats="Workable")]
+        return slug, jobs if status == 200 else [], status
+
+
+def test_the_crawl_reads_workable_as_one_feed_with_the_tabs_titles(monkeypatch: pytest.MonkeyPatch) -> None:
+    feed = FakeFeed()
+    monkeypatch.setitem(crawl.FEEDS, "workable", feed)
+    got: list[fetchers.Job] = []
+    notes: list[Any] = []
+    progress = crawl.Progress()
+    total = crawl.crawl(
+        ["workable"],
+        got.extend,
+        progress=progress,
+        stop=threading.Event(),
+        wanted_title=_wanted(),
+        feed_state={"workable": {"last_modified": "Tue, 15 Dec 2026 10:00:00 GMT", "note": "not carried"}},
+        on_note=lambda *a: notes.append(a),
+    )
+    assert (total, feed.calls) == (1, [{"since": "Tue, 15 Dec 2026 10:00:00 GMT", "wanted": True}])
+    state = progress.snapshot()["workable"]
+    assert (state["companies"], state["last_modified"], state["note"]) == (1, feed.answer[1], "answered 200")
+    assert state["tried_at"] and state["wait_until"] is None
+    assert notes == [("workable", True, "answered 200")]
+
+
+def test_workable_sends_if_modified_since_and_keeps_away_when_told(monkeypatch: pytest.MonkeyPatch) -> None:
+    sent: list[Any] = []
+
+    def stream(status: int, headers: dict[str, str]) -> Any:
+        def call(*a: Any, **k: Any) -> Any:
+            sent.append(k["headers"])
+            return contextlib.nullcontext(httpx.Response(status, headers=headers))
+
+        return call
+
+    monkeypatch.setattr(fetchers.httpx, "stream", stream(304, {}))
+    note = fetchers.FeedNote()
+    assert fetchers.fetch_workable_feed("workable", since="Tue, 15 Dec 2026 10:00:00 GMT", note=note)[2] == 304
+    assert sent[-1]["If-Modified-Since"] == "Tue, 15 Dec 2026 10:00:00 GMT" and sent[-1]["Accept-Encoding"] == "gzip"
+    assert (note.ok, note.last_modified) == (True, "Tue, 15 Dec 2026 10:00:00 GMT")  # still the feed we have
+
+    monkeypatch.setattr(fetchers.httpx, "stream", stream(429, {"Retry-After": "86400"}))
+    note = fetchers.FeedNote()
+    assert fetchers.fetch_workable_feed("workable", note=note)[2] == 429
+    assert (note.ok, note.retry_after) == (False, 86400)
+    assert "not downloaded again for 24 hours" in note.text
+    assert fetchers._retry_after(None) == 24 * 3600  # unknown: as long as Workable's block
+
+
+def test_stopping_the_run_stops_reading_the_workable_feed() -> None:
+    stop = threading.Event()
+    stop.set()
+    with pytest.raises(fetchers.FeedStopped):
+        fetchers.parse_workable_feed(io.BytesIO(WORKABLE_FEED), stop=stop)
+
+
+async def _workable_run(admin: httpx.AsyncClient) -> dict[str, Any]:
+    started = await admin.post(f"{API}/runs")
+    assert started.status_code == 201, started.text
+    assert await runner.tick(SessionLocal) is True
+    return dict((await admin.get(f"{API}/runs/{started.json()['id']}")).json())
+
+
+async def test_workable_is_downloaded_at_most_once_an_hour_and_not_while_it_says_to_wait(
+    admin: httpx.AsyncClient, sites: FakeSheet, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    feed = FakeFeed()
+    monkeypatch.setitem(crawl.FEEDS, "workable", feed)
+    monkeypatch.setattr(crawl, "load_companies", lambda p: ["workable"] if p == "workable" else [])
+    await _settings(admin, platforms=["workable"], write_sheet=False)
+
+    first = await _workable_run(admin)
+    assert len(feed.calls) == 1 and (await _saved())["US - Software"] == ["Software Engineer"]
+    assert any(e["text"] == "Workable: answered 200" for e in first["log"])
+
+    second = await _workable_run(admin)  # minutes later: not again
+    assert len(feed.calls) == 1
+    assert any("Workable skipped this time" in e["text"] for e in second["log"])
+
+    async def tried(hours_ago: float, **extra: Any) -> None:  # move every earlier try back in time
+        async with SessionLocal() as s:
+            for run in (await s.execute(select(JobScrapeRun))).scalars():
+                if (run.progress or {}).get("workable", {}).get("tried_at"):
+                    at = (datetime.now(UTC) - timedelta(hours=hours_ago)).isoformat()
+                    run.progress = {"workable": {**run.progress["workable"], "tried_at": at, **extra}}
+            await s.commit()
+
+    await tried(2)
+    feed.answer = (429, None, 86400)
+    third = await _workable_run(admin)  # over an hour on: asked again, with the Last-Modified it had
+    assert feed.calls[-1]["since"] == "Wed, 16 Dec 2026 10:00:00 GMT"
+    assert any(e["text"] == "Workable: answered 429" and e["level"] == "warn" for e in third["log"])
+
+    await tried(2)  # an hour on, but Workable asked for a day
+    await _workable_run(admin)
+    assert len(feed.calls) == 2
+    await tried(2, wait_until=(datetime.now(UTC) - timedelta(minutes=1)).isoformat())
+    await _workable_run(admin)  # the day is over
+    assert len(feed.calls) == 3
