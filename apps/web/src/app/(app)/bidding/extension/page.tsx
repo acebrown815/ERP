@@ -16,7 +16,7 @@ import { Badge, Card, CardContent, CardDescription, CardHeader, CardTitle } from
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { api, ApiError } from "@/lib/api";
 import type { ExtensionRelease, ExtensionReleases } from "@/lib/types";
-import { formatDate } from "@/lib/utils";
+import { formatDateTime } from "@/lib/utils";
 
 const KEY = ["extension-releases"];
 
@@ -59,7 +59,7 @@ export default function ExtensionPage() {
             <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-3">
               <div className="flex flex-col gap-1">
                 <CardTitle className="flex items-center gap-2">{latest.name} {latest.version} <Badge>Latest</Badge></CardTitle>
-                <CardDescription>Uploaded {formatDate(latest.created_at)} · {formatSize(latest.size)}</CardDescription>
+                <CardDescription>Uploaded {formatDateTime(latest.created_at)} · {formatSize(latest.size)}</CardDescription>
               </div>
               <Button asChild>
                 <a href={href(latest)} download><Download /> Download {latest.filename}</a>
@@ -155,7 +155,7 @@ function Releases({ rows, canManage, onDelete }: { rows: ExtensionRelease[]; can
         {rows.map((r) => (
           <TR key={r.id}>
             <TD className="font-mono text-xs">{r.version}</TD>
-            <TD className="whitespace-nowrap">{formatDate(r.created_at)}</TD>
+            <TD className="whitespace-nowrap">{formatDateTime(r.created_at)}</TD>
             <TD className="text-right tabular whitespace-nowrap">{formatSize(r.size)}</TD>
             <TD className="max-w-md truncate" title={r.notes ?? undefined}>{r.notes ?? "—"}</TD>
             <TD>
