@@ -1,6 +1,6 @@
 "use client";
 
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Archive,
   ChevronDown,
@@ -160,7 +160,10 @@ export function MailList({ slug }: { slug: string }) {
     queryKey: lq?.queryKey ?? ["mail", "list", "none"],
     queryFn: () => api.get<Page<MailRow>>("/mail/messages", lq!.params),
     enabled: !!lq && (view?.kind !== "search" || !!q),
-    placeholderData: keepPreviousData,
+    // Paging keeps the last page on screen until the next one loads; another folder or search doesn't, or its
+    // emails would show (and could be selected and acted on) under the new folder's name.
+    placeholderData: (previous, previousQuery) =>
+      previousQuery && lq && previousQuery.queryKey[2] === lq.queryKey[2] && previousQuery.queryKey[3] === lq.queryKey[3] ? previous : undefined,
     refetchInterval: 60_000,
   });
   const rows = useMemo(() => list.data?.items ?? [], [list.data]);
@@ -199,6 +202,7 @@ export function MailList({ slug }: { slug: string }) {
             aria-label="Select all"
             className="m-2 size-4 accent-primary"
             checked={allChosen}
+            disabled={list.isPlaceholderData}
             ref={(el) => { if (el) el.indeterminate = chosen.length > 0 && !allChosen; }}
             onChange={() => pick(allChosen || chosen.length ? "none" : "all")}
           />
