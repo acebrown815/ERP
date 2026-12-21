@@ -83,6 +83,8 @@ DIRECTION_EXPANSIONS = {
     " se ": " southeast ",
 }
 
+_DIRECTION_CODES = {k.strip() for k in DIRECTION_EXPANSIONS}
+
 ABBREVIATION_EXPANSIONS = {
     " ft ": " fort ",
     " mt ": " mount ",
@@ -844,14 +846,19 @@ def normalize(s):
         s = "st " + s[6:]
     s = s.replace(" saint ", " st ")
 
-    padded = f" {s} "
-    for abbrev, full in DIRECTION_EXPANSIONS.items():
-        padded = padded.replace(abbrev, full)
-    for abbrev, full in ABBREVIATION_EXPANSIONS.items():
-        padded = padded.replace(abbrev, full)
-    s = padded.strip()
-
-    return s
+    # Per comma-separated part. A part that is only "ne", "se", ... is a state or country code ("Omaha, NE"), not a
+    # direction: expanded, Nebraska became "northeast" and the job had no country.
+    parts = []
+    for part in s.split(","):
+        if part.strip() not in _DIRECTION_CODES:
+            padded = f" {part} "
+            for abbrev, full in DIRECTION_EXPANSIONS.items():
+                padded = padded.replace(abbrev, full)
+            for abbrev, full in ABBREVIATION_EXPANSIONS.items():
+                padded = padded.replace(abbrev, full)
+            part = padded[1:-1]
+        parts.append(part)
+    return ",".join(parts).strip()
 
 
 # ---- Remote detection ----
@@ -985,6 +992,12 @@ def _parse_place(location_str):
     if len(tokens) == 1 and tokens[0] in COUNTRY_ALIASES:
         result["country"] = COUNTRY_ALIASES[tokens[0]]
         # No city — just a country. Return with country set, no coords will match.
+        return result
+
+    # A US state named in full on its own ("Texas"). Not a two-letter code alone ("IN", "CO", ... are countries too),
+    # nor Georgia, which is one too.
+    if len(tokens) == 1 and len(tokens[0]) > 2 and tokens[0] in US_STATES and tokens[0] != "georgia":
+        result["admin"], result["country"] = US_STATES[tokens[0]], "US"
         return result
 
     country, tokens = extract_country(tokens)

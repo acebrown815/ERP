@@ -37,6 +37,19 @@ FREEZE = timedelta(days=3)  # refused by a site it never worked for: not used fo
 KNOWN_GOOD = timedelta(days=7)  # worked for a site this recently: used first for it
 EXPLORE = 0.2  # share of requests that try a proxy not known to work, while some are
 
+
+def refused(response: httpx.Response) -> bool:
+    """The site refused this proxy: a 429, a Cloudflare challenge, or a 403 that isn't the site's own JSON answer. A
+    JSON 403 is the site answering, the same through any proxy: Workday's "permission denied" for a career site that
+    isn't public any more. Counted as a refusal, each one rested (or froze) up to MAX_ATTEMPTS proxies for every
+    Workday company, about 500 a run."""
+    if response.status_code not in BLOCK_STATUSES:
+        return False
+    if response.status_code == 429 or response.headers.get("cf-mitigated"):
+        return True
+    return "json" not in response.headers.get("content-type", "")
+
+
 # Tests replace it with an httpx.MockTransport (then no real proxy is contacted).
 transport: httpx.BaseTransport | None = None
 
@@ -260,7 +273,7 @@ class Pool:
                     exit.failed += 1
                 self.rest(exit, site, f"the proxy didn't carry the request ({type(e).__name__})")
                 continue
-            if response.status_code in BLOCK_STATUSES:
+            if refused(response):
                 with self._lock:
                     exit.blocked += 1
                 if exit.url is not None and not exit.known_good(site, datetime.now(UTC)):

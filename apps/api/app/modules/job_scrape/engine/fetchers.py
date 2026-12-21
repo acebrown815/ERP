@@ -319,7 +319,9 @@ def _parse_workday_posted_on(text: Any) -> str | None:
     today = datetime.now(UTC).date()
     if "today" in t:
         return today.isoformat()
-    m = re.search(r"(\d+)\s+day", t)
+    if "yesterday" in t:
+        return (today - timedelta(days=1)).isoformat()
+    m = re.search(r"(\d+)\+?\s+day", t)  # "Posted 30+ Days Ago": Workday says no more than that
     if m:
         return (today - timedelta(days=int(m.group(1)))).isoformat()
     m = re.search(r"(\d+)\s+week", t)
@@ -338,16 +340,128 @@ def workday_slug_ok(slug: str) -> bool:
     return len(parts) == 3 and all(parts) and re.fullmatch(r"wd\d+", parts[0]) is None
 
 
-def fetch_company_jobs_workday(slug: str) -> Result:
+def _workday_closed(response: Any) -> bool:
+    """Workday's own refusal: {"errorCode": "S22", "message": "permission denied"}, for a career site that isn't
+    public any more. A JSON answer from Workday, not Cloudflare refusing the proxy (net.refused)."""
+    return response.status_code == 403 and "json" in response.headers.get("content-type", "")
+
+
+_NOT_ONLY_REMOTE = ("hybrid", "onsite", "on-site", "on site", "office", "in-person")
+WORKDAY_REMOTE_PAGES = 25  # at most this many pages (20 jobs each) of a company's remote jobs
+
+
+def _remote_word(text: Any) -> bool:
+    """ "Remote", "Fully Remote", "Remote - Texas", "Remote, US": remote and nothing else ("Hybrid: Remote and Office"
+    isn't)."""
+    t = text.lower() if isinstance(text, str) else ""
+    return "remote" in t and not any(w in t for w in _NOT_ONLY_REMOTE)
+
+
+def _remote_facets(facets: Any) -> dict[str, list[str]]:
+    """{facet parameter: ids of its remote values}, from a Workday job search's facets: "remoteType" (Remote, Fully
+    Remote) or a place ("locations": "Remote - US", "Remote, Texas"). Workday groups some facets in another level."""
+    found: dict[str, list[str]] = {}
+
+    def walk(param: Any, values: Any) -> None:
+        for v in values if isinstance(values, list) else []:
+            if not isinstance(v, dict):
+                continue
+            if "facetParameter" in v:
+                walk(v["facetParameter"], v.get("values"))
+            elif isinstance(param, str) and isinstance(v.get("id"), str) and _remote_word(v.get("descriptor")):
+                found.setdefault(param, []).append(v["id"])
+
+    for f in facets if isinstance(facets, list) else []:
+        if isinstance(f, dict):
+            walk(f.get("facetParameter"), f.get("values"))
+    return found
+
+
+def _workday_pages(
+    api_url: str, headers: dict[str, str], applied: dict[str, list[str]], max_pages: int | None = None
+) -> tuple[list[dict[str, Any]], Any, int | None, Any]:
+    """(postings, first page's facets, last status, last response) of a Workday job search, page by page."""
+    postings: list[dict[str, Any]] = []
+    facets: Any = None
+    offset, limit, retries, max_retries, pages = 0, 20, 0, 2, 0
+    observed_total = None
+    status: int | None = None
+    response: Any = None
+    while max_pages is None or pages < max_pages:
+        payload = {"appliedFacets": applied, "limit": limit, "offset": offset, "searchText": ""}
+        response = net.pool().post(api_url, json=payload, headers=headers, timeout=30)
+        status = response.status_code
+        if status != 200:
+            # 4xx is final: 403/429 were already tried through other proxies by net.Pool, and 404/422 mean the
+            # company or site isn't there. Trying again only rests more proxies for every Workday site.
+            if status < 500 and status != 408:
+                break
+            if retries < max_retries:
+                retries += 1
+                _jitter(2.0, 4.0)
+                continue
+            break
+        data = response.json()
+        jobs = data.get("jobPostings", [])
+        total = data.get("total", 0)
+        if facets is None:
+            facets = data.get("facets")
+        # Workday sometimes lies about the total mid-pagination when blocking
+        if observed_total is None:
+            observed_total = total
+        elif total != observed_total:
+            break
+        if not jobs:
+            break
+        postings.extend(jobs)
+        pages += 1
+        offset += limit
+        if offset >= total:
+            break
+        _jitter(0.3, 1.0)  # between pages (critical)
+    return postings, facets, status, response
+
+
+def _workday_detail(job: Job, api_base: str, external_path: str) -> Job:
+    """The job with its places, country, remote type and posted date from its own page, for a job whose list entry
+    names no country: "3 Locations", a campus ("Coppin State University"), a city alone ("Sevilla"). That's about half
+    of Workday's jobs, and without a country a job is in no tab. Unchanged if the page can't be read."""
+    try:
+        response = net.pool().get(f"{api_base}{external_path}", headers={"Accept": "application/json"}, timeout=30)
+        if response.status_code != 200:
+            return job
+        info = response.json().get("jobPostingInfo") or {}
+    except Exception:
+        return job
+    places = [p for p in [info.get("location"), *(info.get("additionalLocations") or [])] if isinstance(p, str) and p]
+    code = ((info.get("jobRequisitionLocation") or {}).get("country") or {}).get("alpha2Code")
+    parsed = parse_job_location("; ".join(places)) if places else {"country": None, "countries": [], "remote": False}
+    countries = parsed["countries"] or ([code] if isinstance(code, str) and len(code) == 2 else [])
+    return {
+        **job,
+        "location": ("; ".join(places) or job["location"])[:50],
+        "remote": job["remote"] or parsed["remote"] or _remote_word(info.get("remoteType")),
+        "country": parsed["country"] or (countries[0] if countries else None),
+        "countries": countries,
+        "updated_at": info.get("startDate") or job["updated_at"],
+    }
+
+
+def fetch_company_jobs_workday(slug: str, wanted: Callable[[str], bool] | None = None) -> Result:
     """slug "company|wd#|site_id", e.g. "kohls|wd1|kohlscareers":
-    https://{company}.wd{num}.myworkdayjobs.com/wday/cxs/{company}/{site_id}/jobs"""
+    https://{company}.wd{num}.myworkdayjobs.com/wday/cxs/{company}/{site_id}/jobs
+
+    Workday's list seldom says a job is remote ("2 Locations", "US, TX, Austin"). Where the company's search has a
+    remote facet value (Remote Type: Remote; Locations: "Remote - US"), the jobs under it are asked for too and marked
+    remote. A job whose title some tab wants (``wanted``) and whose entry names no country is read from its own page
+    (_workday_detail); without ``wanted``, none is."""
     try:
         parts = slug.split("|")
         if len(parts) != 3:
             return slug, [], None
         company, wd, site_id = parts
         base_url = f"https://{company}.wd{wd.replace('wd', '')}.myworkdayjobs.com"
-        api_url = f"{base_url}/wday/cxs/{company}/{site_id}/jobs"
+        api_base = f"{base_url}/wday/cxs/{company}/{site_id}"
         headers = {
             "Accept": "application/json",
             "Content-Type": "application/json",
@@ -355,54 +469,33 @@ def fetch_company_jobs_workday(slug: str) -> Result:
             "Origin": base_url,
             "Referer": f"{base_url}/{site_id}",
         }
-        normalized: list[Job] = []
-        offset, limit, retries, max_retries = 0, 20, 0, 2
-        observed_total = None
-        status: int | None = None
-        while True:
-            payload = {"appliedFacets": {}, "limit": limit, "offset": offset, "searchText": ""}
-            response = net.pool().post(api_url, json=payload, headers=headers, timeout=30)
-            status = response.status_code
-            if status != 200:
-                # 4xx is final: 403/429 were already tried through other proxies by net.Pool, and 404/422 mean the
-                # company or site isn't there. Trying again only rests more proxies for every Workday site.
-                if status < 500 and status != 408:
-                    break
-                if retries < max_retries:
-                    retries += 1
-                    _jitter(2.0, 4.0)
-                    continue
-                break
-            data = response.json()
-            jobs = data.get("jobPostings", [])
-            total = data.get("total", 0)
-            # Workday sometimes lies about the total mid-pagination when blocking
-            if observed_total is None:
-                observed_total = total
-            elif total != observed_total:
-                break
-            if not jobs:
-                break
-            normalized.extend(
-                _job(
-                    company,
-                    slug,
-                    job.get("title"),
-                    (job.get("locationsText") or "Not specified")[:50],
-                    f"{base_url}/{site_id}{job.get('externalPath', '')}",
-                    "Workday",
-                    updated_at=_parse_workday_posted_on(job.get("postedOn")),
-                )
-                for job in jobs
-            )
-            offset += limit
-            if offset >= total:
-                break
-            _jitter(0.3, 1.0)  # between pages (critical)
-        if status == 422 and not normalized:
-            # No such company or career site: Workday says so every time. Reported as gone (404), so it's skipped
-            # for 12 hours like a gone board, not asked again by every run.
+        postings, facets, status, response = _workday_pages(f"{api_base}/jobs", headers, {})
+        if (status == 422 or (status == 403 and _workday_closed(response))) and not postings:
+            # No such company or career site (422), or one that isn't public any more (403 "permission denied"):
+            # Workday says so every time. Reported as gone (404), so it's skipped for 12 hours like a gone board, not
+            # asked again by every run.
             return slug, [], 404
+        remote_paths: set[str] = set()
+        if postings:
+            for param, ids in _remote_facets(facets).items():
+                found, _, _, _ = _workday_pages(f"{api_base}/jobs", headers, {param: ids}, WORKDAY_REMOTE_PAGES)
+                remote_paths.update(p.get("externalPath") or "" for p in found)
+        normalized: list[Job] = []
+        for posting in postings:
+            path = posting.get("externalPath") or ""
+            job = _job(
+                company,
+                slug,
+                posting.get("title"),
+                (posting.get("locationsText") or "Not specified")[:50],
+                f"{base_url}/{site_id}{path}",
+                "Workday",
+                updated_at=_parse_workday_posted_on(posting.get("postedOn")),
+                remote=path in remote_paths or _remote_word(posting.get("remoteType")),
+            )
+            if wanted and path and not job["countries"] and wanted(job["title"] or ""):
+                job = _workday_detail(job, api_base, path)
+            normalized.append(job)
         return slug, normalized, status
     except Exception:
         return slug, [], None
@@ -734,6 +827,8 @@ class FeedFetcher(Protocol):
 
 
 FEEDS: dict[str, FeedFetcher] = {"workable": fetch_workable_feed}  # read from one feed, not company by company
+# Fetchers that take ``wanted`` (the titles some tab wants), to look further into only those jobs.
+WANT_TITLES: dict[str, Callable[..., Result]] = {"workday": fetch_company_jobs_workday}
 FEED_EVERY = timedelta(minutes=65)  # Workable: "at most once per hour", with a margin
 
 

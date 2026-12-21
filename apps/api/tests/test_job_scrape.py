@@ -36,6 +36,10 @@ def _exit(label: str, answer: Any) -> net.Exit:
     return e
 
 
+def _cloudflare() -> httpx.Response:
+    return httpx.Response(403, text="<html>Just a moment...</html>", headers={"content-type": "text/html"})
+
+
 def test_a_proxy_a_site_refuses_rests_for_that_site_and_the_request_goes_through_the_next() -> None:
     seen: list[str] = []
 
@@ -516,16 +520,25 @@ def test_workday_entries_without_a_company_are_left_out() -> None:
     assert listed and all(fetchers.workday_slug_ok(s) for s in listed)
 
 
-@pytest.mark.parametrize(("status", "tries"), [(403, 4), (429, 4), (422, 1), (503, 3)])
-def test_workday_retries_only_server_errors(monkeypatch: pytest.MonkeyPatch, status: int, tries: int) -> None:
-    """403/429: the pool already tried 4 proxies; the fetcher trying again would rest more of them for every Workday
-    site. 422: no such company or site. Only a server error is tried again, twice (by the fetcher, not the pool)."""
+@pytest.mark.parametrize(
+    ("status", "json_body", "tries", "reported"),
+    [(403, False, 4, 403), (429, True, 4, 429), (422, True, 1, 404), (403, True, 1, 404), (503, True, 3, 503)],
+)
+def test_workday_retries_only_server_errors(
+    monkeypatch: pytest.MonkeyPatch, status: int, json_body: bool, tries: int, reported: int
+) -> None:
+    """403 (a Cloudflare page) / 429: the pool already tried 4 proxies; the fetcher trying again would rest more of
+    them for every Workday site. 422: no such company or site. Workday's own JSON 403 ("permission denied"): a career
+    site that isn't public any more, the same through every proxy. Both are reported as gone (404), skipped for 12
+    hours. Only a server error is tried again, twice (by the fetcher, not the pool)."""
     monkeypatch.setattr(fetchers, "_jitter", lambda *_: None)
     calls: list[str] = []
 
     def answer(request: httpx.Request) -> httpx.Response:
         calls.append(request.url.host)
-        return httpx.Response(status, json={})
+        if json_body:
+            return httpx.Response(status, json={"errorCode": "S22", "message": "permission denied"})
+        return httpx.Response(status, text="<html>Just a moment...</html>", headers={"content-type": "text/html"})
 
     pool = net.Pool([_exit(f"p{i}", answer) for i in range(6)])
     net.use(pool)
@@ -534,8 +547,7 @@ def test_workday_retries_only_server_errors(monkeypatch: pytest.MonkeyPatch, sta
     finally:
         pool.close()
         net.use(net.Pool([]))
-    # 422 (no such company or site, every time) is reported as gone: skipped for 12 hours like a 404
-    assert (slug, jobs, got) == ("cat|wd5|caterpillarcareers", [], 404 if status == 422 else status)
+    assert (slug, jobs, got) == ("cat|wd5|caterpillarcareers", [], reported)
     assert len(calls) == tries
 
 
@@ -828,7 +840,7 @@ def test_a_site_that_is_down_is_left_for_the_next_run(monkeypatch: pytest.Monkey
 def test_proxies_that_worked_for_a_site_go_first_and_one_refused_after_working_only_rests() -> None:
     now = datetime.now(UTC)
     # Three worked for Workday before; the others are refused (Cloudflare refuses most proxies' addresses).
-    exits = [_exit(f"p{i}", lambda r, i=i: httpx.Response(200 if i < 3 else 403, json={})) for i in range(20)]
+    exits = [_exit(f"p{i}", lambda r, i=i: httpx.Response(200, json={}) if i < 3 else _cloudflare()) for i in range(20)]
     for e in exits[:3]:
         e.load("myworkdayjobs.com", now - timedelta(days=1), None, now)  # worked yesterday
     exits[3].load("myworkdayjobs.com", now - timedelta(days=30), None, now)  # too long ago: not known good
@@ -907,3 +919,126 @@ async def test_what_sites_think_of_proxies_is_kept_for_the_next_runs(
         e["text"].startswith("myworkdayjobs.com: 1 proxies known to work there (used first), 1 frozen there")
         for e in run["log"]
     ), [e["text"] for e in run["log"]]
+
+
+def test_a_sites_own_json_403_isnt_a_refused_proxy() -> None:
+    """Workday's "permission denied" (a career site that isn't public any more) is the same through every proxy:
+    answered once, and no proxy rests or is frozen for it. A Cloudflare refusal still moves on to the next proxy."""
+    calls: list[str] = []
+
+    def closed(request: httpx.Request) -> httpx.Response:
+        calls.append(request.url.host)
+        return httpx.Response(403, json={"errorCode": "S22", "message": "permission denied"})
+
+    pool = net.Pool([_exit(f"p{i}", closed) for i in range(5)])
+    assert pool.get("https://uta.wd5.myworkdayjobs.com/wday/cxs/uta/uta/jobs").status_code == 403
+    assert len(calls) == 1 and pool.frozen == {}
+    assert net.refused(_cloudflare())
+    assert net.refused(httpx.Response(429, json={}))
+    assert net.refused(httpx.Response(403, json={}, headers={"cf-mitigated": "challenge"}))
+    assert not net.refused(httpx.Response(404, text="gone"))
+
+
+def test_workday_marks_its_remote_jobs_and_reads_where_a_wanted_job_is(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Workday's list seldom says a job is remote, nor where a job in several places is ("2 Locations"). The jobs under
+    the search's remote facet values are asked for and marked remote; a job whose title a tab wants and whose entry
+    names no country is read from its own page. Only those: other jobs cost no request."""
+    monkeypatch.setattr(fetchers, "_jitter", lambda *_: None)
+    asked: list[str] = []
+    postings = [
+        {"title": "Senior Software Engineer", "externalPath": "/job/a", "locationsText": "2 Locations"},
+        {"title": "Backend Engineer", "externalPath": "/job/b", "locationsText": "US, TX, Austin"},
+        {"title": "Store Associate", "externalPath": "/job/c", "locationsText": "3 Locations"},
+        {
+            "title": "Data Engineer",
+            "externalPath": "/job/d",
+            "locationsText": "Omaha, NE",
+            "postedOn": "Posted 30+ Days Ago",
+        },
+    ]
+    facets = [
+        {
+            "facetParameter": "remoteType",
+            "values": [
+                {"descriptor": "Remote", "id": "r1", "count": 1},
+                {"descriptor": "Hybrid: Remote and Office", "id": "h1", "count": 1},
+            ],
+        },
+        {
+            "facetParameter": "locationMainGroup",
+            "values": [
+                {
+                    "facetParameter": "locations",
+                    "values": [
+                        {"descriptor": "Remote - US", "id": "l1", "count": 1},
+                        {"descriptor": "Austin, TX", "id": "l2", "count": 3},
+                    ],
+                }
+            ],
+        },
+    ]
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET":
+            asked.append(request.url.path)
+            return httpx.Response(
+                200,
+                json={
+                    "jobPostingInfo": {
+                        "location": "US, CA, San Jose",
+                        "additionalLocations": ["Remote, USA"],
+                        "startDate": "2026-12-01",
+                        "jobRequisitionLocation": {"country": {"alpha2Code": "US"}},
+                    }
+                },
+            )
+        applied = json.loads(request.content)["appliedFacets"]
+        asked.append(json.dumps(applied, sort_keys=True))
+        if applied == {"remoteType": ["r1"]}:
+            return httpx.Response(200, json={"total": 1, "jobPostings": [postings[1]]})
+        if applied == {"locations": ["l1"]}:
+            return httpx.Response(200, json={"total": 1, "jobPostings": [postings[0]]})
+        return httpx.Response(200, json={"total": len(postings), "jobPostings": postings, "facets": facets})
+
+    pool = net.Pool([_exit("p", answer)])
+    net.use(pool)
+    try:
+        _, jobs, status = fetchers.fetch_company_jobs_workday("acme|wd1|careers", wanted=lambda t: "Engineer" in t)
+    finally:
+        pool.close()
+        net.use(net.Pool([]))
+    by_path = {j["url"].rsplit("/", 1)[-1]: j for j in jobs}
+    assert status == 200 and len(jobs) == 4
+    assert by_path["a"]["remote"] and by_path["b"]["remote"]  # under "Remote - US" and Remote Type: Remote
+    assert not by_path["c"]["remote"] and not by_path["d"]["remote"]
+    # "2 Locations", wanted: read from its page. Its places and the date it was posted.
+    assert by_path["a"]["countries"] == ["US"] and by_path["a"]["updated_at"] == "2026-12-01"
+    assert by_path["a"]["location"].startswith("US, CA, San Jose; Remote, USA")
+    assert by_path["d"]["country"] == "US"  # Nebraska, not "northeast": no page needed
+    assert by_path["d"]["updated_at"] is not None  # "30+ Days Ago"
+    # One page each for the job list and the two remote values; one job page: the wanted job with no country.
+    assert asked.count("/wday/cxs/acme/careers/job/a") == 1 and sum(p.startswith("/wday") for p in asked) == 1
+    assert sorted(a for a in asked if a.startswith("{")) == ['{"locations": ["l1"]}', '{"remoteType": ["r1"]}', "{}"]
+
+
+def test_workday_dates() -> None:
+    today = datetime.now(UTC).date()
+    assert fetchers._parse_workday_posted_on("Posted Today") == today.isoformat()
+    assert fetchers._parse_workday_posted_on("Posted Yesterday") == (today - timedelta(days=1)).isoformat()
+    assert fetchers._parse_workday_posted_on("Posted 30+ Days Ago") == (today - timedelta(days=30)).isoformat()
+    assert fetchers._parse_workday_posted_on("Posted 3 Days Ago") == (today - timedelta(days=3)).isoformat()
+
+
+@pytest.mark.parametrize(
+    ("location", "country"),
+    [
+        ("Omaha, NE", "US"),  # Nebraska, not a direction
+        ("Stockholm, SE", "SE"),
+        ("N Main St, Austin, TX", "US"),
+        ("Texas", "US"),
+        ("Georgia", None),  # the state, or the country
+        ("IN", None),
+    ],
+)
+def test_state_codes_and_names_place_a_job(location: str, country: str | None) -> None:
+    assert geolocation.parse_job_location(location)["country"] == country

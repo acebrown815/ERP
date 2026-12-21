@@ -4,6 +4,7 @@ Each company's jobs go to ``on_jobs`` as soon as they arrive (from worker thread
 (HTTP 404 / 410) are reported through ``Progress.dead`` and skipped on later runs (``dead`` given to ``crawl``).
 """
 
+import functools
 import json
 import threading
 from collections.abc import Callable
@@ -16,6 +17,7 @@ from app.modules.job_scrape.engine.fetchers import (
     FEEDS,
     FETCHERS,
     MAX_WORKERS,
+    WANT_TITLES,
     FeedNote,
     Result,
     load_paylocity,
@@ -104,6 +106,8 @@ def crawl_platform(
 ) -> int:
     state = progress.platforms[platform]
     fetcher: Callable[[str], Result] = FETCHERS[platform]
+    if platform in WANT_TITLES and wanted_title is not None:
+        fetcher = functools.partial(WANT_TITLES[platform], wanted=wanted_title)
     if platform in FEEDS:
 
         def fetcher(slug: str) -> Result:
