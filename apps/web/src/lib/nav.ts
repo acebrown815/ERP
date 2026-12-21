@@ -36,6 +36,7 @@ import {
   LayoutDashboard,
   Lightbulb,
   Network,
+  Puzzle,
   Newspaper,
   Radar,
   ScanSearch,
@@ -166,6 +167,8 @@ export const NAV: NavSection[] = [
       { label: "All Bids", href: "/bidding/bids", icon: Send, anyOf: ["platform_bids.read"] },
       { label: "Job List", href: "/bidding/jobs", icon: Newspaper, anyOf: ["bidding.read"] },
       // The job sites' boards, crawled by the ERP's own scraper (job_scrape module) into the job list and its sheet.
+      // The BidBot Chrome extension: download the packed zip (extension module).
+      { label: "BidBot Extension", href: "/bidding/extension", icon: Puzzle, anyOf: ["bidding.read"] },
       { label: "Job Scraper", href: "/bidding/scraper", icon: ScanSearch, anyOf: ["bidding.manage"] },
       // One entry for both (was Settings → Bids); the screen shows them as tabs (bidding/(setup)/layout.tsx).
       { label: "Bid Settings", href: "/bidding/sheets", icon: SlidersHorizontal, anyOf: ["bidding.manage", "platform_bids.manage"], tabs: BID_TABS },

@@ -36,6 +36,7 @@ from app.modules.dev_search.router import router as dev_search_router
 from app.modules.employees import setup as employees_setup
 from app.modules.employees.access import router as access_router
 from app.modules.employees.router import router as employees_router
+from app.modules.extension.router import router as extension_router
 from app.modules.imports.router import router as imports_router
 from app.modules.job_scrape import setup as job_scrape_setup
 from app.modules.job_scrape.router import router as job_scrape_router
@@ -140,6 +141,7 @@ ROUTERS = (
     system_router,
     backups_router,
     bidding_router,
+    extension_router,
     platform_bids_router,
     work_reports_router,
     dev_search_router,
