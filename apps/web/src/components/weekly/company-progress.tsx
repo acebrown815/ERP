@@ -59,7 +59,7 @@ function Areas({ items, none }: { items: { area: string; note: string }[]; none:
   );
 }
 
-function AnalysisBody({ a }: { a: Analysis }) {
+function AnalysisBody({ a, staff }: { a: Analysis; staff?: boolean }) {
   return (
     <>
       <div>
@@ -98,7 +98,8 @@ function AnalysisBody({ a }: { a: Analysis }) {
             <ul className="flex flex-col gap-2 text-sm">
               {a.attention.map((x, i) => (
                 <li key={i}>
-                  {x.employee_id ? <Link href={`/weekly-report/people/${x.employee_id}`} className="font-medium hover:underline">{x.name}</Link> : <span className="font-medium">{x.name}</span>}
+                  {/* Employees can't open a colleague's progress page: the name alone. */}
+                  {x.employee_id && !staff ? <Link href={`/weekly-report/people/${x.employee_id}`} className="font-medium hover:underline">{x.name}</Link> : <span className="font-medium">{x.name}</span>}
                   <span className="block text-xs text-muted-foreground">{x.why}</span>
                 </li>
               ))}
@@ -142,6 +143,7 @@ function WeekByWeek({ d }: { d: CompanyProgress }) {
     expenses: w.expenses === null || w.expenses === undefined ? null : Math.round(Number(w.expenses)),
   }));
   const span = `The ${d.weeks} weeks before, then these ${d.weeks}; * this week, still in progress.`;
+  const expenses = d.money?.expenses !== null && d.money?.expenses !== undefined;
   return (
     <div className="mb-6 grid gap-6 lg:grid-cols-2">
       <Card>
@@ -155,12 +157,12 @@ function WeekByWeek({ d }: { d: CompanyProgress }) {
         {d.money ? (
           <>
             <CardHeader>
-              <CardTitle>{d.money.whole_company ? "Income and expenses" : "Revenue credited"}, week by week</CardTitle>
+              <CardTitle>{expenses ? "Income and expenses" : d.money.whole_company || d.staff ? "Income" : "Revenue credited"}, week by week</CardTitle>
               <CardDescription>In {d.money.currency}. {span}</CardDescription>
             </CardHeader>
             <CardContent>
               <TrendChart label="Money by week" data={rows} height={200}
-                lines={[{ key: "income", label: d.money.whole_company ? "Income" : "Revenue", color: SERIES[0] }, ...(d.money.whole_company ? [{ key: "expenses", label: "Expenses", color: SERIES[2] }] : [])]} />
+                lines={[{ key: "income", label: d.money.whole_company ? "Income" : "Revenue", color: SERIES[0] }, ...(expenses ? [{ key: "expenses", label: "Expenses", color: SERIES[2] }] : [])]} />
             </CardContent>
           </>
         ) : (
@@ -184,6 +186,21 @@ function AnalysisCard({ d, params }: { d: CompanyProgress; params: Record<string
     mutationFn: () => api.post<CompanyProgress>("/work-reports/company/analysis", undefined, { query: params }),
     onSuccess: (s) => qc.setQueryData(["weekly", "company", params], s),
   });
+  if (d.staff) {
+    const a = d.analysis;
+    return a ? (
+      <Card className="mb-6 overflow-hidden border-primary/25 bg-gradient-to-br from-primary/[0.05] via-card to-card">
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2"><Sparkles className="size-4 text-primary" aria-hidden /> AI analysis</CardTitle>
+          <CardDescription>From {d.groups.length ? "your group" : "everyone"}&apos;s weekly reports of these {d.weeks} weeks. Made {formatDateTime(a.generated_at)}.</CardDescription>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-5">
+          <AnalysisBody a={a} staff />
+          <p className="text-xs text-muted-foreground">Written by AI from the reports alone: a starting point for a conversation, not a rating.</p>
+        </CardContent>
+      </Card>
+    ) : null;
+  }
   if (!d.available) {
     return can("settings.manage") ? (
       <Card className="mb-6 border-dashed">
@@ -240,13 +257,13 @@ function AnalysisCard({ d, params }: { d: CompanyProgress; params: Record<string
 
 /** Everyone's weekly reports, counted and read by AI (apps/api/app/modules/work_reports/company.py): the "Company"
  * view of the weekly report, for those who review everyone's reports. */
-export function CompanyProgressView() {
+export function CompanyProgressView({ staff = false }: { staff?: boolean }) {
   const financials = useCan()("projects.read_financials", "all");
   // ?weeks=4 opens that period: the Company Brief links here to the analysis it quoted.
   const asked = Number(useSearchParams().get("weeks"));
   const [weeks, setWeeks] = useState<(typeof PERIODS)[number]>(PERIODS.find((p) => p === asked) ?? 8);
   const [department, setDepartment] = useState("");
-  const departments = useDepartments();
+  const departments = useDepartments(!staff);
   const params: Record<string, string> = { weeks: String(weeks), ...(department ? { department_id: department } : {}) };
   const q = useQuery({
     queryKey: ["weekly", "company", params],
@@ -287,21 +304,34 @@ export function CompanyProgressView() {
             </button>
           ))}
         </div>
-        <Select aria-label="Department" className="h-9 w-auto min-w-48" value={department} onChange={(e) => setDepartment(e.target.value)}>
-          <option value="">All departments</option>
-          {departments.data?.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
-        </Select>
+        {!staff && (
+          <Select aria-label="Department" className="h-9 w-auto min-w-48" value={department} onChange={(e) => setDepartment(e.target.value)}>
+            <option value="">All departments</option>
+            {departments.data?.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+          </Select>
+        )}
+        {/* An employee reads their group's: those who manage more than one pick which. */}
+        {staff && d && d.groups.length > 1 && (
+          <Select aria-label="Group" className="h-9 w-auto min-w-48" value={d.department_id ?? ""} onChange={(e) => setDepartment(e.target.value)}>
+            {d.groups.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
+          </Select>
+        )}
+        {staff && d && d.groups.length === 1 && <span className="text-sm font-medium">{d.groups[0]?.name}</span>}
         {d && <span className="text-sm text-muted-foreground">{weekLabel(d.first_week).split(/\s[–-]\s/)[0]} to {weekLabel(d.last_week)}, this week included</span>}
       </div>
 
-      {q.isError ? <ErrorState error={q.error} onRetry={() => q.refetch()} /> : !d || !now || !before ? <TableSkeleton /> : d.people.length === 0 ? (
-        <EmptyState title="No weekly reports in this period" description="Pick a longer period or another department." />
+      {q.isError ? (
+        q.error instanceof ApiError && q.error.status === 403 ? (
+          <EmptyState title={staff ? "No group progress for you" : "Not available"} description={q.error.message} />
+        ) : <ErrorState error={q.error} onRetry={() => q.refetch()} />
+      ) : !d || !now || !before ? <TableSkeleton /> : now.people === 0 ? (
+        <EmptyState title="No weekly reports in this period" description={staff ? "Pick a longer period." : "Pick a longer period or another department."} />
       ) : (
         <>
           <div className={cn("mb-6 grid gap-4 sm:grid-cols-2", d.money ? "lg:grid-cols-5" : "lg:grid-cols-4")}>
             {d.money && (
-              <StatTile label={d.money.whole_company ? "Income" : "Revenue credited"} value={formatMoney(d.money.income, d.money.currency, 0)}
-                hint={d.money.expenses !== null && d.money.expenses !== undefined ? `Expenses ${formatMoney(d.money.expenses, d.money.currency, 0)}` : "To this department's people"}
+              <StatTile label={d.money.whole_company || d.staff ? "Income" : "Revenue credited"} value={formatMoney(d.money.income, d.money.currency, 0)}
+                hint={d.money.expenses !== null && d.money.expenses !== undefined ? `Expenses ${formatMoney(d.money.expenses, d.money.currency, 0)}` : d.money.whole_company ? "Received from clients in these weeks" : d.staff ? "Credited to your group's people in these weeks" : "To this department's people"}
                 delta={<Delta current={Number(d.money.income)} previous={Number(d.money.income_before)} suffix={`vs the ${d.weeks} weeks before`} />} />
             )}
             <StatTile label="Reports on time" value={pct(now.on_time_rate)} hint={`${now.people} people; ${now.missing} missing, submitted at all ${pct(now.submitted_rate)}`}
@@ -327,7 +357,7 @@ export function CompanyProgressView() {
                   <CardTitle>Where the time went</CardTitle>
                   <CardDescription>
                     Projects in the reports, most time first. Person-weeks: one person&apos;s whole week is 1.
-                    {d.money && <> Income {d.money.whole_company ? "received for the project" : "credited to this department's people"} in these weeks, per person-week against the middle project{d.money.middle_per_week ? ` (${formatMoney(d.money.middle_per_week, d.money.currency, 0)})` : ""}.</>}
+                    {d.money && (d.staff ? <> Income {d.money.whole_company ? "received for the project" : "credited to your group's people"} in these weeks, and per person-week.</> : <> Income {d.money.whole_company ? "received for the project" : "credited to this department's people"} in these weeks, per person-week against the middle project{d.money.middle_per_week ? ` (${formatMoney(d.money.middle_per_week, d.money.currency, 0)})` : ""}.</>)}
                   </CardDescription>
                 </div>
                 {/* The same time against income over months, where payment timing evens out. */}
@@ -344,20 +374,20 @@ export function CompanyProgressView() {
                         <>
                           <SortTH sort={projects.head("income")} className="text-right">Income</SortTH>
                           <SortTH sort={projects.head("per_week")} className="whitespace-nowrap text-right">Per person-week</SortTH>
-                          <SortTH sort={projects.head("verdict")}>Against the middle</SortTH>
+                          {!d.staff && <SortTH sort={projects.head("verdict")}>Against the middle</SortTH>}
                         </>
                       )}
                       <SortTH sort={projects.head("marked")} title="Sorts by blocked, then at risk">Marked</SortTH>
                     </TR>
                   </THead>
                   <TBody>
-                    {d.projects.length === 0 && <TR><TD colSpan={d.money ? 7 : 4} className="text-center text-muted-foreground">No projects reported.</TD></TR>}
+                    {d.projects.length === 0 && <TR><TD colSpan={d.money ? (d.staff ? 6 : 7) : 4} className="text-center text-muted-foreground">No projects reported.</TD></TR>}
                     {projects.rows.map((p) => {
                       const v = p.verdict ? VERDICT[p.verdict] : null;
                       return (
                         <TR key={p.project_id}>
                           <TD>
-                            <Link href={`/projects/${p.project_id}`} className="font-medium hover:underline">{p.project_name}</Link>
+                            {d.staff ? <span className="font-medium">{p.project_name}</span> : <Link href={`/projects/${p.project_id}`} className="font-medium hover:underline">{p.project_name}</Link>}
                             {d.money && !p.customer && <span className="ml-1 text-xs text-muted-foreground">internal</span>}
                           </TD>
                           <TD className="text-right tabular">{p.people}</TD>
@@ -366,7 +396,7 @@ export function CompanyProgressView() {
                             <>
                               <TD className="whitespace-nowrap text-right tabular">{formatAmount(p.income, 0)}</TD>
                               <TD className="whitespace-nowrap text-right tabular">{formatAmount(p.income_per_week, 0)}</TD>
-                              <TD>{v && <Badge variant={v.variant} className="whitespace-nowrap" title={v.hint}>{v.label}</Badge>}</TD>
+                              {!d.staff && <TD>{v && <Badge variant={v.variant} className="whitespace-nowrap" title={v.hint}>{v.label}</Badge>}</TD>}
                             </>
                           )}
                           <TD>
@@ -388,7 +418,7 @@ export function CompanyProgressView() {
                 )}
               </CardContent>
             </Card>
-            <Card>
+            {!d.staff && <Card>
               <CardHeader><CardTitle>People</CardTitle><CardDescription>Their reports in these weeks, tasks they planned several weeks running, and the line from their own AI summary.</CardDescription></CardHeader>
               <CardContent className="overflow-x-auto p-0">
                 <Table>
@@ -442,7 +472,7 @@ export function CompanyProgressView() {
                   </TBody>
                 </Table>
               </CardContent>
-            </Card>
+            </Card>}
           </div>
         </>
       )}

@@ -33,6 +33,9 @@ DEPARTMENT_MANAGER_GRANTS = {
     "parties.read": D,
     "calendar.manage.team": D,
     "leave.approve": D,
+    # They review their members' weekly reports (decision 5), and read their group's progress, whether or not they
+    # write reports themselves: this shows them the Weekly Report menu. Everyone's reports stay with `all`.
+    "work_reports.review": D,
     # Their group's payments: receipts split to members, expenses tagged to them, members' salary (payments/group.py)
     "payments.create": D,
     "payments.submit": D,

@@ -3738,7 +3738,7 @@ export interface paths {
         /**
          * Company Progress
          * @description Everyone's weekly reports for a period, counted (with money for those who see the company's finances), and the
-         *     AI analysis of them as last made.
+         *     AI analysis of them as last made. Every other employee gets the employee's view (`staff`) of their group.
          */
         get: operations["company_progress_api_v1_work_reports_company_get"];
         put?: never;
@@ -3760,7 +3760,8 @@ export interface paths {
         put?: never;
         /**
          * Make Company Analysis
-         * @description Makes the AI analysis again, in the background (`running` until it is done).
+         * @description Makes the AI analysis again, in the background (`running` until it is done). A group's is one analysis that
+         *     administrators, the group's manager and its employees all read (no group manager in it).
          */
         post: operations["make_company_analysis_api_v1_work_reports_company_analysis_post"];
         delete?: never;
@@ -6642,6 +6643,16 @@ export interface components {
             /** Error */
             error: string | null;
             analysis: components["schemas"]["ProgressAnalysis"] | null;
+            /**
+             * Staff
+             * @default false
+             */
+            staff: boolean;
+            /**
+             * Groups
+             * @default []
+             */
+            groups: components["schemas"]["ProgressGroup"][];
         };
         /** CompanyUpdateIn */
         CompanyUpdateIn: {
@@ -10839,6 +10850,11 @@ export interface components {
             can_edit: boolean;
             /** Reviews Others */
             reviews_others: boolean;
+            /**
+             * In Group
+             * @default false
+             */
+            in_group: boolean;
         };
         /**
          * NameIn
@@ -12182,6 +12198,16 @@ export interface components {
             blocked: number;
             /** Person Weeks */
             person_weeks: string;
+        };
+        /** ProgressGroup */
+        ProgressGroup: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
         };
         /** ProgressMoney */
         ProgressMoney: {

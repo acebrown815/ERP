@@ -49,8 +49,8 @@ export function useEmployees(enabled = true) {
   });
 }
 
-export function useDepartments() {
-  return useQuery({ queryKey: ["departments"], queryFn: () => api.get<Department[]>("/departments") });
+export function useDepartments(enabled = true) {
+  return useQuery({ queryKey: ["departments"], queryFn: () => api.get<Department[]>("/departments"), enabled });
 }
 
 /** Active hires to pick from on a project (names only). */

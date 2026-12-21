@@ -18,6 +18,7 @@ import hashlib
 import re
 import uuid
 from collections import defaultdict
+from collections.abc import Collection
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
@@ -51,7 +52,7 @@ STRONG, WEAK = Decimal("1.5"), Decimal("0.5")  # times the middle project's inco
 ZERO = Decimal(0)
 
 # Raise when SYSTEM, SCHEMA or the facts change, so ratings in Settings → AI can be compared by version.
-PROMPT_VERSION = "1"
+PROMPT_VERSION = "3"
 
 SYSTEM = """You help the owner of a company see whether the company is moving forward, from its staff's weekly \
 reports. Be concrete, fair and brief: you describe the work, you don't grade people.
@@ -70,9 +71,13 @@ Write:
 note on what moved.
 - stalled: up to 6 areas that stalled or keep slipping (tasks carried for weeks, projects stuck), each with a short \
 note on why, from the reports.
-- projects_at_risk: up to 6 projects at risk or blocked, each with why (who is blocked, for how long, on what).
+- projects_at_risk: up to 6 projects, each with why (who is blocked, for how long, on what). Include every project \
+marked at risk or blocked in the figures, and every project the reports show stuck even when nobody marked it: work \
+paused or failed, or waiting two weeks or more on a review, a payment, access or a client's answer. Judge each project \
+on its own facts, the same way every time; an empty list only when no project meets either test.
 - recurring_blockers: up to 5 blockers or needs that come back across people or weeks (access, specs, client \
-answers, reviews...). An empty list if there are none.
+answers, reviews...) and are still open. A blocker marked "resolved since" is settled: leave it out, unless the same \
+thing is raised again in a later week and not resolved. An empty list if there are none.
 - time: 2-4 sentences on where the time goes: which projects take most of it, whether that fits what is at risk, \
 and (with money) whether it goes to the projects that bring the income.
 - attention: up to 8 people who need their manager's attention (falling plan completion, tasks carried for weeks, \
@@ -294,8 +299,11 @@ async def overview(
     *,
     money: bool = False,
     today: date | None = None,
+    without: Collection[uuid.UUID] = (),
+    expenses: bool = True,
 ) -> Overview:
-    """The figures for the last `weeks` weeks (this one included) and the `weeks` before them."""
+    """The figures for the last `weeks` weeks (this one included) and the `weeks` before them, leaving out the people
+    `without` (their reports, their time on projects and the income credited to them)."""
     today = today or await settings.today(session)
     this_week = service.week_of(today)
     first = this_week - timedelta(weeks=weeks - 1)
@@ -308,13 +316,16 @@ async def overview(
     )
     found = {e.id: e for e in await service.reporters(session, this_week)}
     found.update({e.id: e for e in await employees.by_ids(session, [i for i in wrote if i not in found])})
+    # A department counts its sub-departments too, as a department manager's group does.
+    department, within = None, None
+    if department_id is not None:
+        tree = await employees.department_tree(session)
+        within = tree.subtree(department_id)
+        department = tree.by_id[department_id].name if department_id in tree.by_id else None
     staff = sorted(
-        (e for e in found.values() if department_id is None or e.department_id == department_id),
+        (e for e in found.values() if (within is None or e.department_id in within) and e.id not in without),
         key=lambda e: e.full_name.lower(),
     )
-    department = None
-    if department_id is not None:
-        department = next((d.name for d in await employees.list_departments(session) if d.id == department_id), None)
 
     series = {
         since + timedelta(weeks=k): SeriesWeek(
@@ -406,13 +417,17 @@ async def overview(
         money=None,
     )
     if money:
-        await _add_money(session, o, times, department_id is None)
+        await _add_money(session, o, times, department_id is None, expenses)
     o.projects = sorted(times.values(), key=lambda t: (-t.person_weeks, -len(t.people), t.name.lower()))
     return o
 
 
 async def _add_money(
-    session: AsyncSession, o: Overview, times: dict[uuid.UUID, ProjectTime], whole_company: bool
+    session: AsyncSession,
+    o: Overview,
+    times: dict[uuid.UUID, ProjectTime],
+    whole_company: bool,
+    with_expenses: bool = True,
 ) -> None:
     """Income and expenses by week (the company's; for a department, the revenue credited to its people), each
     project's income in the period against its time, and the revenue credited to each person."""
@@ -423,7 +438,7 @@ async def _add_money(
     ids = [p.employee.id for p in o.people]
     for w in o.series:
         w.income = ZERO
-        w.expenses = ZERO if whole_company else None
+        w.expenses = ZERO if whole_company and with_expenses else None
 
     # Revenue credited to each person, by week (one query a week: attribution totals a range).
     credited: dict[uuid.UUID, list[Decimal]] = defaultdict(lambda: [ZERO, ZERO])  # (this period, before)
@@ -446,7 +461,7 @@ async def _add_money(
         p.revenue, p.revenue_before = credited[p.employee.id][0], credited[p.employee.id][1]
 
     if whole_company:
-        for direction, attr in (("receive", "income"), ("pay", "expenses")):
+        for direction, attr in (("receive", "income"), ("pay", "expenses"))[: 2 if with_expenses else 1]:
             for _party, day, _count, total in await payments.party_daily_totals(
                 session, direction=direction, date_from=since, date_to=end, exclude_owner=True
             ):
@@ -498,8 +513,8 @@ async def _add_money(
         whole_company=whole_company,
         income=summed("income", True),
         income_before=summed("income", False),
-        expenses=summed("expenses", True) if whole_company else None,
-        expenses_before=summed("expenses", False) if whole_company else None,
+        expenses=summed("expenses", True) if whole_company and with_expenses else None,
+        expenses_before=summed("expenses", False) if whole_company and with_expenses else None,
         middle_per_week=middle,
         unreported=sorted(
             ((named.get(pid, "?"), v) for pid, v in income.items() if v and pid not in times), key=lambda x: -x[1]
@@ -566,7 +581,8 @@ def _person_week(w: PersonWeek, names: dict[uuid.UUID, str], did_limit: int) -> 
     if r.need_help:
         out.append("asked for help" + (" (resolved since)" if r.help_resolved_at else ""))
     if r.blockers.strip():
-        out.append(f"blockers: {_line(r.blockers)[:BLOCKER_LIMIT]}")
+        settled = " (resolved since)" if r.help_resolved_at else ""
+        out.append(f"blockers{settled}: {_line(r.blockers)[:BLOCKER_LIMIT]}")
     did = _line(rich_text.outline_of(r.done))
     if did:
         out.append(f"did: {did[:did_limit]}" + ("…" if len(did) > did_limit else ""))
@@ -584,21 +600,27 @@ def text(o: Overview) -> str:
     ]
     if m:
         whose = "the company's (owner money left out)" if m.whole_company else "revenue credited to these people"
+        what = "income and expenses are" if m.expenses is not None else "income is"
         out.append(
-            f"Money in {m.currency}; income and expenses are {whose}. Income counts when a payment is received: "
+            f"Money in {m.currency}; {what} {whose}. Income counts when a payment is received: "
             "a client paying monthly or late leaves weeks, even a short period, without income for work done in them."
         )
     out += ["", f"This period: {_figures(o.current)}.", f"The period before: {_figures(o.previous)}."]
     if m:
         out.append(
             f"Income this period {_amount(m.income)} (before: {_amount(m.income_before)})"
-            + (f"; expenses {_amount(m.expenses)} (before: {_amount(m.expenses_before)})" if m.whole_company else "")
+            + (
+                f"; expenses {_amount(m.expenses)} (before: {_amount(m.expenses_before)})"
+                if m.expenses is not None
+                else ""
+            )
             + "."
         )
 
     out += ["", "Week by week, oldest first (* the current week, in progress; the first half is the period before):"]
     head = "week | people | owed | submitted | on time | plan done | help | at risk | blocked | person-weeks"
-    out.append(head + (" | income | expenses" if m else ""))
+    spent = m is not None and m.expenses is not None
+    out.append(head + (" | income" if m else "") + (" | expenses" if spent else ""))
     for w in o.series:
         wt = w.totals
         row = [
@@ -614,7 +636,7 @@ def text(o: Overview) -> str:
             f"{wt.person_weeks:.1f}",
         ]
         if m:
-            row += [_amount(w.income), _amount(w.expenses)]
+            row += [_amount(w.income)] + ([_amount(w.expenses)] if spent else [])
         out.append(" | ".join(row))
 
     out += ["", "Projects this period, most time first (person-weeks: one person's whole week is 1):"]
@@ -675,14 +697,20 @@ def _hash(value: str) -> str:
 # ---- making it -------------------------------------------------------------------------------------
 
 
-def scope_key(weeks: int, department_id: uuid.UUID | None, money: bool) -> str:
-    return f"{weeks}:{department_id or 'all'}:{'money' if money else 'plain'}"
+def scope_key(weeks: int, department_id: uuid.UUID | None, money: bool, staff: bool = False) -> str:
+    """`staff`: the one employees read: no expenses, and no group manager in it (`manager_ids`)."""
+    return f"{weeks}:{department_id or 'all'}:{'staff' if staff else 'money' if money else 'plain'}"
+
+
+async def manager_ids(session: AsyncSession) -> set[uuid.UUID]:
+    """The group managers: employees never see their reports, time or revenue, only those who review them do."""
+    return {e.id for e in await employees.department_managers(session)}
 
 
 async def stored(
-    session: AsyncSession, weeks: int, department_id: uuid.UUID | None, money: bool
+    session: AsyncSession, weeks: int, department_id: uuid.UUID | None, money: bool, staff: bool = False
 ) -> CompanyInsight | None:
-    key = scope_key(weeks, department_id, money)
+    key = scope_key(weeks, department_id, money, staff)
     return (await session.execute(select(CompanyInsight).where(CompanyInsight.scope_key == key))).scalars().first()
 
 
@@ -690,14 +718,16 @@ def running(row: CompanyInsight | None, now: datetime) -> bool:
     return row is not None and row.status == "running" and now - row.started_at < RUN_LIMIT
 
 
-async def start(session: AsyncSession, weeks: int, department_id: uuid.UUID | None, money: bool) -> bool:
+async def start(
+    session: AsyncSession, weeks: int, department_id: uuid.UUID | None, money: bool, staff: bool = False
+) -> bool:
     """Marks the analysis running; False when one already is. The caller commits, then runs `run`."""
-    row = await stored(session, weeks, department_id, money)
+    row = await stored(session, weeks, department_id, money, staff)
     now = datetime.now(UTC)
     if running(row, now):
         return False
     if row is None:
-        row = CompanyInsight(scope_key=scope_key(weeks, department_id, money), input_hash="", model="")
+        row = CompanyInsight(scope_key=scope_key(weeks, department_id, money, staff), input_hash="", model="")
         session.add(row)
     row.status, row.error, row.started_at = "running", None, now
     await session.flush()
@@ -741,7 +771,10 @@ def content_of(answer: Any, o: Overview) -> dict[str, Any]:
         return [_named(str(x)[:400], names) for x in (answer.get(key) or [])[:limit] if str(x).strip()]
 
     def areas(key: str) -> list[dict[str, str]]:
-        return [{"area": x["area"], "note": _named(x["note"], names)} for x in _items(answer, key, ("area", "note"), 6)]
+        return [
+            {"area": _named(x["area"], names), "note": _named(x["note"], names)}
+            for x in _items(answer, key, ("area", "note"), 6)
+        ]
 
     return {
         "headline": plain("headline", 300),
@@ -749,7 +782,7 @@ def content_of(answer: Any, o: Overview) -> dict[str, Any]:
         "moving_forward": areas("moving_forward"),
         "stalled": areas("stalled"),
         "projects_at_risk": [
-            {"project": x["project"], "why": _named(x["why"], names)}
+            {"project": _named(x["project"], names), "why": _named(x["why"], names)}
             for x in _items(answer, "projects_at_risk", ("project", "why"), 6)
         ],
         "recurring_blockers": listed("recurring_blockers", 5),
@@ -760,7 +793,41 @@ def content_of(answer: Any, o: Overview) -> dict[str, Any]:
     }
 
 
-async def run(weeks: int, department_id: uuid.UUID | None, money: bool) -> None:
+TEAMMATE = "a teammate"
+
+
+def for_staff(content: dict[str, Any], o: Overview, hidden: Collection[str] = ()) -> dict[str, Any]:
+    """An analysis as an employee reads it. The people of their group keep their names (the analysis was made
+    without the group managers); those `hidden` from them (group managers they don't review) become "a teammate": their
+    full name, and their first name unless someone shown has it too or it's part of a project's name (the reports
+    the analysis read may mention them)."""
+    projects = " ".join(p.name for p in o.projects).lower()
+    shown = {p.employee.full_name.strip().split()[0].lower() for p in o.people if p.employee.full_name.strip()}
+    names: set[str] = set()
+    for full in hidden:
+        full = full.strip()
+        if full:
+            names.add(full)
+            first = full.split()[0]
+            if len(first) >= 3 and first.lower() not in projects and first.lower() not in shown:
+                names.add(first)
+    pattern = re.compile(
+        r"\b(" + "|".join([re.escape(n) for n in sorted(names, key=len, reverse=True)] + [r"Person \d+"]) + r")\b"
+    )
+
+    def scrub(value: Any) -> Any:
+        if isinstance(value, str):
+            return pattern.sub(TEAMMATE, value)
+        if isinstance(value, list):
+            return [scrub(x) for x in value]
+        if isinstance(value, dict):
+            return {k: scrub(v) for k, v in value.items()}
+        return value
+
+    return scrub(content)
+
+
+async def run(weeks: int, department_id: uuid.UUID | None, money: bool, staff: bool = False) -> None:
     """The background part, after `start`: one request to the AI with everything in the period."""
     from app.core.db import SessionLocal
 
@@ -770,7 +837,10 @@ async def run(weeks: int, department_id: uuid.UUID | None, money: bool) -> None:
             if cfg is None:
                 raise ai.AiUnavailable("AI isn't set up (Settings → AI)")
             today = await settings.today(session)
-            o = await overview(session, weeks, department_id, money=money, today=today)
+            without = await manager_ids(session) if staff else set()
+            o = await overview(
+                session, weeks, department_id, money=money or staff, today=today, without=without, expenses=not staff
+            )
             facts = text(o)
             answer = await ai.complete_json(
                 cfg,
@@ -783,7 +853,7 @@ async def run(weeks: int, department_id: uuid.UUID | None, money: bool) -> None:
                 prompt_version=PROMPT_VERSION,
             )
             content = content_of(answer, o)
-            row = await stored(session, weeks, department_id, money)
+            row = await stored(session, weeks, department_id, money, staff)
             if row is None:
                 return
             row.status, row.error, row.content, row.model = "ready", None, content, cfg.model
@@ -795,7 +865,7 @@ async def run(weeks: int, department_id: uuid.UUID | None, money: bool) -> None:
             message = str(e) if isinstance(e, ai.AiUnavailable) else "Something went wrong making the analysis"
             if not isinstance(e, ai.AiUnavailable):
                 log.exception("ai.company.failed")
-            row = await stored(session, weeks, department_id, money)
+            row = await stored(session, weeks, department_id, money, staff)
             if row is not None:
                 row.status, row.error = "failed", message[:500]
                 await session.commit()

@@ -19,7 +19,7 @@ from app.modules.rbac.api import Scope
 from app.modules.settings import api as settings
 from app.modules.tasks import api as tasks
 from app.modules.work_reports import company, insights, mentions, service
-from app.modules.work_reports.models import WorkReport
+from app.modules.work_reports.models import CompanyInsight, WorkReport
 
 router = APIRouter(tags=["work-reports"])
 
@@ -149,6 +149,7 @@ class MyWeekOut(BaseModel):
     project_options: list[Ref]
     can_edit: bool
     reviews_others: bool  # they review someone's reports: show the Team link
+    in_group: bool = False  # they're in a group (a department) or manage one: show the Group link
 
 
 class HistoryRow(BaseModel):
@@ -368,6 +369,7 @@ async def my_week(
         project_options=await _project_options(session, user),
         can_edit=report is None or report.manager_rating is None,
         reviews_others=scope is None or bool(scope),
+        in_group=bool(await _groups_of(session, employee)),
     )
 
 
@@ -651,6 +653,11 @@ class ProgressAnalysis(BaseModel):
     generated_at: datetime
 
 
+class ProgressGroup(BaseModel):
+    id: uuid.UUID
+    name: str
+
+
 class CompanyProgressOut(BaseModel):
     weeks: int
     department_id: uuid.UUID | None
@@ -667,6 +674,10 @@ class CompanyProgressOut(BaseModel):
     stale: bool  # the reports changed since it was made (or there's none yet)
     error: str | None  # why the last attempt failed
     analysis: ProgressAnalysis | None
+    # An employee's view: their group, without its group managers: its
+    # income and its projects' but no expenses, no people table or ratings, and the analysis made for employees.
+    staff: bool = False
+    groups: list[ProgressGroup] = []  # in the employee's view: the groups they may pick from
 
 
 def _everyone(user: CurrentUser) -> bool:
@@ -674,6 +685,33 @@ def _everyone(user: CurrentUser) -> bool:
     if not user.can("work_reports.review", Scope.ALL):
         raise Forbidden("Only those who review everyone's reports see the company's progress")
     return user.can("reports.financial", Scope.ALL) or user.can("projects.read_financials", Scope.ALL)
+
+
+async def _staff_groups(session: AsyncSession, user: CurrentUser) -> list[ProgressGroup] | None:
+    """None for those who review everyone's reports (the full view). For every other employee, the groups whose
+    progress they read (`_groups_of`). Raises when they may not read any: no employee record, left, or in no group.
+    Contractors, freelancers and hired managers (restricted sign-ins) can't call it in the first place."""
+    if user.can("work_reports.review", Scope.ALL):
+        return None
+    me = await employees.for_user(session, user.id)
+    if me is None or me.status == "terminated":
+        raise Forbidden("The company's progress is for the company's employees")
+    groups = await _groups_of(session, me)
+    if not groups:
+        raise Forbidden("You aren't in a group, so there's no group progress for you")
+    return groups
+
+
+async def _groups_of(session: AsyncSession, me: employees.Employee) -> list[ProgressGroup]:
+    """The groups whose progress an employee reads: the departments they manage, and their own department, each with
+    its sub-departments. None when they're in no group and manage none."""
+    tree = await employees.department_tree(session)
+    managed = tree.topmost_managed(me.id) if await employees.is_department_manager(session, me) else []
+    groups = [ProgressGroup(id=d.id, name=d.name) for d in managed]
+    own = me.department_id
+    if own is not None and own in tree.by_id and not any(own in tree.subtree(g.id) for g in groups):
+        groups.append(ProgressGroup(id=own, name=tree.by_id[own].name))
+    return groups
 
 
 def _period(weeks: int) -> int:
@@ -709,15 +747,79 @@ async def _company_out(
     session: AsyncSession, weeks: int, department_id: uuid.UUID | None, money: bool
 ) -> CompanyProgressOut:
     o = await company.overview(session, weeks, department_id, money=money)
-    row = await company.stored(session, weeks, department_id, money)
+    # A group's analysis is its people's, one for everyone who reads the group: made from what they may see (no group
+    # manager), so it reads the same for administrators, the group's manager and its employees.
+    row = await company.stored(session, weeks, department_id, money, staff=department_id is not None)
+    read = o
+    if department_id is not None:
+        managers = await company.manager_ids(session)
+        read = await company.overview(session, weeks, department_id, money=True, without=managers, expenses=False)
     heads = await insights.headlines(session, [p.employee.id for p in o.people])
     running = company.running(row, datetime.now(UTC))
     error = row.error if row and row.status == "failed" else None
     if row and row.status == "running" and not running:
         error = "The last analysis stopped before it finished: make it again"
+    out = _progress_out(o, department_id, row, heads, running, error, await ai.config(session) is not None)
+    return out.model_copy(update={"stale": company.is_stale(row, read)}) if read is not o else out
+
+
+async def _staff_out(
+    session: AsyncSession,
+    user: CurrentUser,
+    weeks: int,
+    department_id: uuid.UUID | None,
+    groups: list[ProgressGroup],
+) -> CompanyProgressOut:
+    """The employee's view: their group's figures with the income credited to its people, and the group's analysis
+    (no group manager in it).
+    Group managers are left out of the figures too, their own included, so a group's manager reads what its
+    people read; only those who review a manager (the manager above, and administrators) see them."""
+    hidden = await company.manager_ids(session) - (await service.reviewed_ids(session, user) or set())
+    o = await company.overview(session, weeks, department_id, money=True, without=hidden)
+    row = await company.stored(session, weeks, department_id, False, staff=True)
+    out = _progress_out(o, department_id, row, {}, company.running(row, datetime.now(UTC)), None, False)
+    blank = {"week_rating_avg": None, "manager_rating_avg": None}
+    analysis = out.analysis
+    return out.model_copy(
+        update={
+            "staff": True,
+            "groups": groups,
+            "stale": False,
+            "people": [],
+            "current": out.current.model_copy(update=blank),
+            "previous": out.previous.model_copy(update=blank),
+            "series": [w.model_copy(update={**blank, "expenses": None}) for w in out.series],
+            "projects": [p.model_copy(update={"verdict": None}) for p in out.projects],
+            "money": out.money.model_copy(update={"expenses": None, "expenses_before": None, "middle_per_week": None})
+            if out.money
+            else None,
+            "analysis": ProgressAnalysis(
+                **company.for_staff(
+                    analysis.model_dump(exclude={"model", "generated_at"}),
+                    o,
+                    [e.full_name for e in await employees.by_ids(session, list(hidden))],
+                ),
+                model=analysis.model,
+                generated_at=analysis.generated_at,
+            )
+            if analysis
+            else None,
+        }
+    )
+
+
+def _progress_out(
+    o: company.Overview,
+    department_id: uuid.UUID | None,
+    row: CompanyInsight | None,
+    heads: dict[uuid.UUID, str],
+    running: bool,
+    error: str | None,
+    available: bool,
+) -> CompanyProgressOut:
     m = o.money
     return CompanyProgressOut(
-        weeks=weeks,
+        weeks=o.weeks,
         department_id=department_id,
         first_week=o.first_week,
         last_week=o.last_week,
@@ -788,7 +890,7 @@ async def _company_out(
             if m
             else None
         ),
-        available=await ai.config(session) is not None,
+        available=available,
         running=running,
         stale=company.is_stale(row, o),
         error=error,
@@ -808,9 +910,12 @@ async def company_progress(
     session: AsyncSession = Depends(get_session),
 ) -> CompanyProgressOut:
     """Everyone's weekly reports for a period, counted (with money for those who see the company's finances), and the
-    AI analysis of them as last made."""
-    money = _everyone(user)
-    return await _company_out(session, _period(weeks), department_id, money)
+    AI analysis of them as last made. Every other employee gets the employee's view (`staff`) of their group."""
+    groups = await _staff_groups(session, user)
+    if groups is not None:
+        picked = next((g.id for g in groups if g.id == department_id), groups[0].id)
+        return await _staff_out(session, user, _period(weeks), picked, groups)
+    return await _company_out(session, _period(weeks), department_id, _everyone(user))
 
 
 @router.post("/work-reports/company/analysis", response_model=CompanyProgressOut)
@@ -821,16 +926,19 @@ async def make_company_analysis(
     user: CurrentUser = Depends(current_user),
     session: AsyncSession = Depends(get_session),
 ) -> CompanyProgressOut:
-    """Makes the AI analysis again, in the background (`running` until it is done)."""
+    """Makes the AI analysis again, in the background (`running` until it is done). A group's is one analysis that
+    administrators, the group's manager and its employees all read (no group manager in it)."""
     money = _everyone(user)
     weeks = _period(weeks)
     if await ai.config(session) is None:
         raise ValidationFailed(
             "AI isn't set up", errors=[field_error("ai", "An administrator sets it up under Settings → AI")]
         )
-    if await company.start(session, weeks, department_id, money):
+    # A group's is its one analysis, for everyone who reads the group.
+    staff = department_id is not None
+    if await company.start(session, weeks, department_id, money and not staff, staff):
         await session.commit()
-        background.add_task(company.run, weeks, department_id, money)
+        background.add_task(company.run, weeks, department_id, money and not staff, staff)
     return await _company_out(session, weeks, department_id, money)
 
 

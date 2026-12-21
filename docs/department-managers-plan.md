@@ -39,6 +39,7 @@ A new scope sits between `project` and `all`: **own + projects the user is conne
 | `projects.read`, `projects.manage`, `tasks.manage`, `tasks.update_own` | Projects that members manage, are hired on or belong to |
 | `parties.read` | Those projects' customers |
 | `calendar.manage.team`, `leave.approve` | Team events of the departments they manage; leave requests from members |
+| `work_reports.review` | Members' weekly reports (decision 5) and their group's progress, even when they don't write reports themselves (added 2026-12-21: without it the Weekly Report menu was hidden from them) |
 
 | `payments.create`, `payments.submit`, `payments.cancel` | Record, submit, cancel and amend payment entries that involve only group members (see 3.1) |
 | `employees.read` + department | Edit members' records, limited fields (see 3.2) |
