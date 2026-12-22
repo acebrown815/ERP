@@ -159,8 +159,11 @@ def list_stmt(
     only_ids: set[uuid.UUID] | None,
     hire_employee_id: uuid.UUID | None = None,
     manager_employee_id: uuid.UUID | None = None,
+    project_type_category_id: uuid.UUID | None = None,
 ) -> Select[Project]:
     stmt = select(Project).order_by(Project.number.desc())
+    if project_type_category_id:
+        stmt = stmt.where(Project.project_type_category_id == project_type_category_id)
     if hire_employee_id:
         stmt = stmt.where(Project.hire_employee_id == hire_employee_id)
     if manager_employee_id:

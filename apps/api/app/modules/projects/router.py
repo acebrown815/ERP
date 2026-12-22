@@ -190,6 +190,7 @@ async def list_projects(
     customer_party_id: uuid.UUID | None = None,
     hire_employee_id: uuid.UUID | None = None,
     manager_employee_id: uuid.UUID | None = None,
+    project_type_category_id: uuid.UUID | None = None,
     sort: SortParam = None,
     desc: DescParam = False,
     user: CurrentUser = Depends(require("projects.read", Scope.PROJECT)),
@@ -203,6 +204,7 @@ async def list_projects(
         only_ids=only,
         hire_employee_id=hire_employee_id,
         manager_employee_id=manager_employee_id,
+        project_type_category_id=project_type_category_id,
     )
     viewer = await service.viewer_for(session, user)
     sorts = _project_sorts()

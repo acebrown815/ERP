@@ -17815,6 +17815,7 @@ export interface operations {
                 customer_party_id?: string | null;
                 hire_employee_id?: string | null;
                 manager_employee_id?: string | null;
+                project_type_category_id?: string | null;
                 /** @description Column to sort by (the list's own keys) */
                 sort?: string | null;
                 /** @description Sort the column descending */

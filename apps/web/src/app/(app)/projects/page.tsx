@@ -9,6 +9,7 @@ import { Suspense, useMemo, useState } from "react";
 
 import { useCategories } from "@/components/erp/category-select";
 import { DataTable } from "@/components/erp/data-table";
+import { EmployeePicker, PartyPicker } from "@/components/erp/pickers";
 import { PageHeader } from "@/components/erp/page-header";
 import { EmptyState } from "@/components/erp/states";
 import { PROJECT_STATUS, ProjectDialog, ProjectStatusBadge } from "@/components/projects/project-dialog";
@@ -32,6 +33,8 @@ function ProjectsList() {
   const params = useSearchParams();
   const [hire, setHire] = useState(params.get("hire") ?? "");
   const [manager, setManager] = useState("");
+  const [customer, setCustomer] = useState(params.get("customer") ?? "");
+  const [ptype, setPtype] = useState("");
   const hires = useHireOptions(useMe().can_select_hire);
   const managers = useQuery({
     queryKey: ["my-managers"],
@@ -49,9 +52,10 @@ function ProjectsList() {
   const [creating, setCreating] = useState(false);
   const sort = useServerSort(() => setPage(1));
   const projects = useQuery({
-    queryKey: ["projects", page, q, status, hire, manager, sort.params],
+    queryKey: ["projects", page, q, status, hire, manager, customer, ptype, sort.params],
     queryFn: () =>
-      api.get<Page<Project>>("/projects", { page, page_size: 25, q, status, hire_employee_id: hire || undefined, manager_employee_id: manager || undefined, ...sort.params }),
+      api.get<Page<Project>>("/projects", { page, page_size: 25, q, status, hire_employee_id: hire || undefined, manager_employee_id: manager || undefined,
+        customer_party_id: customer || undefined, project_type_category_id: ptype || undefined, ...sort.params }),
     placeholderData: keepPreviousData,
   });
   const ids = projects.data?.items.map((p) => p.id) ?? [];
@@ -191,7 +195,7 @@ function ProjectsList() {
         actions={!isHire && (can("projects.manage") || can("projects.create_own")) && <Button onClick={() => setCreating(true)}><Plus /> New project</Button>}
       />
       <Card>
-        <div className="flex flex-col gap-2 border-b p-3 sm:flex-row">
+        <div className="flex flex-col gap-2 border-b p-3 sm:flex-row sm:flex-wrap">
           <div className="relative w-full max-w-sm">
             <Search className="pointer-events-none absolute left-2.5 top-2.5 size-4 text-muted-foreground" aria-hidden />
             <Input aria-label="Search" placeholder="Name, number or manager" className="pl-8" value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} />
@@ -205,6 +209,24 @@ function ProjectsList() {
               <option value="">Any hire</option>
               {hires.data?.map((h) => <option key={h.id} value={h.id}>{h.full_name}</option>)}
             </Select>
+          )}
+          {!isHire && can("parties.read") && (
+            <div className="sm:w-56">
+              <PartyPicker id="projects_customer" kinds={["customer", "other"]} placeholder="Any customer" value={customer || null}
+                onChange={(v) => { setCustomer(v ?? ""); setPage(1); }} />
+            </div>
+          )}
+          {!isHire && (
+            <Select aria-label="Type" className="sm:w-44" value={ptype} onChange={(e) => { setPtype(e.target.value); setPage(1); }}>
+              <option value="">Any type</option>
+              {types.data?.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+            </Select>
+          )}
+          {!isHire && can("employees.read") && (
+            <div className="sm:w-52">
+              <EmployeePicker id="projects_manager" placeholder="Any project manager" value={manager || null}
+                onChange={(v) => { setManager(v ?? ""); setPage(1); }} />
+            </div>
           )}
           {isHire && (managers.data?.length ?? 0) > 1 && (
             <Select aria-label="Project manager" className="sm:w-48" value={manager} onChange={(e) => { setManager(e.target.value); setPage(1); }}>
@@ -222,8 +244,8 @@ function ProjectsList() {
           pagination={projects.data && { page, pageSize: 25, total: projects.data.total, onPageChange: setPage }}
           sort={sort.prop}
           empty={
-            status || q
-              ? <EmptyState title="No matching projects" description="Try another status, or choose All statuses." />
+            status || q || customer || ptype || manager || hire
+              ? <EmptyState title="No matching projects" description="Try other filters, or choose All statuses." />
               : <EmptyState title="No projects yet" description={isHire ? "A project appears here once you've been connected to it." : undefined} />
           }
         />
