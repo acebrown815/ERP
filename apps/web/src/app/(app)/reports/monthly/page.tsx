@@ -121,7 +121,7 @@ export default function MonthlySummaryPage() {
         title={emp ? `Monthly summary Â· ${picked.length > 3 ? `${picked.length} selected` : picked.join(", ")}` : "Monthly summary"}
         description={<>{
           emp
-            ? "Per employee: revenue credited to them, expenses tagged to them plus their share of split expenses, and salary earned. Not assigned: company income and expenses nobody carries. Several selected are added together."
+            ? "Per employee: revenue credited to them, expenses tagged to them plus their share of split expenses (Not in salary categories included), and salary earned. Not assigned: company income and expenses nobody carries. Several selected are added together."
             : "Income, costs and profit per month. Click an amount to see the payments behind it."
         }<Basis kind="periods" /></>}
         actions={

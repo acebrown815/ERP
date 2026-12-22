@@ -594,11 +594,10 @@ async def _my_performance(ctx: Ctx, _args: dict[str, Any]) -> str:
     except NotFound as e:
         raise ValueError(str(e)) from e
     b = ctx.base
-    head = "revenue credited | expenses tagged" + (" | salary earned | contribution" if p.shows_salary else "")
+    head = "revenue credited | expenses" + (" | salary earned | contribution" if p.shows_salary else "")
     out = [
-        "Your own figures (only your share: the revenue credited to you and the expenses tagged to you"
-        + (", and your salary" if p.shows_salary else "")
-        + "; never the company's totals).",
+        "Your own figures (only your share: the revenue credited to you, the expenses tagged to you and your share"
+        " of split ones" + (", and your salary" if p.shows_salary else "") + "; never the company's totals).",
         f"Per salary period (oldest first; * in progress): {head}",
     ]
     for m in p.months:
@@ -900,8 +899,8 @@ TOOLS: list[AskTool] = [
     AskTool(
         ai.Tool(
             "employee",
-            "One person's revenue credited, expenses tagged and salary earned per salary period, with Watchlist "
-            "findings and what they worked on according to weekly reports.",
+            "One person's revenue credited, expenses (tagged and shared) and salary earned per salary period, with "
+            "Watchlist findings and what they worked on according to weekly reports.",
             {**_obj(person={"type": "string", "description": 'Their label, e.g. "Person 3"'}), "required": ["person"]},
         ),
         "A person's figures",

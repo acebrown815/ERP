@@ -74,7 +74,7 @@ export default function EmployeeAnalysisPage({ params }: { params: Promise<{ id:
           )}
 
           <Card className="mb-6">
-            <CardHeader><CardTitle>Month by month</CardTitle><CardDescription>Revenue credited to them, expenses tagged to them, and salary earned.</CardDescription></CardHeader>
+            <CardHeader><CardTitle>Month by month</CardTitle><CardDescription>Revenue credited to them, their expenses (tagged to them and their share of split ones, Not in salary categories included), and salary earned.</CardDescription></CardHeader>
             <CardContent>
               <PeriodChart
                 label={`${a.name}: revenue, expenses, salary and contribution per month`}

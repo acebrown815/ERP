@@ -74,7 +74,7 @@ export default function EmployeePerformancePage() {
       ) : (
         <>
           <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            <StatTile label="Net revenue" value={formatAmount(t.net_revenue)} unit={base} hint={`${span} · after ${formatAmount(t.expenses)} tagged expenses`} />
+            <StatTile label="Net revenue" value={formatAmount(t.net_revenue)} unit={base} hint={`${span} · after ${formatAmount(t.expenses)} expenses`} />
             <StatTile label="Salary earned" value={formatAmount(t.salary)} unit={base} hint={span} />
             <StatTile
               label="Contribution"

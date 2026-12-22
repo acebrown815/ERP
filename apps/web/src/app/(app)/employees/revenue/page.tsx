@@ -36,7 +36,7 @@ export default function RevenueContributionsPage() {
     <>
       <PageHeader
         title="Revenue contributions"
-        description={`Net revenue per employee per salary period (${base}): customer payments split to them, minus expenses tagged to them. Periods follow the salary cycle (Settings → Salary Cycle), not calendar months.`}
+        description={`Net revenue per employee per salary period (${base}): customer payments split to them, minus their expenses: tagged to them, and their share of expenses split between employees (categories marked Not in salary are left out). Periods follow the salary cycle (Settings → Salary Cycle), not calendar months.`}
         actions={
           <>
             <DateRange {...range} onChange={setRange} wholePeriods />

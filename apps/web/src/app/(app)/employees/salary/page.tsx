@@ -228,7 +228,7 @@ export default function SalaryBoardPage() {
       )}
       {b && (
         <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          <Kpi label="Net revenue" value={`${formatAmount(b.total_revenue)} ${base}`} hint="Revenue credited minus expenses tagged to employees" />
+          <Kpi label="Net revenue" value={`${formatAmount(b.total_revenue)} ${base}`} hint="Revenue credited minus employees' expenses (tagged and shared; Not in salary categories left out)" />
           <Kpi label="Salary calculated" value={`${formatAmount(b.total_calculated)} ${base}`} hint={p?.status === "open" ? "Projected while the period is open" : "Frozen"} />
           <Kpi label="Paid toward this period" value={`${formatAmount(b.total_paid)} ${base}`} />
           <Kpi label="Still owed for this period" value={`${formatAmount(owed)} ${base}`} />
@@ -247,7 +247,7 @@ export default function SalaryBoardPage() {
               <TR>
                 <TH className="w-8" />
                 <SortTH sort={table.head("employee")}>Employee</SortTH>
-                <SortTH sort={table.head("net")} className="text-right" title="Revenue credited minus expenses tagged to the employee: what the formula is applied to">Net revenue</SortTH>
+                <SortTH sort={table.head("net")} className="text-right" title="Revenue credited minus their expenses (tagged and shared; Not in salary categories left out): what the formula is applied to">Net revenue</SortTH>
                 <SortTH sort={table.head("rate")} className="text-right">Rate</SortTH>
                 <SortTH sort={table.head("formula")} className="text-right">Formula</SortTH>
                 <SortTH sort={table.head("adjustments")} className="text-right">Adjustments</SortTH>
@@ -278,7 +278,7 @@ export default function SalaryBoardPage() {
                       <TD className={cn("tabular text-right font-medium", sign(r.revenue) < 0 && "text-destructive")}>
                         {formatAmount(r.revenue)}
                         {sign(r.expenses) !== 0 && (
-                          <p className="whitespace-nowrap text-xs font-normal text-muted-foreground" title="Revenue credited − expenses tagged to the employee">
+                          <p className="whitespace-nowrap text-xs font-normal text-muted-foreground" title="Revenue credited − their expenses (tagged and shared; Not in salary categories left out)">
                             {formatAmount(r.gross_revenue)} − {formatAmount(r.expenses)}
                           </p>
                         )}

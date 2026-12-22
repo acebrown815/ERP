@@ -117,7 +117,7 @@ export default function MyPerformancePage() {
           <Card className="mb-6">
             <CardHeader>
               <CardTitle>Month by month</CardTitle>
-              <CardDescription>Revenue credited to you, expenses tagged to you{a.shows_salary ? ", and salary earned" : ""}.</CardDescription>
+              <CardDescription>Revenue credited to you, your expenses (tagged to you and your share of split ones){a.shows_salary ? ", and salary earned" : ""}.</CardDescription>
             </CardHeader>
             <CardContent>
               <PeriodChart
