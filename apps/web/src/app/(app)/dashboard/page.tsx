@@ -168,6 +168,7 @@ function FinanceOverview({ tiles }: { tiles: ReactNode }) {
           </Card>
         </div>
       )}
+      {h && <BelowZero holdings={h} />}
       {h && <AssetsByCurrency holdings={h} />}
       <Card className="mb-6">
         <CardHeader className="flex-row items-center justify-between">
@@ -432,6 +433,34 @@ function GroupOverview({ tiles }: { tiles: ReactNode }) {
 }
 
 /** Money held per currency: units, recorded value, and value at the saved rate (display only, nothing posted). */
+/** Banks, cash boxes and wallets the books show below zero: money that can't be there, so something isn't recorded (an
+ * opening balance, money that came in). Credit cards owe money as a rule: left out. */
+function BelowZero({ holdings }: { holdings: Holdings }) {
+  const accounts = holdings.currencies.flatMap((c) => c.accounts).filter((a) => a.account_type !== "credit_card" && sign(a.units) < 0);
+  if (accounts.length === 0) return null;
+  return (
+    <div role="alert" className="mb-6 flex items-start gap-2 rounded-md border border-warning/40 bg-warning/5 p-3 text-sm">
+      <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden />
+      <div>
+        <p>
+          The books show {accounts.length === 1 ? "a money account" : `${accounts.length} money accounts`} below zero. Money can&rsquo;t be below zero
+          there, so something isn&rsquo;t recorded, such as an opening balance or money that came in. Cash totals are off by as much until it&rsquo;s entered.
+        </p>
+        <ul className="mt-1 flex flex-wrap gap-x-4 gap-y-1">
+          {accounts.map((a) => (
+            <li key={a.account_id}>
+              <Link href={`/accounting/payment-entries?account_ids=${a.account_id}`} className="font-medium hover:underline" title="Payments through this account">
+                {a.name}
+              </Link>{" "}
+              <span className="tabular text-destructive">{formatAmount(a.units)} {a.currency}</span>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </div>
+  );
+}
+
 function AssetsByCurrency({ holdings }: { holdings: Holdings }) {
   const currencies = useCurrencies();
   const [open, setOpen] = useState<Set<string>>(new Set());
