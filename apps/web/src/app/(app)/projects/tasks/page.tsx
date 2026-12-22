@@ -18,7 +18,7 @@ import { Table, TBody, TD, THead, TR } from "@/components/ui/table";
 import { api } from "@/lib/api";
 import { useCan } from "@/lib/session";
 import { formatAmount } from "@/lib/money";
-import type { Page, Task } from "@/lib/types";
+import type { Page, Task, TaskRevenues } from "@/lib/types";
 import { cn, formatDate } from "@/lib/utils";
 
 const OPEN = ["backlog", "todo", "in_progress", "review"];
@@ -42,8 +42,16 @@ function TasksList() {
     },
     placeholderData: keepPreviousData,
   });
+  // What each task was paid (customer payments naming it): for whoever sees the projects' financials.
+  const seesMoney = can("projects.read_financials");
+  const revenue = useQuery({
+    queryKey: ["tasks", "revenue"],
+    queryFn: () => api.get<TaskRevenues>("/reports/task-revenue"),
+    enabled: seesMoney,
+  });
+  const paid = new Map((revenue.data?.items ?? []).map((r) => [r.task_id, r.received]));
   const rows = [...(tasks.data ?? [])].sort((a, b) => (a.due_date ?? "9999").localeCompare(b.due_date ?? "9999"));
-  const table = useSort(rows, TASK_SORTERS);
+  const table = useSort(rows, { ...TASK_SORTERS, revenue: (t: Task) => paid.get(t.id) ?? null });
   return (
     <>
       <PageHeader
@@ -76,6 +84,11 @@ function TasksList() {
                 <SortTH sort={table.head("assignees")}>Assignees</SortTH>
                 <SortTH sort={table.head("due")}>Due</SortTH>
                 <SortTH sort={table.head("hours")} className="text-right">Hours</SortTH>
+                {seesMoney && (
+                  <SortTH sort={table.head("revenue")} className="text-right">
+                    Revenue{revenue.data ? ` (${revenue.data.base_currency})` : ""}
+                  </SortTH>
+                )}
               </TR>
             </THead>
             <TBody>
@@ -89,6 +102,9 @@ function TasksList() {
                   <TD className="text-sm">{t.assignees.map((a) => a.name).join(", ") || "—"}</TD>
                   <TD className={cn("text-sm", isOverdue(t.due_date, t.status) && "font-medium text-destructive")}>{formatDate(t.due_date)}</TD>
                   <TD className="tabular text-right text-sm">{formatAmount(t.logged_hours, 1)}{t.estimate_hours ? ` / ${formatAmount(t.estimate_hours, 1)}` : ""}</TD>
+                  {seesMoney && (
+                    <TD className="tabular text-right text-sm">{paid.has(t.id) ? formatAmount(paid.get(t.id)) : <span className="text-muted-foreground">—</span>}</TD>
+                  )}
                 </TR>
               ))}
             </TBody>

@@ -113,3 +113,20 @@ async def test_deleting_the_task_clears_it_from_the_payment(admin, setup) -> Non
     assert (await admin.delete(f"{API}/tasks/{setup['build']}")).status_code == 204
     again = (await admin.get(f"{PE}/{done['id']}")).json()
     assert again["task_id"] is None and again["status"] == "submitted"
+
+
+async def test_the_tasks_list_shows_what_each_task_was_paid(admin, client_as, setup) -> None:  # type: ignore[no-untyped-def]
+    p = setup["project"]
+    for task, amount in ((setup["design"], "3000.00"), (setup["design"], "250.00"), (setup["build"], "500.00")):
+        await _submit(admin, await receipt_body(party_id=setup["customer"], project_id=p, task_id=task, amount=amount))
+    await _submit(admin, await receipt_body(party_id=setup["customer"], project_id=p, amount="1000.00"))  # no task
+    draft = await receipt_body(party_id=setup["customer"], project_id=p, task_id=setup["build"], amount="999.00")
+    assert (await admin.post(PE, json=draft)).status_code == 201  # a draft isn't counted
+
+    got = (await admin.get(f"{API}/reports/task-revenue")).json()
+    assert got["base_currency"]
+    assert {r["task_id"]: D(r["received"]) for r in got["items"]} == {setup["design"]: D(3250), setup["build"]: D(500)}
+
+    # Money is for whoever sees projects' financials: not for an employee.
+    employee_client = await client_as("employee")
+    assert (await employee_client.get(f"{API}/reports/task-revenue")).status_code == 403

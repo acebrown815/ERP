@@ -191,6 +191,32 @@ async def project_task_money(
     return rows
 
 
+class TaskRevenueOut(BaseModel):
+    task_id: uuid.UUID
+    received: Decimal  # base currency
+
+
+class TaskRevenuesOut(BaseModel):
+    base_currency: str
+    items: list[TaskRevenueOut]
+
+
+@router.get("/reports/task-revenue", response_model=TaskRevenuesOut)
+async def task_revenue(user: CurrentUser = Financials, session: AsyncSession = Depends(get_session)) -> TaskRevenuesOut:
+    """What each task was paid (customer payments naming it), for the Tasks list: only tasks with payments, in the
+    projects whose financials the user sees (all, or their own / their group's)."""
+    only = (
+        None
+        if user.scope_for("projects.read_financials") == Scope.ALL
+        else await projects.visible_project_ids(session, user)
+    )
+    by_task = await payments.received_by_task(session, only)
+    return TaskRevenuesOut(
+        base_currency=(await settings.base_currency(session)).code,
+        items=[TaskRevenueOut(task_id=t, received=r) for t, r in by_task.items()],
+    )
+
+
 @router.get("/reports/project-profitability", response_model=list[ProjectFinancialsOut])
 async def project_profitability(
     status: Literal["planned", "active", "on_hold", "completed", "cancelled"] | None = None,

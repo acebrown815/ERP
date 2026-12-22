@@ -949,6 +949,27 @@ async def task_totals(
     return out
 
 
+async def received_by_task(
+    session: AsyncSession, project_ids: Collection[uuid.UUID] | None
+) -> dict[uuid.UUID, Decimal]:
+    """What each task was paid: the submitted customer payments naming it, base currency. Tasks with none are left
+    out. ``project_ids``: only those projects' tasks (None: every project)."""
+    stmt = (
+        select(PaymentEntry.task_id, func.sum(PaymentEntry.base_amount))
+        .where(
+            PaymentEntry.task_id.is_not(None),
+            PaymentEntry.status == "submitted",
+            PaymentEntry.direction == "receive",
+        )
+        .group_by(PaymentEntry.task_id)
+    )
+    if project_ids is not None:
+        if not project_ids:
+            return {}
+        stmt = stmt.where(PaymentEntry.project_id.in_(project_ids))
+    return {t: total or Decimal(0) for t, total in (await session.execute(stmt)).all() if t is not None}
+
+
 async def project_receipts(session: AsyncSession, project_id: uuid.UUID) -> list[PaymentEntry]:
     """Every submitted customer payment tagged with the project, oldest first: the project's payment history."""
     rows = await session.execute(

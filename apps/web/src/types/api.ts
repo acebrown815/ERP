@@ -2213,6 +2213,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/reports/task-revenue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Task Revenue
+         * @description What each task was paid (customer payments naming it), for the Tasks list: only tasks with payments, in the
+         *     projects whose financials the user sees (all, or their own / their group's).
+         */
+        get: operations["task_revenue_api_v1_reports_task_revenue_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/reports/project-profitability": {
         parameters: {
             query?: never;
@@ -14338,6 +14359,23 @@ export interface components {
              */
             mine: boolean;
         };
+        /** TaskRevenueOut */
+        TaskRevenueOut: {
+            /**
+             * Task Id
+             * Format: uuid
+             */
+            task_id: string;
+            /** Received */
+            received: string;
+        };
+        /** TaskRevenuesOut */
+        TaskRevenuesOut: {
+            /** Base Currency */
+            base_currency: string;
+            /** Items */
+            items: components["schemas"]["TaskRevenueOut"][];
+        };
         /** TaskUpdateIn */
         TaskUpdateIn: {
             /** Version */
@@ -20198,6 +20236,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    task_revenue_api_v1_reports_task_revenue_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskRevenuesOut"];
                 };
             };
         };
