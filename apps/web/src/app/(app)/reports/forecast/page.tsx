@@ -87,7 +87,7 @@ function Tiles({ f, month, end }: { f: Forecast; month: Horizon; end: Horizon })
       <StatTile label="Next 13 weeks" value={money(end.in_expected)} unit={base} tone={change !== null && change < 0 ? "bad" : undefined}
         hint={`${cases(end)}${change === null ? "" : ` · ${change > 0 ? "+" : ""}${change}% on the last 13 weeks`}`} />
       <StatTile label="From customers paying now" value={money(end.in_low)} unit={base}
-        hint={`${counted} customer${counted === 1 ? "" : "s"} counted on · new business ${money(end.new_business)}`} />
+        hint={`${counted} customer${counted === 1 ? "" : "s"} counted on: ${money(end.rhythm)} if all keep their rhythm, cut to what past forecasts saw come`} />
     </div>
   );
 }
