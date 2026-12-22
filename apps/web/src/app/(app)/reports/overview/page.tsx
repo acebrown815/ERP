@@ -203,13 +203,13 @@ function FindingsAndMonths({ findings, recent, base, loadingMore }: { findings: 
         </CardHeader>
         <CardContent>
           <PeriodChart
-            label="Income, expenses, salary paid and profit per month"
-            data={recent.map((r) => ({ label: shortLabel(r.label), income: num(r.income), expenses: num(r.expenses), salary: num(r.salary_paid), profit: num(r.profit) }))}
+            label="Income, expenses, salary earned and profit per month"
+            data={recent.map((r) => ({ label: shortLabel(r.label), income: num(r.income), expenses: num(r.expenses), salary: num(r.salary_calculated), profit: num(r.profit) }))}
             unit={base}
             bars={[
               { key: "income", label: "Income", color: SERIES[0] },
               { key: "expenses", label: "Expenses", color: SERIES[1], stack: "cost" },
-              { key: "salary", label: "Salary paid", color: SERIES[2], stack: "cost" },
+              { key: "salary", label: "Salary earned", color: SERIES[2], stack: "cost" },
             ]}
             line={{ key: "profit", label: "Profit", color: SERIES[3] }}
           />

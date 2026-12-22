@@ -22,11 +22,11 @@ import { cn } from "@/lib/utils";
 
 type Month = MonthlySummary["rows"][number];
 
-// Company: what left the business. Employee: their expenses plus the salary they earned (paid or not).
-const costs = (r: Month, employee: boolean) => sum([r.expenses, employee ? r.salary_calculated : r.salary_paid]);
+// Expenses plus the salary earned in the month (paid or not), for the company and for employees alike.
+const costs = (r: Month) => sum([r.expenses, r.salary_calculated]);
 
 function Margin({ value }: { value: string | null | undefined }) {
-  if (value === null || value === undefined) return <span className="text-muted-foreground">â€”</span>;
+  if (value === null || value === undefined) return <span className="text-muted-foreground">—</span>;
   return <span className={cn("tabular", sign(value) < 0 && "text-destructive")}>{value}%</span>;
 }
 
@@ -61,10 +61,10 @@ export default function MonthlySummaryPage() {
   // Payments can be filtered to one employee only.
   const drillEmployee = r && r.employee_ids.length === 1 && !r.unassigned ? r.employee_ids[0] : null;
   const canDrill = financial || ["payments.create", "salary.read", "revenue.read"].some((p) => can(p)); // who can open Payment Entries
-  const cost = (m: Month) => costs(m, emp);
+  const cost = (m: Month) => costs(m);
   const L = emp
     ? { income: "Revenue", profit: "Contribution", salary: "Salary earned", costsHint: "Expenses + salary earned" }
-    : { income: "Income", profit: "Profit", salary: "Salary paid", costsHint: "Expenses + salary paid" };
+    : { income: "Income", profit: "Profit", salary: "Salary earned", costsHint: "Expenses + salary earned" };
   const all = r?.rows ?? [];
   // Every salary period the chosen dates touch, in full.
   const touched = (m: Month) => m.end_date >= range.from && m.start_date <= range.to;
@@ -81,7 +81,7 @@ export default function MonthlySummaryPage() {
   const earlier = first > 0 ? all.slice(0, first).slice(-rows.length) : [];
   const prev = rows.length && earlier.length === rows.length ? totals(earlier) : null;
   const margin = num(total.income) > 0 ? (num(total.profit) / num(total.income)) * 100 : null;
-  const span = rows.length === 0 ? "" : rows.length === 1 ? rows[0]!.label : `${rows[0]!.label} â€“ ${rows.at(-1)!.label}`;
+  const span = rows.length === 0 ? "" : rows.length === 1 ? rows[0]!.label : `${rows[0]!.label} – ${rows.at(-1)!.label}`;
   const soFar = rows.at(-1)?.in_progress ? `Includes ${rows.at(-1)!.label} so far` : undefined;
   const trend = (f: (m: Month) => string) => rows.map((m) => num(f(m)));
   // Newest first until a column is clicked.
@@ -111,14 +111,14 @@ export default function MonthlySummaryPage() {
     label: shortLabel(m.label),
     income: num(m.income),
     expenses: num(m.expenses),
-    salary: num(emp ? m.salary_calculated : m.salary_paid),
+    salary: num(m.salary_calculated),
     profit: num(m.profit),
   }));
 
   return (
     <>
       <PageHeader
-        title={emp ? `Monthly summary Â· ${picked.length > 3 ? `${picked.length} selected` : picked.join(", ")}` : "Monthly summary"}
+        title={emp ? `Monthly summary · ${picked.length > 3 ? `${picked.length} selected` : picked.join(", ")}` : "Monthly summary"}
         description={<>{
           emp
             ? "Per employee: revenue credited to them, expenses tagged to them plus their share of split expenses (Not in salary categories included), and salary earned. Not assigned: company income and expenses nobody carries. Several selected are added together."
@@ -146,7 +146,7 @@ export default function MonthlySummaryPage() {
         <>
           <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
             <StatTile
-              label={`${L.income} Â· ${span}`}
+              label={`${L.income} · ${span}`}
               value={formatAmount(total.income)}
               unit={base}
               hint={soFar}
@@ -154,7 +154,7 @@ export default function MonthlySummaryPage() {
               spark={<Sparkline values={trend((m) => m.income)} color={SERIES[0]} label={`${L.income} per month, ${span}`} />}
             />
             <StatTile
-              label={`Costs Â· ${span}`}
+              label={`Costs · ${span}`}
               value={formatAmount(total.costs)}
               unit={base}
               hint={L.costsHint}
@@ -162,7 +162,7 @@ export default function MonthlySummaryPage() {
               spark={<Sparkline values={trend(cost)} color={SERIES[1]} label={`Costs per month, ${span}`} />}
             />
             <StatTile
-              label={`${L.profit} Â· ${span}`}
+              label={`${L.profit} · ${span}`}
               value={formatAmount(total.profit)}
               unit={base}
               tone={sign(total.profit) < 0 ? "bad" : undefined}
@@ -171,7 +171,7 @@ export default function MonthlySummaryPage() {
               spark={<Sparkline values={trend((m) => m.profit)} color={SERIES[3]} label={`${L.profit} per month, ${span}`} />}
             />
             <StatTile
-              label={`Monthly average Â· ${span}`}
+              label={`Monthly average · ${span}`}
               value={formatAmount((num(total.profit) / rows.length).toFixed(2))}
               unit={base}
               tone={sign(total.profit) < 0 ? "bad" : undefined}
@@ -199,7 +199,7 @@ export default function MonthlySummaryPage() {
 
           {showHires && (
             <Card className="mb-6">
-              <CardHeader><CardTitle>Hired managers Â· {span}</CardTitle></CardHeader>
+              <CardHeader><CardTitle>Hired managers · {span}</CardTitle></CardHeader>
               <CardContent>
                 <ul className="flex flex-col gap-1 text-sm">
                   {hirePay.map((h) => (
@@ -222,8 +222,8 @@ export default function MonthlySummaryPage() {
                   <SortTH sort={table.head("income")} className="text-right">{L.income}</SortTH>
                   <SortTH sort={table.head("expenses")} className="text-right" title={emp ? "Employees: expenses tagged to them plus their share of split expenses. Not assigned: expenses nobody carries" : undefined}>Expenses</SortTH>
                   {showHires && <SortTH sort={table.head("hires")} className="text-right" title="Paid to hired managers. Already included in Expenses">Of which hired managers</SortTH>}
-                  <SortTH sort={table.head("salary_paid")} className="text-right" title={emp ? "Paid toward this month's salary, whenever it was paid" : undefined}>Salary paid</SortTH>
-                  <SortTH sort={table.head("profit")} className="text-right" title={emp ? "Revenue âˆ’ expenses âˆ’ salary earned: what they leave the company" : undefined}>{L.profit}</SortTH>
+                  <SortTH sort={table.head("salary_paid")} className="text-right" title={emp ? "Paid toward this month's salary, whenever it was paid" : "Salary paid out in the month, for whichever month it was earned. Profit uses salary earned"}>Salary paid</SortTH>
+                  <SortTH sort={table.head("profit")} className="text-right" title={emp ? "Revenue − expenses − salary earned: what they leave the company" : "Income − expenses − salary earned"}>{L.profit}</SortTH>
                   <SortTH sort={table.head("margin")} className="text-right">Margin</SortTH>
                   <SortTH sort={table.head("salary_earned")} className="text-right" title="Salary earned by employees in the month (paid or not)">Salary earned</SortTH>
                   {!emp && (
@@ -243,7 +243,7 @@ export default function MonthlySummaryPage() {
                     <TR key={row.label}>
                       <TD className="whitespace-nowrap">
                         <span className="font-medium">{row.label}</span>{" "}
-                        <span className="text-xs text-muted-foreground">{periodRange(row)}{row.in_progress ? " Â· so far" : row.status === "closed" ? " Â· closed" : ""}</span>
+                        <span className="text-xs text-muted-foreground">{periodRange(row)}{row.in_progress ? " · so far" : row.status === "closed" ? " · closed" : ""}</span>
                       </TD>
                       <TD className="tabular text-right">{drillable ? <DrillAmount value={row.income} drill={{ ...range, direction: "receive" }} /> : formatAmount(row.income)}</TD>
                       <TD className="tabular text-right">{drillable ? <DrillAmount value={row.expenses} drill={{ ...range, direction: "pay" }} /> : formatAmount(row.expenses)}</TD>

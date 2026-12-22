@@ -76,9 +76,9 @@ function FinanceOverview({ tiles }: { tiles: ReactNode }) {
         <Kpi label="Income this month" value={d?.income} base={base} hint={[span, prev && `${prev.label}: ${formatAmount(prev.income)}`].filter(Boolean).join(" · ")} />
         <Kpi
           label="Expenses this month"
-          value={d && sum([d.expenses, d.salary_paid])}
+          value={d && sum([d.expenses, d.salary_projected])}
           base={base}
-          hint={[d && `incl. ${formatAmount(d.salary_paid)} salary paid`, prev && `${prev.label}: ${formatAmount(sum([prev.expenses, prev.salary_paid]))}`].filter(Boolean).join(" · ")}
+          hint={[d && `incl. ${formatAmount(d.salary_projected)} salary earned`, prev && `${prev.label}: ${formatAmount(sum([prev.expenses, prev.salary_calculated]))}`].filter(Boolean).join(" · ")}
         />
         <Kpi
           label="Net profit this month"
@@ -89,7 +89,7 @@ function FinanceOverview({ tiles }: { tiles: ReactNode }) {
         />
         {tiles}
       </TopTiles>
-      {monthly.data && monthly.data.rows.some((m) => sign(m.income) || sign(m.expenses) || sign(m.salary_paid)) && (
+      {monthly.data && monthly.data.rows.some((m) => sign(m.income) || sign(m.expenses) || sign(m.salary_calculated)) && (
         <Card className="mb-6">
           <CardHeader className="flex-row items-center justify-between">
             <CardTitle>Last 12 months</CardTitle>
@@ -100,7 +100,7 @@ function FinanceOverview({ tiles }: { tiles: ReactNode }) {
               label="Income, costs and profit over the last 12 months"
               height={220}
               unit={base}
-              data={monthly.data.rows.map((m) => ({ label: shortLabel(m.label), income: num(m.income), costs: num(m.expenses) + num(m.salary_paid), profit: num(m.profit) }))}
+              data={monthly.data.rows.map((m) => ({ label: shortLabel(m.label), income: num(m.income), costs: num(m.expenses) + num(m.salary_calculated), profit: num(m.profit) }))}
               bars={[{ key: "income", label: "Income", color: SERIES[0] }, { key: "costs", label: "Expenses + salary", color: SERIES[1] }]}
               line={{ key: "profit", label: "Profit", color: SERIES[3] }}
             />

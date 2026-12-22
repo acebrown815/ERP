@@ -88,8 +88,11 @@ async def test_monthly_summary_employees_plus_unassigned_add_up(books) -> None: 
     company = (await finance.get(url, params={"periods": 2})).json()
     staff = [e["id"] for e in (await finance.get(f"{API}/employees", params={"limit": 200})).json()["items"]]
     both = (await finance.get(url, params={"periods": 2, "employee_ids": ",".join(staff), "unassigned": "true"})).json()
-    for field in ("income", "expenses"):
+    # Salary counts as earned in both, so profit adds up too.
+    for field in ("income", "expenses", "salary_calculated", "profit"):
         assert D(both["totals"][field]) == D(company["totals"][field]), field
+    for row in company["rows"]:
+        assert D(row["profit"]) == D(row["income"]) - D(row["expenses"]) - D(row["salary_calculated"])
     # Unassigned alone: the October receipt credited to nobody, the AWS bill and the fee.
     rest = (await finance.get(url, params={"periods": 2, "unassigned": "true"})).json()
     oct_, nov = rest["rows"]

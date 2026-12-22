@@ -705,8 +705,7 @@ async def _selection_months(
     An employee carries the revenue credited to them, the expenses tagged to them and their share of split
     expenses (both in their salary lines), and the salary they earned. Unassigned is what nobody carries:
     company income and expenses less every employee's, with no salary (fees, overhead, unsplit receipts).
-    Employees plus unassigned add up to the company, except that salary counts as earned here and as paid in the
-    company view. Cash stays zero."""
+    Employees plus unassigned add up to the company (salary counts as earned in both). Cash stays zero."""
     bal = await salary.balances(session, None if unassigned else employee_ids, until=today)
     company = {r.period_id: r for r in await _company_months(session, cols, today)} if unassigned else {}
     chosen = set(employee_ids)
@@ -809,7 +808,9 @@ async def _company_months(session: AsyncSession, cols: list[PeriodCol], today: d
     rows = []
     for i, p in enumerate(cols):
         acc = sums[i]
-        profit = acc["income"] - acc["expenses"] - acc["salary"]
+        # Salary earned in the month, paid or not, like an employee's contribution: profit follows the work,
+        # not the payment dates, and employees plus unassigned add up to it.
+        profit = acc["income"] - acc["expenses"] - calculated.get(p.id, ZERO)
         cash += cash_in[i] - cash_out[i]
         rows.append(
             MonthRow(
@@ -1048,7 +1049,7 @@ async def company_dashboard(_: CurrentUser = Report, session: AsyncSession = Dep
         income=t.income,
         expenses=t.expenses,
         salary_paid=t.salary,
-        profit=t.profit,
+        profit=t.income - t.expenses - projected,  # salary earned, as in the monthly summary
         salary_owed=owed,
         salary_projected=projected,
         tasks_open=counts["open"],
