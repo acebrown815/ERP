@@ -1966,7 +1966,8 @@ export interface paths {
         };
         /**
          * Performance Report
-         * @description Per employee: revenue brought in, expenses tagged to them, salary earned, and what is left for the company.
+         * @description Per employee: revenue brought in, their expenses (tagged and shared), salary earned, and what is left for the
+         *     company.
          */
         get: operations["performance_report_api_v1_reports_employee_performance_get"];
         put?: never;
@@ -6001,6 +6002,11 @@ export interface components {
              * @default 0
              */
             shared_expenses: string;
+            /**
+             * Not In Salary
+             * @default 0
+             */
+            not_in_salary: string;
             /** Revenue */
             revenue: string;
             /** Formula Id */
@@ -11798,6 +11804,11 @@ export interface components {
              * @default 0
              */
             shared_expenses: string;
+            /**
+             * Not In Salary
+             * @default 0
+             */
+            not_in_salary: string;
             /** Contribution */
             contribution: string;
             /** Salary Pct */
@@ -13945,6 +13956,11 @@ export interface components {
              * @default 0
              */
             shared_expenses: string;
+            /**
+             * Not In Salary
+             * @default 0
+             */
+            not_in_salary: string;
             /** Revenue */
             revenue: string;
             /** Formula Id */

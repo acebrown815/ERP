@@ -466,11 +466,11 @@ async def expense_body(employee_id: str, amount: str, on: str = "2026-11-12") ->
     }
 
 
-async def test_split_expense_is_reports_only(finance, scenario) -> None:  # type: ignore[no-untyped-def]
+async def test_split_expense_lowers_each_share_holders_salary(finance, scenario) -> None:  # type: ignore[no-untyped-def]
     await create_and_submit(finance, await receipt_body(party_id=scenario["customer"], project_id=scenario["project"]))
     nov = await period(finance, "Nov 2026")
     before = await board(finance, nov["id"])
-    # $1,000 software bill: 50% A, 30% B, the rest stays with the company.
+    # $1,000 software subscription: 50% A, 30% B, the rest stays with the company.
     body = {**await expense_body(scenario["a"], "1000"), "employee_id": None}
     split = [{"employee_id": scenario["a"], "percent": "50"}, {"employee_id": scenario["b"], "percent": "30"}]
     preview = (await finance.post(f"{PE}/preview", json={**body, "allocations": split})).json()
@@ -478,43 +478,112 @@ async def test_split_expense_is_reports_only(finance, scenario) -> None:  # type
     expense = await create_and_submit(finance, {**body, "allocations": split})
     assert [(a["status"], D(a["amount"])) for a in expense["allocations"]] == [("active", 500), ("active", 300)]
 
-    # Salary is untouched: no expense against anyone's revenue.
+    # Each share lowers that employee's net revenue, and so their salary, like an expense tagged to them.
     after = await board(finance, nov["id"])
-    assert {k: (v["expenses"], v["calculated"]) for k, v in after.items()} == {
-        k: (v["expenses"], v["calculated"]) for k, v in before.items()
-    }
-    # Reports carry each share.
+    for name, share in (("Employee A", 500), ("Employee B", 300)):
+        assert D(after[name]["expenses"]) == D(before[name]["expenses"]) + share
+        assert D(after[name]["revenue"]) == D(before[name]["revenue"]) - share
+        assert D(after[name]["calculated"]) < D(before[name]["calculated"])
+    # The Revenue page subtracts it.
+    rev = (await finance.get(f"{API}/reports/employee-revenue")).json()
+    a_rev = next(r for r in rev["rows"] if r["employee_id"] == scenario["a"])
+    assert D(sum(D(x) for x in a_rev["expenses_by_period"])) == 500
+    # Reports count it once: in expenses, with the shared part shown on its own.
     perf = (await finance.get(f"{API}/reports/employee-performance")).json()
     a = next(r for r in perf["rows"] if r["employee_id"] == scenario["a"])
-    assert D(a["shared_expenses"]) == 500
-    assert D(a["contribution"]) == D(a["net_revenue"]) - D(a["salary"]) - 500
+    assert D(a["shared_expenses"]) == 500 and D(a["expenses"]) == 500
+    assert D(a["net_revenue"]) == D(a["gross_revenue"]) - 500
+    assert D(a["contribution"]) == D(a["net_revenue"]) - D(a["salary"])
     m = (await finance.get(f"{API}/reports/monthly-summary", params={"employee_ids": scenario["a"]})).json()
-    assert D(m["totals"]["shared_expenses"]) == 500 and D(m["totals"]["profit"]) == D(a["contribution"])
-    # An employee's own figures show their share next to the expenses that lower their salary.
+    assert D(m["totals"]["shared_expenses"]) == 500 and D(m["totals"]["expenses"]) == 500
+    assert D(m["totals"]["profit"]) == D(a["contribution"])
     own = (await finance.get(f"{API}/employees/{scenario['a']}/salary")).json()
     line = next(x for x in own["statements"] if x["period_label"] == "Nov 2026")
-    assert D(line["shared_expenses"]) == 500 and D(line["expenses"]) == 0
-    # Employee Analysis: the share counts in expenses and contribution, the salary stays the board's.
+    assert D(line["shared_expenses"]) == 500 and D(line["expenses"]) == 500
     an = (await finance.get(f"{API}/reports/employees/{scenario['a']}/analysis")).json()
     month = next(x for x in an["months"] if x["label"] == "Nov 2026")
-    assert D(month["expenses"]) == 500 and D(month["salary"]) == D(after[a["employee_name"]]["calculated"])
+    assert D(month["expenses"]) == 500 and D(month["salary"]) == D(after["Employee A"]["calculated"])
     assert D(month["contribution"]) == D(month["revenue"]) - 500 - D(month["salary"])
     # The employee filter on payments finds the shared bill.
     found = (await finance.get(PE, params={"employee_id": scenario["b"]})).json()
     assert expense["id"] in [p["id"] for p in found["items"]]
 
-    # Cancelling removes the shares.
+    # Cancelling gives the salary back.
     cancelled = await finance.post(f"{PE}/{expense['id']}/cancel", json={"reason": "wrong bill"}, headers=idem())
     assert cancelled.status_code == 200
+    assert {k: (v["expenses"], v["calculated"]) for k, v in (await board(finance, nov["id"])).items()} == {
+        k: (v["expenses"], v["calculated"]) for k, v in before.items()
+    }
     perf = (await finance.get(f"{API}/reports/employee-performance")).json()
     assert all(D(r["shared_expenses"]) == 0 for r in perf["rows"])
-    own = (await finance.get(f"{API}/employees/{scenario['a']}/salary")).json()
-    assert D(next(x for x in own["statements"] if x["period_label"] == "Nov 2026")["shared_expenses"]) == 0
 
     # Tagged to one employee and split at once: refused.
     both = await finance.post(PE, json={**body, "employee_id": scenario["a"], "allocations": split})
     submit = await finance.post(f"{PE}/{both.json()['id']}/submit", headers=idem())
     assert submit.status_code == 422
+
+    # A closed period's salary can't change: no shared expense is submitted or cancelled in it.
+    kept = await create_and_submit(finance, {**body, "allocations": split})
+    clock.freeze(date(2026, 11, 26))
+    assert (await finance.post(f"{API}/salary-periods/{nov['id']}/close")).status_code == 200
+    late = await finance.post(PE, json={**body, "allocations": split})
+    assert (await finance.post(f"{PE}/{late.json()['id']}/submit", headers=idem())).status_code == 409
+    undo = await finance.post(f"{PE}/{kept['id']}/cancel", json={"reason": "too late"}, headers=idem())
+    assert undo.status_code == 409
+
+
+async def test_not_in_salary_categories_leave_salary_alone(admin, finance, scenario) -> None:  # type: ignore[no-untyped-def]
+    await create_and_submit(finance, await receipt_body(party_id=scenario["customer"], project_id=scenario["project"]))
+    nov = await period(finance, "Nov 2026")
+    office = await category_id("expense_category", "office")
+    cat = (await admin.get(f"{API}/categories/{office}")).json()
+    res = await admin.patch(
+        f"{API}/categories/{office}",
+        json={"version": cat["version"], "config": {**cat["config"], "not_in_salary": True}},
+    )
+    assert res.status_code == 200, res.text
+    before = await board(finance, nov["id"])
+
+    # An office bill split 50/30 and one tagged to B: theirs, but no salary changes.
+    body = {**await expense_body(scenario["a"], "1000"), "employee_id": None, "category_id": office}
+    split = [{"employee_id": scenario["a"], "percent": "50"}, {"employee_id": scenario["b"], "percent": "30"}]
+    await create_and_submit(finance, {**body, "allocations": split})
+    await create_and_submit(finance, {**await expense_body(scenario["b"], "200"), "category_id": office})
+    after = await board(finance, nov["id"])
+    assert {k: (v["expenses"], v["calculated"]) for k, v in after.items()} == {
+        k: (v["expenses"], v["calculated"]) for k, v in before.items()
+    }
+    rev = (await finance.get(f"{API}/reports/employee-revenue")).json()
+    assert all(D(x) == 0 for r in rev["rows"] for x in r["expenses_by_period"])
+
+    # Reports still count them as each person's expenses, marked not in salary.
+    perf = (await finance.get(f"{API}/reports/employee-performance")).json()
+    rows = {r["employee_id"]: r for r in perf["rows"]}
+    a, b = rows[scenario["a"]], rows[scenario["b"]]
+    assert (D(a["not_in_salary"]), D(a["expenses"])) == (500, 500)
+    assert (D(b["not_in_salary"]), D(b["expenses"])) == (500, 500)  # 300 share + 200 tagged
+    assert D(a["net_revenue"]) == D(a["gross_revenue"]) - 500
+    assert D(a["salary"]) == D(after["Employee A"]["calculated"])
+    assert D(a["contribution"]) == D(a["net_revenue"]) - D(a["salary"])
+    own = (await finance.get(f"{API}/employees/{scenario['b']}/salary")).json()
+    line = next(x for x in own["statements"] if x["period_label"] == "Nov 2026")
+    assert (D(line["expenses"]), D(line["shared_expenses"]), D(line["not_in_salary"])) == (0, 0, 500)
+    m = (await finance.get(f"{API}/reports/monthly-summary", params={"employee_ids": scenario["a"]})).json()
+    assert D(m["totals"]["expenses"]) == 500 and D(m["totals"]["profit"]) == D(a["contribution"])
+    an = (await finance.get(f"{API}/reports/employees/{scenario['a']}/analysis")).json()
+    month = next(x for x in an["months"] if x["label"] == "Nov 2026")
+    assert D(month["expenses"]) == 500 and D(month["salary"]) == D(after["Employee A"]["calculated"])
+
+    # Turning the switch off brings them into salary at once: the payments keep their category.
+    cat = (await admin.get(f"{API}/categories/{office}")).json()
+    res = await admin.patch(
+        f"{API}/categories/{office}",
+        json={"version": cat["version"], "config": {**cat["config"], "not_in_salary": False}},
+    )
+    assert res.status_code == 200, res.text
+    now = await board(finance, nov["id"])
+    assert D(now["Employee A"]["expenses"]) == 500 and D(now["Employee B"]["expenses"]) == 500
+    assert D(now["Employee A"]["calculated"]) < D(before["Employee A"]["calculated"])
 
 
 async def test_employee_expenses_reduce_revenue_and_salary(admin, finance, scenario) -> None:  # type: ignore[no-untyped-def]

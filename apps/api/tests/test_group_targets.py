@@ -135,7 +135,7 @@ async def test_the_monthly_group_report(org, admin: httpx.AsyncClient, finance: 
     assert D(theirs["current"]["revenue"]) == D(21000)
     assert (await ana.get(f"{API}/reports/group-month", params={"manager_id": org["ben"]})).status_code == 403
 
-    # An office bill split between Ana and Cy leaves the company too: it lowers what is left, never the salary.
+    # An office bill split between Ana and Cy lowers their net revenue, and so their salary, like a tagged expense.
     before, dash = m, (await ana.get(f"{API}/dashboard/department")).json()
     body = {**await expense_body(org["ana"], "600", on="2026-11-05"), "employee_id": None}
     split = [{"employee_id": org["ana"], "percent": "50"}, {"employee_id": org["cy"], "percent": "50"}]
@@ -143,12 +143,13 @@ async def test_the_monthly_group_report(org, admin: httpx.AsyncClient, finance: 
     m = (await ana.get(f"{API}/reports/group-month")).json()
     cur, was = m["current"], before["current"]
     assert D(cur["expenses"]) == D(was["expenses"]) + 600 and D(cur["net"]) == D(was["net"]) - 600
-    assert D(cur["salary"]) == D(was["salary"]) and D(cur["contribution"]) == D(was["contribution"]) - 600
+    saved = D(was["salary"]) - D(cur["salary"])
+    assert saved > 0 and D(cur["contribution"]) == D(was["contribution"]) - 600 + saved
     ana_row = next(x for x in m["members"] if x["name"] == "Ana")
     assert D(ana_row["expenses"]) == D(next(x for x in before["members"] if x["name"] == "Ana")["expenses"]) + 300
     after = (await ana.get(f"{API}/dashboard/department")).json()
-    assert D(after["contribution"]) == D(dash["contribution"]) - 600 == D(cur["contribution"])
-    assert D(after["current"]["salary"]) == D(dash["current"]["salary"])
+    assert D(after["contribution"]) == D(dash["contribution"]) - 600 + saved == D(cur["contribution"])
+    assert D(after["current"]["salary"]) == D(dash["current"]["salary"]) - saved
 
     # Closing the period tells each manager their group's month is ready, and it becomes the default.
     clock.freeze(date(2026, 11, 25))

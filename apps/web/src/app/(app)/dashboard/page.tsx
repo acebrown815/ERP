@@ -601,8 +601,8 @@ function EmployeeOverview({ showRevenue, tiles }: { showRevenue: boolean; tiles:
   // statements are newest first; the chart reads oldest to newest.
   const months = (s?.statements ?? []).slice(0, 12).reverse();
   const prev = s?.statements.find((x) => x.period_id !== cur?.period_id);
-  // Everything the employee carries: tagged expenses, which lower their salary, plus their share of split ones.
-  const allExpenses = (m: { expenses: string; shared_expenses?: string }) => sum([m.expenses, m.shared_expenses ?? "0"]);
+  // Everything the employee carries: what lowers their salary, and their expenses in "not in salary" categories.
+  const mine = (m: { expenses: string; not_in_salary?: string }) => sum([m.expenses, m.not_in_salary ?? "0"]);
   return (
     <>
       <TopTiles>
@@ -610,11 +610,11 @@ function EmployeeOverview({ showRevenue, tiles }: { showRevenue: boolean; tiles:
           <>
             <Kpi label="My revenue this month" value={s ? (cur?.gross_revenue ?? "0") : undefined} base={base}
               hint={[span ?? "Credited from customer payments", prev && `${prev.period_label}: ${formatAmount(prev.gross_revenue)}`].filter(Boolean).join(" · ")} />
-            <Kpi label="My expenses this month" value={s ? (cur ? allExpenses(cur) : "0") : undefined} base={base}
+            <Kpi label="My expenses this month" value={s ? (cur ? mine(cur) : "0") : undefined} base={base}
               hint={[
-                cur && sign(cur.shared_expenses ?? "0") ? `${formatAmount(cur.shared_expenses ?? "0")} shared, not in salary` : undefined,
+                cur && sign(cur.not_in_salary ?? "0") ? `${formatAmount(cur.not_in_salary ?? "0")} not in salary` : undefined,
                 `Net for salary ${formatAmount(cur?.revenue ?? "0")}`,
-                prev && `${prev.period_label}: ${formatAmount(allExpenses(prev))}`,
+                prev && `${prev.period_label}: ${formatAmount(mine(prev))}`,
               ].filter(Boolean).join(" · ")} />
           </>
         )}
@@ -624,7 +624,7 @@ function EmployeeOverview({ showRevenue, tiles }: { showRevenue: boolean; tiles:
           hint={s ? `${formatAmount(s.paid_total)} paid of ${formatAmount(s.calculated_total)} earned in total` : undefined} />
         {tiles}
       </TopTiles>
-      {months.some((m) => sign(m.gross_revenue) || sign(allExpenses(m)) || sign(m.calculated)) && (
+      {months.some((m) => sign(m.gross_revenue) || sign(mine(m)) || sign(m.calculated)) && (
         <Card className="mb-6">
           <CardHeader className="flex-row items-center justify-between">
             <CardTitle>Last 12 months</CardTitle>
@@ -635,7 +635,7 @@ function EmployeeOverview({ showRevenue, tiles }: { showRevenue: boolean; tiles:
               label={showRevenue ? "My revenue, expenses and salary over the last 12 months" : "My salary over the last 12 months"}
               height={220}
               unit={base}
-              data={months.map((m) => ({ label: shortLabel(m.period_label), revenue: num(m.gross_revenue), expenses: num(allExpenses(m)), salary: num(m.calculated), paid: num(m.paid) }))}
+              data={months.map((m) => ({ label: shortLabel(m.period_label), revenue: num(m.gross_revenue), expenses: num(mine(m)), salary: num(m.calculated), paid: num(m.paid) }))}
               bars={showRevenue
                 ? [{ key: "revenue", label: "Revenue", color: SERIES[0] }, { key: "expenses", label: "Expenses", color: SERIES[1] }]
                 : [{ key: "paid", label: "Paid", color: SERIES[0] }]}

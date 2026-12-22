@@ -12,13 +12,14 @@ from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import delete, func, select, text
+from sqlalchemy import delete, false, func, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import Conflict, NotFound, ValidationFailed, field_error
 from app.core.money import quantize
 from app.modules.attribution import api as attribution
 from app.modules.audit import api as audit
+from app.modules.categories import api as categories
 from app.modules.compensation import api as compensation
 from app.modules.employees import api as employees
 from app.modules.salary import cycle
@@ -493,8 +494,10 @@ async def record_expense(
     project_id: uuid.UUID | None,
     amount: Decimal,
     on: date,
+    category_id: uuid.UUID | None = None,
 ) -> None:
-    """Called by payments when an expense tagged to an employee is submitted."""
+    """Called by payments when an expense tagged to an employee is submitted. `category_id`: the payment's expense
+    category (one marked "not in salary" leaves the salary alone)."""
     await assert_open(session, on, "an expense tagged to an employee and dated in it can be submitted")
     session.add(
         EmployeeExpense(
@@ -503,6 +506,7 @@ async def record_expense(
             project_id=project_id,
             amount=amount,
             expense_date=on,
+            category_id=category_id,
         )
     )
     await session.flush()
@@ -521,7 +525,7 @@ async def remove_expense(session: AsyncSession, *, payment_entry_id: uuid.UUID) 
 
 
 async def net_revenue(session: AsyncSession, employee_id: uuid.UUID, on: date) -> Decimal:
-    """An employee's revenue minus tagged expenses so far, in the salary period containing `on`."""
+    """An employee's revenue minus their expenses (tagged and shared) so far, in the salary period containing `on`."""
     period = await period_for(session, on)
     span: dict[str, Any] = {"date_from": period.start_date, "date_to": period.end_date, "employee_ids": [employee_id]}
     gross = (await attribution.employee_totals(session, **span)).get(employee_id) or ZERO
@@ -529,9 +533,13 @@ async def net_revenue(session: AsyncSession, employee_id: uuid.UUID, on: date) -
     return gross - spent
 
 
-async def expense_totals(
-    session: AsyncSession, *, date_from: date, date_to: date, employee_ids: list[uuid.UUID] | None = None
+NOT_IN_SALARY = "not_in_salary"  # the expense category switch (Settings → Categories → Expense categories)
+
+
+async def _expenses(
+    session: AsyncSession, date_from: date, date_to: date, employee_ids: list[uuid.UUID] | None, *, in_salary: bool
 ) -> dict[uuid.UUID, Decimal]:
+    out_of_salary = await categories.flagged_ids(session, "expense_category", NOT_IN_SALARY)
     stmt = (
         select(EmployeeExpense.employee_id, func.sum(EmployeeExpense.amount))
         .where(EmployeeExpense.expense_date.between(date_from, date_to))
@@ -539,7 +547,37 @@ async def expense_totals(
     )
     if employee_ids is not None:
         stmt = stmt.where(EmployeeExpense.employee_id.in_(employee_ids))
-    return dict((await session.execute(stmt)).all())
+    flagged = EmployeeExpense.category_id.in_(out_of_salary) if out_of_salary else false()
+    stmt = stmt.where(or_(EmployeeExpense.category_id.is_(None), ~flagged) if in_salary else flagged)
+    out: dict[uuid.UUID, Decimal] = dict((await session.execute(stmt)).all())
+    shares = await attribution.expense_totals(
+        session,
+        date_from=date_from,
+        date_to=date_to,
+        employee_ids=employee_ids,
+        categories=out_of_salary,
+        in_categories=not in_salary,
+    )
+    for employee, amount in shares.items():
+        out[employee] = (out.get(employee) or ZERO) + amount
+    return out
+
+
+async def expense_totals(
+    session: AsyncSession, *, date_from: date, date_to: date, employee_ids: list[uuid.UUID] | None = None
+) -> dict[uuid.UUID, Decimal]:
+    """What each employee's revenue (and so salary) is lowered by: expenses tagged to them, and their share of
+    expenses split between employees (a software subscription for three, say). Expense categories marked "not in
+    salary" (office costs, base fees) are left out: see expenses_not_in_salary."""
+    return await _expenses(session, date_from, date_to, employee_ids, in_salary=True)
+
+
+async def expenses_not_in_salary(
+    session: AsyncSession, *, date_from: date, date_to: date, employee_ids: list[uuid.UUID] | None = None
+) -> dict[uuid.UUID, Decimal]:
+    """Each employee's expenses (tagged or shared) in categories marked "not in salary": they leave the company
+    with that employee, so reports count them, but the salary never does."""
+    return await _expenses(session, date_from, date_to, employee_ids, in_salary=False)
 
 
 async def expenses_for_employee(

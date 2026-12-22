@@ -14,7 +14,6 @@ from decimal import Decimal
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.modules.attribution import api as attribution
 from app.modules.employees import api as employees
 from app.modules.reporting.periods import ZERO
 from app.modules.salary import api as salary
@@ -80,12 +79,14 @@ async def group_month(session: AsyncSession, manager_id: uuid.UUID, p: salary.Sa
     managed = tree.topmost_managed(manager_id)
     people = [manager_id, *sorted(await employees.team_ids(session, manager_id))]
     lines = await salary.lines_for(session, p, people)
-    # Expenses split between employees (office costs, base fees, ...) leave the company too, though they never
-    # touch salary: counted in expenses and net here, the salary stays the salary line's.
-    shared = await attribution.expense_totals(session, date_from=p.start_date, date_to=p.end_date, employee_ids=people)
+    # Expenses in "not in salary" categories (office costs, base fees) leave the company too, though the salary
+    # lines leave them out: counted in expenses and net here, the salary stays the salary line's.
+    outside = await salary.expenses_not_in_salary(
+        session, date_from=p.start_date, date_to=p.end_date, employee_ids=people
+    )
     members = {}
-    for e in [*lines, *(e for e in shared if e not in lines)]:
-        x, s = lines.get(e), shared.get(e) or ZERO
+    for e in [*lines, *(e for e in outside if e not in lines)]:
+        x, s = lines.get(e), outside.get(e) or ZERO
         members[e] = (
             Member(e, x.gross_revenue, x.expenses + s, x.revenue - s, x.calculated)
             if x

@@ -89,13 +89,14 @@ async def _months(session: AsyncSession, employee_id: uuid.UUID, today: date) ->
     for c in cols:
         line = lines.get(c.id)
         gross = line.gross_revenue if line else ZERO
-        # Their share of expenses split between employees leaves the company too; it never changes salary.
-        split = (
-            await attribution.expense_totals(
+        # Tagged to them and their share of split expenses, with those in "not in salary" categories (office, base
+        # fees): they leave the company too, though the salary line leaves them out.
+        outside = (
+            await salary.expenses_not_in_salary(
                 session, date_from=c.start_date, date_to=c.end_date, employee_ids=[employee_id]
             )
         ).get(employee_id) or ZERO
-        spent = (line.expenses if line else ZERO) + split
+        spent = (line.expenses if line else ZERO) + outside
         net = gross - spent
         earned = line.calculated if line else ZERO
         months.append(

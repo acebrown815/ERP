@@ -528,7 +528,7 @@ async def preview(session: AsyncSession, pe: PaymentEntry) -> tuple[posting.Post
 
 
 def check_expense_split(pe: PaymentEntry, rule: str | None) -> None:
-    """An expense is either one employee's (lowers their salary) or shared between employees (reports only)."""
+    """An expense is either one employee's or shared between employees: either way it lowers their salary."""
     if rule == "P2":
         raise ValidationFailed(
             "A salary payment cannot be split", errors=[field_error("allocations", "Salary payments are not split")]
@@ -586,6 +586,10 @@ async def submit(session: AsyncSession, *, actor_id: uuid.UUID, pe_id: uuid.UUID
         )
     elif pe.direction == "pay" and await attribution.for_payment(session, pe.id):
         check_expense_split(pe, result.rule)
+        # The shares lower the employees' salary, so a closed period's figures can't change under it.
+        await salary.assert_open(
+            session, pe.posting_date, "an expense shared between employees and dated in it can be submitted"
+        )
         base = await settings.base_currency(session)
         await attribution.activate(
             session,
@@ -594,6 +598,7 @@ async def submit(session: AsyncSession, *, actor_id: uuid.UUID, pe_id: uuid.UUID
             on=pe.posting_date,
             precision=base.precision,
             kind="expense",
+            category_id=pe.category_id,
         )
     if result.rule == "P2" and pe.employee_id:
         await salary.record_payment(
@@ -615,6 +620,7 @@ async def submit(session: AsyncSession, *, actor_id: uuid.UUID, pe_id: uuid.UUID
                 project_id=pe.project_id,
                 amount=result.base_amount,
                 on=pe.posting_date,
+                category_id=pe.category_id,
             )
     pe.status = "submitted"
     pe.journal_entry_id = entry.id
@@ -642,6 +648,12 @@ async def cancel(session: AsyncSession, *, actor_id: uuid.UUID, pe_id: uuid.UUID
         raise Conflict("Payment has no journal entry")
     if pe.eligible_amount_base is not None:
         await salary.assert_open(session, pe.posting_date, "a receipt dated in it can be cancelled")
+    elif pe.direction == "pay" and any(
+        a.kind == "expense" and a.status == "active" for a in await attribution.for_payment(session, pe.id)
+    ):
+        await salary.assert_open(
+            session, pe.posting_date, "an expense shared between employees and dated in it can be cancelled"
+        )
     reversal = await accounting.reverse_journal(
         session, actor_id=actor_id, journal_entry_id=pe.journal_entry_id, reason=reason
     )

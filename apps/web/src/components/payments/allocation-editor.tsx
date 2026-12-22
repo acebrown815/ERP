@@ -23,8 +23,8 @@ export const newSplitRow = (employee_id: string | null = null, value = ""): Spli
 /**
  * Revenue split for customer payments: who generated this revenue. Must cover exactly 100% (or the full
  * eligible amount) before the payment can be submitted (docs/architecture.md, Section 8).
- * Expense split (kind="expense"): how an expense is shared between employees, for reports only. It may
- * cover less than 100%; the rest stays with the company.
+ * Expense split (kind="expense"): how an expense is shared between employees; each share lowers that
+ * employee's revenue and salary. It may cover less than 100%; the rest stays with the company.
  */
 export function AllocationEditor({
   kind = "revenue",
@@ -67,7 +67,7 @@ export function AllocationEditor({
             <>
               <CardTitle>Employee expense split</CardTitle>
               <CardDescription>
-                Optional. Shares this expense between employees in reports (monthly summary, employee performance). It does not change anyone&apos;s salary. Anything not split stays with the company.
+                Optional. Shares this expense between employees: each share lowers that person&apos;s revenue and salary, like an expense tagged to them, unless the expense category is marked Not in salary (Settings → Categories). Anything not split stays with the company.
               </CardDescription>
             </>
           ) : (

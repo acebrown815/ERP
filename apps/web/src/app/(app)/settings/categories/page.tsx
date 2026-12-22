@@ -58,6 +58,7 @@ const SETTING_TEXT: Record<string, { label: string; hint?: string }> = {
   default_income_account_id: { label: "Default income account", hint: "Income account for customer payments on projects of this type." },
   requires_attribution: { label: "Split revenue between employees", hint: "The payment can't be submitted until the split covers 100%." },
   required_fields: { label: "Required on payments", hint: "Payments with this category can't be saved without these." },
+  not_in_salary: { label: "Not in salary", hint: "Tagged to an employee or split between employees, these expenses still show as theirs in reports but never lower their salary (office costs, base fees)." },
   color: { label: "Color" },
   counts_as_unavailable: { label: "Person is unavailable during these events" },
   restricted_access: { label: "Restricted access", hint: "People outside the company's staff: they see only the projects they're connected to and their own payments, whatever role their sign-in has." },

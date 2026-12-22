@@ -10,8 +10,8 @@ from app.core.db import Base, UUIDPk
 
 class RevenueAllocation(UUIDPk, Base):
     """Management record: which employees a customer receipt is credited to (kind revenue, counts toward
-    salary), or how an expense payment is shared between employees (kind expense, reports only). Never
-    touches the ledger.
+    salary), or how an expense payment is shared between employees (kind expense: each share lowers that
+    employee's revenue and salary, like an expense tagged to them). Never touches the ledger.
 
     Rows follow their payment: draft while it is a draft, active once submitted, cancelled with it.
     """
@@ -41,4 +41,6 @@ class RevenueAllocation(UUIDPk, Base):
     amount_base: Mapped[Decimal | None] = mapped_column(Numeric(20, 4))
     status: Mapped[str] = mapped_column(String(10), default="draft")
     attribution_date: Mapped[date | None]
+    # Expense shares: the payment's expense category, set on activation (a "not in salary" one is skipped).
+    category_id: Mapped[uuid.UUID | None]
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())

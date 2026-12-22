@@ -14,6 +14,7 @@ from app.core.errors import NotFound
 from app.core.exports import Format, export_response
 from app.modules.attribution import api as attribution
 from app.modules.auth.api import CurrentUser, current_user, require
+from app.modules.categories import api as categories
 from app.modules.compensation import api as compensation
 from app.modules.employees import api as employees
 from app.modules.salary import cycle, service
@@ -64,9 +65,10 @@ class StatementOut(BaseModel):
     employee_id: uuid.UUID
     employee_name: str
     gross_revenue: Decimal  # credited from customer payments
-    expenses: Decimal  # expenses tagged to the employee
-    # Their share of expenses split between employees: reports only, never part of `revenue` or salary.
-    shared_expenses: Decimal = Decimal(0)
+    expenses: Decimal  # expenses tagged to the employee and their share of split expenses (what lowers salary)
+    shared_expenses: Decimal = Decimal(0)  # of `expenses`: their share of expenses split between employees
+    # Their expenses in "not in salary" categories (office, base fees): theirs, but not in `expenses` or salary.
+    not_in_salary: Decimal = Decimal(0)
     revenue: Decimal  # net = gross_revenue - expenses; the formula's basis (a negative net pays no share)
     formula_id: uuid.UUID | None
     formula_name: str | None
@@ -440,18 +442,24 @@ async def _employee_salary(session: AsyncSession, employee_id: uuid.UUID) -> Emp
     pays = await service.payments_for(session, employee_id)
     numbers = await lookup.resolve(session, "payment_entry", [p.payment_entry_id for p in pays])
     labels = {line.period.id: line.period.label for line in bal.lines}
-    shared = {
-        line.period.id: (
-            await attribution.expense_totals(
-                session, date_from=line.period.start_date, date_to=line.period.end_date, employee_ids=[employee_id]
-            )
-        ).get(employee_id)
-        or Decimal(0)
-        for line in bal.lines
-    }
+    flagged = await categories.flagged_ids(session, "expense_category", service.NOT_IN_SALARY)
+    shared, outside = {}, {}
+    for line in bal.lines:
+        span: dict[str, Any] = {
+            "date_from": line.period.start_date,
+            "date_to": line.period.end_date,
+            "employee_ids": [employee_id],
+        }
+        in_salary = await attribution.expense_totals(session, **span, categories=flagged, in_categories=False)
+        shared[line.period.id] = in_salary.get(employee_id) or Decimal(0)
+        outside[line.period.id] = (await service.expenses_not_in_salary(session, **span)).get(employee_id) or Decimal(0)
     await session.commit()
     statements = [
-        StatementOut(**_statement(x, employee.full_name), shared_expenses=shared[x.period.id])
+        StatementOut(
+            **_statement(x, employee.full_name),
+            shared_expenses=shared[x.period.id],
+            not_in_salary=outside[x.period.id],
+        )
         for x in reversed(bal.lines)
     ]
     return EmployeeSalaryOut(
@@ -802,13 +810,14 @@ class PerformanceRow(BaseModel):
     employee_id: uuid.UUID
     employee_name: str
     gross_revenue: Decimal  # customer payments credited to them
-    expenses: Decimal  # expenses tagged to them
-    net_revenue: Decimal
+    expenses: Decimal  # tagged to them and their share of split expenses, "not in salary" ones too
+    net_revenue: Decimal  # revenue - expenses
     salary: Decimal  # calculated (earned), paid or not
     paid: Decimal = Decimal(0)  # salary paid toward the periods shown
     balance: Decimal = Decimal(0)  # still owed to them: all periods to date, not only the ones shown
-    shared_expenses: Decimal = Decimal(0)  # their share of split expenses (reports only, not in salary)
-    contribution: Decimal  # net revenue - salary - shared expenses: what they leave the company
+    shared_expenses: Decimal = Decimal(0)  # of `expenses`: their share of split expenses
+    not_in_salary: Decimal = Decimal(0)  # of `expenses`: in "not in salary" categories (office, base fees)
+    contribution: Decimal  # net revenue - salary: what they leave the company
     salary_pct: Decimal | None  # salary / net revenue
     hours: Decimal  # logged on tasks
     revenue_per_hour: Decimal | None
@@ -835,7 +844,8 @@ async def performance_report(
     user: CurrentUser = Depends(require("salary.read")),
     session: AsyncSession = Depends(get_session),
 ) -> Any:
-    """Per employee: revenue brought in, expenses tagged to them, salary earned, and what is left for the company."""
+    """Per employee: revenue brought in, their expenses (tagged and shared), salary earned, and what is left for the
+    company."""
     periods = await _report_periods(session, date_from, date_to)
     visible = await _visible(session, user, "salary.read")
     today = await settings.today(session)
@@ -849,6 +859,9 @@ async def performance_report(
     )
     shared_by_period = [
         await attribution.expense_totals(session, date_from=p.start_date, date_to=p.end_date) for p in periods
+    ]
+    outside_by_period = [
+        await service.expenses_not_in_salary(session, date_from=p.start_date, date_to=p.end_date) for p in periods
     ]
     await session.commit()
     index = {p.id: i for i, p in enumerate(periods)}
@@ -871,6 +884,10 @@ async def performance_report(
             pay[i] = line.calculated
         worked = hours.get(emp, zero) if visible is None or emp in visible else zero
         shared = [s.get(emp, zero) for s in shared_by_period]
+        # Expenses in "not in salary" categories: theirs to carry, so in expenses and net, but not in salary.
+        outside = [s.get(emp, zero) for s in outside_by_period]
+        expenses += sum(outside, zero)
+        net = [a - b for a, b in zip(net, outside, strict=True)]
         # Someone still owed salary stays listed even with nothing in these periods.
         if not any(net) and not any(pay) and not gross and not worked and not any(shared) and not b.balance:
             continue
@@ -886,11 +903,12 @@ async def performance_report(
                 paid=paid,
                 balance=b.balance,
                 shared_expenses=shared_total,
-                contribution=net_total - salary_total - shared_total,
+                not_in_salary=sum(outside, zero),
+                contribution=net_total - salary_total,
                 salary_pct=_pct(salary_total, net_total),
                 hours=worked,
                 revenue_per_hour=(net_total / worked).quantize(Decimal("0.01")) if worked > 0 else None,
-                contribution_by_period=[a - b - c for a, b, c in zip(net, pay, shared, strict=True)],
+                contribution_by_period=[a - b for a, b in zip(net, pay, strict=True)],
                 net_revenue_by_period=net,
                 salary_by_period=pay,
             )
@@ -912,7 +930,8 @@ async def performance_report(
             paid=sum((r.paid for r in rows), zero),
             balance=sum((r.balance for r in rows), zero),
             shared_expenses=shared_t,
-            contribution=net_t - sal_t - shared_t,
+            not_in_salary=sum((r.not_in_salary for r in rows), zero),
+            contribution=net_t - sal_t,
             salary_pct=_pct(sal_t, net_t),
             hours=hrs_t,
             revenue_per_hour=(net_t / hrs_t).quantize(Decimal("0.01")) if hrs_t > 0 else None,

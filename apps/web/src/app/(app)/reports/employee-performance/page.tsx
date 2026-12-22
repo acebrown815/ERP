@@ -44,7 +44,7 @@ export default function EmployeePerformancePage() {
     salary: (x) => x.salary,
     paid: (x) => x.paid,
     balance: (x) => x.balance,
-    shared: (x) => x.shared_expenses,
+    outside: (x) => x.not_in_salary,
     contribution: (x) => x.contribution,
     pct: (x) => x.salary_pct,
     hours: (x) => x.hours,
@@ -59,7 +59,7 @@ export default function EmployeePerformancePage() {
     <>
       <PageHeader
         title="Employee performance"
-        description={<>What each person brings in, what they cost, and their contribution: what they leave the company ({base}). Net revenue is revenue less expenses tagged to them; salary is what they earned, paid or not; balance owed is salary still unpaid across all periods to date; shared expenses are their part of split expenses (reports only).<Basis kind="periods" /></>}
+        description={<>What each person brings in, what they cost, and their contribution: what they leave the company ({base}). Net revenue is revenue less their expenses: tagged to them, and their part of expenses split between employees; those in categories marked Not in salary (office costs, base fees) count here but never in salary; salary is what they earned, paid or not; balance owed is salary still unpaid across all periods to date.<Basis kind="periods" /></>}
         actions={
           <>
             <DateRange {...range} onChange={setRange} wholePeriods />
@@ -119,7 +119,7 @@ export default function EmployeePerformancePage() {
                   <SortTH sort={sorted.head("salary")} className="text-right">Salary</SortTH>
                   <SortTH sort={sorted.head("paid")} className="text-right" title="Salary paid toward these periods">Paid</SortTH>
                   <SortTH sort={sorted.head("balance")} className="text-right" title="Salary still owed to them: all periods to date, not only the ones shown. Negative means paid in advance.">Balance owed</SortTH>
-                  <SortTH sort={sorted.head("shared")} className="text-right" title="Their share of expenses split between employees (not in salary)">Shared expenses</SortTH>
+                  <SortTH sort={sorted.head("outside")} className="text-right" title="Of their expenses: those in categories marked Not in salary (office costs, base fees). They count here, never in salary.">Not in salary</SortTH>
                   <SortTH sort={sorted.head("contribution")} className="text-right" title="Net revenue − salary earned: what they leave the company">Contribution</SortTH>
                   <SortTH sort={sorted.head("pct")} className="text-right" title="Salary earned as a share of net revenue">Salary %</SortTH>
                   {hasHours && <SortTH sort={sorted.head("hours")} className="text-right">Hours</SortTH>}
@@ -147,7 +147,7 @@ export default function EmployeePerformancePage() {
                       <TD className="tabular text-right">{formatAmount(x.salary)}</TD>
                       <TD className="tabular text-right">{formatAmount(x.paid)}</TD>
                       <TD className={cn("tabular text-right", sign(x.balance) > 0 ? "font-semibold" : "text-muted-foreground")}>{formatAmount(x.balance)}</TD>
-                      <TD className="tabular text-right text-muted-foreground">{formatAmount(x.shared_expenses)}</TD>
+                      <TD className="tabular text-right text-muted-foreground">{formatAmount(x.not_in_salary)}</TD>
                       <TD className={cn("tabular text-right font-medium", sign(x.contribution) < 0 && "text-destructive")}>{formatAmount(x.contribution)}</TD>
                       <TD className={cn("tabular text-right", high && "font-medium text-destructive")} title={high ? `Above ${HIGH_SALARY_PCT}% of what they bring in` : undefined}>
                         {x.salary_pct ? `${x.salary_pct}%` : "—"}
@@ -173,7 +173,7 @@ export default function EmployeePerformancePage() {
                   <TD className="tabular text-right">{formatAmount(t.salary)}</TD>
                   <TD className="tabular text-right">{formatAmount(t.paid)}</TD>
                   <TD className="tabular text-right">{formatAmount(t.balance)}</TD>
-                  <TD className="tabular text-right">{formatAmount(t.shared_expenses)}</TD>
+                  <TD className="tabular text-right">{formatAmount(t.not_in_salary)}</TD>
                   <TD className={cn("tabular text-right", sign(t.contribution) < 0 && "text-destructive")}>{formatAmount(t.contribution)}</TD>
                   <TD className="tabular text-right">{t.salary_pct ? `${t.salary_pct}%` : "—"}</TD>
                   {hasHours && <TD className="tabular text-right">{num(t.hours) ? formatAmount(t.hours, 1) : "—"}</TD>}

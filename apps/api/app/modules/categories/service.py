@@ -487,3 +487,14 @@ async def find(session: AsyncSession, group_key: str, value: str) -> Category | 
             .limit(1)
         )
     ).scalar_one_or_none()
+
+
+async def flagged_ids(session: AsyncSession, group_key: str, key: str) -> set[uuid.UUID]:
+    """Categories of a group whose config switch `key` is on, and those merged into them (records keep the old id)."""
+    rows = (
+        await session.execute(
+            select(Category.id, Category.merged_into_id, Category.config).where(Category.group_key == group_key)
+        )
+    ).all()
+    on = {cid for cid, _, config in rows if (config or {}).get(key) is True}
+    return on | {cid for cid, merged, _ in rows if merged in on}

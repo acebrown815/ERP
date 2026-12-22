@@ -5,7 +5,7 @@ from datetime import date
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import delete, false, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import NotFound, ValidationFailed, field_error
@@ -118,6 +118,7 @@ async def activate(
     precision: int,
     require_full: bool = True,
     kind: str = "revenue",
+    category_id: uuid.UUID | None = None,
 ) -> list[RevenueAllocation]:
     """The split is optional: with no rows the revenue counts toward nobody's salary. With rows, they must
     cover the eligible amount exactly (no partial splits). An expense split (kind expense) may cover less:
@@ -150,6 +151,7 @@ async def activate(
         row.kind = kind
         row.status = "active"
         row.attribution_date = on
+        row.category_id = category_id if kind == "expense" else None
     await session.flush()
     if kind != "revenue":
         return rows
@@ -217,9 +219,17 @@ async def employee_totals(
 
 
 async def expense_totals(
-    session: AsyncSession, *, date_from: date, date_to: date, employee_ids: list[uuid.UUID] | None = None
+    session: AsyncSession,
+    *,
+    date_from: date,
+    date_to: date,
+    employee_ids: list[uuid.UUID] | None = None,
+    categories: Collection[uuid.UUID] | None = None,
+    in_categories: bool = True,
 ) -> dict[uuid.UUID, Decimal]:
-    """Each employee's share of split expense payments (reports only)."""
+    """Each employee's share of split expense payments. salary.expense_totals adds them to the expenses tagged to
+    employees: what lowers their revenue and salary. `categories`: only shares of payments in those expense
+    categories (or, with in_categories False, only the others)."""
     stmt = (
         select(RevenueAllocation.employee_id, func.sum(RevenueAllocation.amount_base))
         .where(
@@ -231,6 +241,9 @@ async def expense_totals(
     )
     if employee_ids is not None:
         stmt = stmt.where(RevenueAllocation.employee_id.in_(employee_ids))
+    if categories is not None:
+        inside = RevenueAllocation.category_id.in_(list(categories)) if categories else false()
+        stmt = stmt.where(inside if in_categories else or_(RevenueAllocation.category_id.is_(None), ~inside))
     return dict((await session.execute(stmt)).all())  # type: ignore[arg-type]
 
 

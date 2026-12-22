@@ -702,10 +702,11 @@ async def _selection_months(
 ) -> list[MonthRow]:
     """Employees and/or the unassigned part of the company, summed per month.
 
-    An employee carries the revenue credited to them, the expenses tagged to them plus their share of split
-    expenses, and the salary they earned. Unassigned is what nobody carries: company income and expenses less
-    every employee's, with no salary (fees, overhead, unsplit receipts). Employees plus unassigned add up to the
-    company, except that salary counts as earned here and as paid in the company view. Cash stays zero."""
+    An employee carries the revenue credited to them, the expenses tagged to them and their share of split
+    expenses (both in their salary lines), and the salary they earned. Unassigned is what nobody carries:
+    company income and expenses less every employee's, with no salary (fees, overhead, unsplit receipts).
+    Employees plus unassigned add up to the company, except that salary counts as earned here and as paid in the
+    company view. Cash stays zero."""
     bal = await salary.balances(session, None if unassigned else employee_ids, until=today)
     company = {r.period_id: r for r in await _company_months(session, cols, today)} if unassigned else {}
     chosen = set(employee_ids)
@@ -716,15 +717,18 @@ async def _selection_months(
         mine = [line for line in lines if line.employee_id in chosen]
         everyone_shared = await attribution.expense_totals(session, date_from=p.start_date, date_to=p.end_date)
         shared = sum((v for e, v in everyone_shared.items() if e in chosen), ZERO)
+        # Expenses in "not in salary" categories aren't in the salary lines, but the employee carries them.
+        outside = await salary.expenses_not_in_salary(session, date_from=p.start_date, date_to=p.end_date)
         income = sum((line.gross_revenue for line in mine), ZERO)
-        expenses = sum((line.expenses for line in mine), ZERO) + shared
+        not_in_salary = sum((v for e, v in outside.items() if e in chosen), ZERO)
+        expenses = sum((line.expenses for line in mine), ZERO) + not_in_salary
         earned = sum((line.calculated for line in mine), ZERO)
         paid = sum((line.paid for line in mine), ZERO)  # paid toward this month, whenever it was paid
         fees = fx = ZERO
         if unassigned:
             c = company[p.id]
             income += c.income - sum((line.gross_revenue for line in lines), ZERO)
-            expenses += c.expenses - sum((line.expenses for line in lines), ZERO) - sum(everyone_shared.values(), ZERO)
+            expenses += c.expenses - sum((line.expenses for line in lines), ZERO) - sum(outside.values(), ZERO)
             fees, fx = c.fees, c.fx_gain_loss
         profit = income - expenses - earned
         hire_pay: dict[uuid.UUID, Decimal] = {}
@@ -1142,20 +1146,22 @@ async def group_figures(session: AsyncSession, own: Any) -> GroupDashboardOut:
     ordered = sorted(by_period.values(), key=lambda x: x[0].start_date)
     started = [(p, lines) for p, lines in ordered if p.start_date <= today][-12:]
     earlier = [(p, lines) for p, lines in ordered if p.end_date < period.start_date]
-    # Shares of expenses split between employees: in expenses and net (what is left for the company), never salary.
-    shared: dict[uuid.UUID, dict[uuid.UUID, Decimal]] = {}
+
+    # The salary lines hold tagged expenses and shares of split ones; expenses in "not in salary" categories (office,
+    # base fees) aren't in them but leave the company too: in expenses and net here, never salary.
+    outside: dict[uuid.UUID, dict[uuid.UUID, Decimal]] = {}
     for p in {x[0].id: x[0] for x in [*started, *earlier[-1:], (period, [])]}.values():
-        shared[p.id] = await attribution.expense_totals(
+        outside[p.id] = await salary.expenses_not_in_salary(
             session, date_from=p.start_date, date_to=p.end_date, employee_ids=group
         )
 
     def totals(p: Any, lines: list[Any]) -> GroupPeriodOut:
-        split = sum(shared.get(p.id, {}).values(), ZERO)
+        extra = sum(outside.get(p.id, {}).values(), ZERO)
         return GroupPeriodOut(
             label=p.label,
             gross_revenue=sum((x.gross_revenue for x in lines), ZERO),
-            expenses=sum((x.expenses for x in lines), ZERO) + split,
-            net_revenue=sum((x.revenue for x in lines), ZERO) - split,
+            expenses=sum((x.expenses for x in lines), ZERO) + extra,
+            net_revenue=sum((x.revenue for x in lines), ZERO) - extra,
             salary=sum((x.calculated for x in lines), ZERO),
             paid=sum((x.paid for x in lines), ZERO),
         )
@@ -1172,8 +1178,8 @@ async def group_figures(session: AsyncSession, own: Any) -> GroupDashboardOut:
         now = next((x for x in acct.lines if x.period.id == period.id), None) if acct else None
         before = next((x for x in acct.lines if earlier and x.period.id == earlier[-1][0].id), None) if acct else None
         dept = people[emp].department_id if emp in people else None
-        split_now = shared[period.id].get(emp) or ZERO
-        split_before = shared[earlier[-1][0].id].get(emp) or ZERO if earlier else ZERO
+        extra_now = outside[period.id].get(emp) or ZERO
+        extra_before = (outside[earlier[-1][0].id].get(emp) or ZERO) if earlier else ZERO
         members.append(
             GroupMemberOut(
                 employee_id=emp,
@@ -1181,9 +1187,9 @@ async def group_figures(session: AsyncSession, own: Any) -> GroupDashboardOut:
                 department=tree.by_id[dept].name if dept in tree.by_id else None,
                 is_me=emp == own.id,
                 gross_revenue=now.gross_revenue if now else ZERO,
-                expenses=(now.expenses if now else ZERO) + split_now,
-                net_revenue=(now.revenue if now else ZERO) - split_now,
-                previous_net_revenue=before.revenue - split_before if before else None,
+                expenses=(now.expenses if now else ZERO) + extra_now,
+                net_revenue=(now.revenue if now else ZERO) - extra_now,
+                previous_net_revenue=before.revenue - extra_before if before else None,
                 salary=now.calculated if now else ZERO,
                 owed=acct.balance if acct else ZERO,
             )

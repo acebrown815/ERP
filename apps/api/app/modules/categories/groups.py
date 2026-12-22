@@ -171,7 +171,8 @@ GROUPS: dict[str, CategoryGroup] = {
             "Expense categories",
             "finance",
             "Classification of expenses; maps to an expense account.",
-            {"default_account_id": UUID_STR, "required_fields": STR_LIST},
+            # not_in_salary: tagged to an employee or split between employees, it still doesn't lower salary.
+            {"default_account_id": UUID_STR, "required_fields": STR_LIST, "not_in_salary": BOOL},
             (
                 SystemValue("salary", "Salary"),
                 SystemValue("cloud_infrastructure", "Hosting & Cloud"),

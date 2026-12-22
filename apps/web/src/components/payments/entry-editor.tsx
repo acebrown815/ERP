@@ -220,7 +220,7 @@ export function PaymentEntryEditor({ entry, salary }: { entry?: PaymentEntry; sa
   const precision = currencyPrecision(currencies.data, currency);
   const purpose = purposes.data?.find((c) => c.id === form.purpose.category_id);
   const requiresSplit = !!purpose?.config?.requires_attribution;
-  // An expense can be tagged to one employee (lowers their salary) or split between several (reports only).
+  // An expense can be tagged to one employee or split between several: either way it lowers their salary.
   const splitPicked = splits.some((s) => s.employee_id);
   const isHirePayment = purpose?.system_key === "hire_payment";
   const expenseSplit = form.direction === "pay" && purpose?.system_key !== "employee_salary" && !isHirePayment && !form.employee_id;
@@ -655,7 +655,7 @@ export function PaymentEntryEditor({ entry, salary }: { entry?: PaymentEntry; sa
                 </p>
               )}
               {!ownOnly && form.direction === "pay" && purpose?.system_key !== "employee_salary" && !splitPicked && (
-                <FormField id="employee" label={groupOnly ? "Employee" : "Employee (optional tag)"} hint={groupOnly ? "Someone in your group: it lowers their salary. Or leave empty and split it between people in your group below." : "Lowers this employee's salary. To share the cost between several people for reports, leave empty and use the expense split below."}>
+                <FormField id="employee" label={groupOnly ? "Employee" : "Employee (optional tag)"} hint={groupOnly ? "Someone in your group: it lowers their salary. Or leave empty and split it between people in your group below." : "Lowers this employee's salary (unless the expense category is marked Not in salary). To share the cost between several people, leave empty and use the expense split below."}>
                   <EmployeePicker id="employee" excludeHires value={form.employee_id} onChange={(v) => set("employee_id", v)} />
                 </FormField>
               )}

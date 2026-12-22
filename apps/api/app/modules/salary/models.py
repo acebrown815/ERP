@@ -54,7 +54,7 @@ class SalaryStatement(UUIDPk, Base):
     formula_name: Mapped[str | None] = mapped_column(String(120))
     formula_version_no: Mapped[int | None]
     gross_revenue: Mapped[Decimal] = mapped_column(default=Decimal(0))  # credited from customer payments
-    expenses_total: Mapped[Decimal] = mapped_column(default=Decimal(0))  # expenses tagged to the employee
+    expenses_total: Mapped[Decimal] = mapped_column(default=Decimal(0))  # expenses tagged to them and their shares
     attributed_revenue: Mapped[Decimal]  # net: gross - expenses; what the formula was applied to
     # A department manager's share (docs/department-managers-plan.md): the net revenue of the departments they
     # manage, and what the departments' share formulas paid on it. The amount is part of formula_amount.
@@ -130,4 +130,5 @@ class EmployeeExpense(UUIDPk, Base):
     project_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("projects.id", ondelete="RESTRICT"))
     amount: Mapped[Decimal]  # base currency
     expense_date: Mapped[date]
+    category_id: Mapped[uuid.UUID | None]  # the payment's expense category (a "not in salary" one is skipped)
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
