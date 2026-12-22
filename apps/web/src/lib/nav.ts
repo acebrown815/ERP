@@ -256,7 +256,7 @@ export const NAV: NavSection[] = [
       // own; finance picks any group.
       { label: "Group Month", href: "/reports/group-month", icon: CalendarRange, anyOf: ["reports.financial", "salary.read:department"] },
       // Overview also holds the weekly AI Company Brief (?view=brief). The cash forecast: reporting/forecast.py.
-      { label: "Cash Forecast", href: "/reports/forecast", icon: TrendingUp, anyOf: ["reports.financial"] },
+      { label: "Revenue Forecast", href: "/reports/forecast", icon: TrendingUp, anyOf: ["reports.financial"] },
       // Finance sees the company; anyone with salary.read sees their own months (or their teams').
       { label: "Monthly Summary", href: "/reports/monthly", icon: FileChartColumn, anyOf: ["reports.financial", "salary.read"] },
       // Finance: the whole company. Employees (reports.my_performance): their own share.

@@ -114,7 +114,7 @@ function Brief({ c, group }: { c: Content; group: boolean }) {
           <p className="text-sm text-muted-foreground">{c.cash_outlook || "—"}</p>
           {group
             ? <Link href="/reports/overview" className="mt-1 inline-block text-xs text-primary hover:underline">Group overview →</Link>
-            : <Link href="/reports/forecast" className="mt-1 inline-block text-xs text-primary hover:underline">Cash forecast →</Link>}
+            : <Link href="/reports/forecast" className="mt-1 inline-block text-xs text-primary hover:underline">Revenue forecast →</Link>}
         </Section>
         <Section icon={Lightbulb} title="Opportunities">
           {c.opportunities.length === 0 ? <p className="text-sm text-muted-foreground">None in particular.</p> : (

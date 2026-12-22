@@ -17,13 +17,13 @@ So the forecast learns from its own past (calibrate): the same forecast made on 
 what came in, gives for each week ahead
 - the share of the rhythms' money that came (realised), and
 - the share of all money in that came from customers not counted on when the forecast was made: new ones, a second
-  payment, one back after a pause (new business). It is taken of the last 13 weeks' money in a week (the run rate),
+  payment, one back after a pause (new business). It is taken of the last 8 weeks' money in a week (the run rate),
   so the forecast follows the business's present size, and drifts toward that run rate further ahead, where few
   rhythms reach.
 
-Money out is the usual: expenses and salary paid per day over the last finished salary periods, and owner drawings
-less the money owners put in, over the same days (left out on request, to see the business's own cash). Salary owed
-now is shown beside it, since paying it all at once would take that much more.
+Money out is the usual: expenses and salary paid per day over the last 8 weeks, and owner drawings less the money
+owners put in, over the same days (left out on request, to see the business's own cash). Salary owed now is shown
+beside it, since paying it all at once would take that much more.
 
 Three cases: low (customers counted on, at the realised share), expected (also new business), high (also open bids at
 interview or offer on the platforms, at the share of such bids hired over the last year, spread from the third week
@@ -65,9 +65,9 @@ Report = Depends(require("reports.financial"))
 HISTORY_DAYS = 730
 MIN_GAP_DAYS = 7  # payments closer than a week are one payment split up: a week at least
 MIN_GRACE_DAYS = 2  # a payment isn't late until a few days past its date: a quarter of the gap, two days at least
-BASIS_PERIODS = 3  # finished salary periods the usual money out is taken from
+BASIS_DAYS = 56  # the usual money out (expenses, salary, owner drawings) is taken from the last 8 weeks
 CALIBRATION_ORIGINS = 26  # past forecasts (one a week) each week ahead is learnt from
-RUN_RATE_WEEKS = 13  # money in a week lately: the last 13 weeks
+RUN_RATE_WEEKS = 8  # money in a week lately: the last 8 weeks (13 lagged far behind a business that tripled)
 CALIBRATION_WARMUP_DAYS = 90  # the first days of the books give no rhythms yet: no past forecast made in them
 PIPELINE_FROM_WEEK = 2  # won bids take time to pay: their money is spread from the third week on
 SHRINKING = ("slowing", "dropping", "smaller")
@@ -528,20 +528,16 @@ async def compute(
             "forecast."
         )
 
-    # Money out: the usual of the last finished salary periods.
-    basis = [p for p in await salary.list_periods(session) if p.end_date < today][:BASIS_PERIODS][::-1]
-    out_per_day = draw_per_day = ZERO
-    out_basis = "No finished salary period yet: money out isn't forecast."
-    if basis:
-        spent, drawn = await _money_out(session, basis[0].start_date, basis[-1].end_date)
-        span = (basis[-1].end_date - basis[0].start_date).days + 1
-        out_per_day = quantize(max(spent, ZERO) / span, base.precision)
-        draw_per_day = quantize(drawn / span, base.precision)
-        labels = ", ".join(p.label for p in basis)
-        out_basis = (
-            f"Expenses and salary paid per day over {labels} ({span} days); owner drawings less money put in over the "
-            f"same days, {_q(drawn)} {base.code} in all."
-        )
+    # Money out: the usual of the last 8 weeks, like money in. (It was the last three finished salary periods: ending
+    # a month back and more, they missed what changed since, such as owners taking three times as much.)
+    basis_start, basis_end = today - timedelta(days=BASIS_DAYS), today - timedelta(days=1)
+    spent, drawn = await _money_out(session, basis_start, basis_end)
+    out_per_day = quantize(max(spent, ZERO) / BASIS_DAYS, base.precision)
+    draw_per_day = quantize(drawn / BASIS_DAYS, base.precision)
+    out_basis = (
+        f"Expenses and salary paid per day over the last {BASIS_DAYS // 7} weeks ({basis_start:%b %d} – "
+        f"{basis_end:%b %d}); owner drawings less money put in over the same days, {_q(drawn)} {base.code} in all."
+    )
 
     # The pipeline: open bids at interview or offer.
     pipe = await platform_bids.pipeline(session, today)

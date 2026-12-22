@@ -1,14 +1,13 @@
 "use client";
 
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { AlertTriangle } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 
 import { num, type Row, SERIES, type Series, StatTile, TrendChart } from "@/components/charts/charts";
 import { PageHeader } from "@/components/erp/page-header";
 import { EmptyState, ErrorState, TableSkeleton } from "@/components/erp/states";
-import { Checkbox, Select } from "@/components/ui/input";
+import { Select } from "@/components/ui/input";
 import { Badge, Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/misc";
 import { SortTH, useSort } from "@/components/ui/sort";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
@@ -26,74 +25,40 @@ const CONFIDENCE: Record<string, { label: string; variant: "success" | "warning"
 const short = (d: string) => new Date(`${d}T00:00:00`).toLocaleDateString(undefined, { month: "short", day: "numeric" });
 const money = (v: string | number) => formatAmount(String(v), 0);
 
-/** The last 13 weeks as they went and the next 13 as forecast, in three cases (reporting/forecast.py). */
+/** Money customers pay: the last 13 weeks as they went and the next 13 as forecast, in three cases (reporting/forecast.py). */
 export default function ForecastPage() {
-  const [drawings, setDrawings] = useState(true);
-  const q = useQuery({
-    queryKey: ["report-forecast", drawings],
-    queryFn: () => api.get<Forecast>("/reports/forecast", { drawings }),
-    placeholderData: keepPreviousData,
-  });
+  const q = useQuery({ queryKey: ["report-forecast"], queryFn: () => api.get<Forecast>("/reports/forecast") });
   const f = q.data;
   const base = f?.base_currency ?? "";
+  const month = f?.horizons.find((h) => h.days === 30);
   const end = f?.horizons.at(-1);
 
   return (
     <>
       <PageHeader
-        title="Cash Forecast"
+        title="Revenue Forecast"
         description={
           <>
-            The last 13 weeks as they went, and the next 13 as expected. <strong>Low</strong>: only customers paying now, at the share of their usual rhythm
-            that past forecasts saw come in. <strong>Expected</strong>: also new business at its usual share of recent income. <strong>High</strong>: also open
-            bids at interview or offer.
+            What customers pay: the last 13 weeks as they went, and the next 13 as expected. <strong>Low</strong>: only customers paying now, at the share of
+            their usual rhythm that past forecasts saw come in. <strong>Expected</strong>: also new business at its usual share of recent revenue.{" "}
+            <strong>High</strong>: also open bids at interview or offer.
           </>
         }
-        actions={
-          <label className="flex items-center gap-2 text-sm">
-            <Checkbox checked={drawings} onChange={(e) => setDrawings(e.target.checked)} /> Count owner drawings
-          </label>
-        }
       />
-      {q.isError ? <ErrorState error={q.error} onRetry={() => q.refetch()} /> : !f || !end ? <TableSkeleton /> : (
+      {q.isError ? <ErrorState error={q.error} onRetry={() => q.refetch()} /> : !f || !end || !month ? <TableSkeleton /> : (
         <div className="flex flex-col gap-6">
-          {(f.first_negative_week || f.first_negative_week_low) && (
-            <div role="alert" className="flex items-start gap-2 rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm">
-              <AlertTriangle className="mt-0.5 size-4 shrink-0 text-destructive" aria-hidden />
-              <span>
-                {f.first_negative_week
-                  ? <>In the expected case, cash runs out in the week of <strong>{formatDate(f.first_negative_week)}</strong>.</>
-                  : <>In the low case (no new work), cash runs out in the week of <strong>{formatDate(f.first_negative_week_low!)}</strong>.</>}
-              </span>
-            </div>
-          )}
-          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            <StatTile label="Cash now" value={money(f.cash_now)} unit={base} hint={`Salary owed now: ${money(f.salary_owed)} ${base}`} />
-            <StatTile label="Money in, next 3 months" value={money(end.in_expected)} unit={base}
-              hint={`Low ${money(end.in_low)}${f.has_pipeline ? ` · high ${money(end.in_high)}` : ""} · new business ${money(end.new_business)}`} />
-            <StatTile label="Money out, next 3 months" value={money(num(end.out) + num(end.drawings))} unit={base}
-              hint={`Expenses & salary ${money(end.out)} · owner drawings ${drawings ? money(end.drawings) : "not counted"}`} />
-            <StatTile label="Cash in 3 months" value={money(end.cash_expected)} unit={base} tone={num(end.cash_expected) < 0 ? "bad" : undefined}
-              hint={`Low ${money(end.cash_low)}${f.has_pipeline ? ` · high ${money(end.cash_high)}` : ""}`} />
-          </div>
+          <Tiles f={f} month={month} end={end} />
 
           <Card>
             <CardHeader>
-              <CardTitle>Cash at the end of each week</CardTitle>
-              <CardDescription>{base}. Solid: as it went. Dashed: forecast{drawings ? "" : ", owner drawings not counted"}.</CardDescription>
+              <CardTitle>Revenue each week</CardTitle>
+              <CardDescription>{base}. Solid: as it went. Dashed: forecast.</CardDescription>
             </CardHeader>
             <CardContent className="flex flex-col gap-6">
-              <TrendChart label="Cash at the end of each week, the last 13 and the next 13" unit={base} data={cashRows(f)} lines={lines(f, "Cash")} markX={{ x: "Today", label: "Today" }} />
-              <div>
-                <p className="mb-2 text-sm font-medium">Money in each week</p>
-                <TrendChart label="Money in each week, the last 13 and the next 13" unit={base} height={200} data={inRows(f)} lines={lines(f, "In")}
-                  markX={{ x: short(f.weeks[0]!.end), label: "Forecast" }} />
-              </div>
+              <TrendChart label="Revenue each week, the last 13 and the next 13" unit={base} data={inRows(f)} lines={lines(f)}
+                markX={{ x: short(f.weeks[0]!.end), label: "Forecast" }} />
               <WeekTable f={f} />
-              <div className="flex flex-col gap-1 text-xs text-muted-foreground">
-                <p>Money in: {f.new_business_basis}</p>
-                <p>Money out: {f.out_basis}{drawings ? "" : " Owner drawings are left out of the forecast."}</p>
-              </div>
+              <p className="text-xs text-muted-foreground">New business: {f.new_business_basis}</p>
             </CardContent>
           </Card>
 
@@ -106,24 +71,35 @@ export default function ForecastPage() {
   );
 }
 
-function lines(f: Forecast, what: "Cash" | "In"): Series[] {
+type Horizon = Forecast["horizons"][number];
+
+function Tiles({ f, month, end }: { f: Forecast; month: Horizon; end: Horizon }) {
+  const base = f.base_currency;
+  const past = f.history.reduce((t, w) => t + num(w.money_in), 0);
+  const recent = f.history.slice(-4).reduce((t, w) => t + num(w.money_in), 0);
+  const change = past ? Math.round(((num(end.in_expected) - past) / past) * 100) : null;
+  const cases = (h: Horizon) => `Low ${money(h.in_low)}${f.has_pipeline ? ` · high ${money(h.in_high)}` : ""}`;
+  const counted = f.customers.filter((c) => c.confidence !== null).length;
+  return (
+    <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <StatTile label="Last 13 weeks" value={money(past)} unit={base} hint={`Last 4 weeks: ${money(recent)} ${base}`} />
+      <StatTile label="Next 30 days" value={money(month.in_expected)} unit={base} hint={cases(month)} />
+      <StatTile label="Next 13 weeks" value={money(end.in_expected)} unit={base} tone={change !== null && change < 0 ? "bad" : undefined}
+        hint={`${cases(end)}${change === null ? "" : ` · ${change > 0 ? "+" : ""}${change}% on the last 13 weeks`}`} />
+      <StatTile label="From customers paying now" value={money(end.in_low)} unit={base}
+        hint={`${counted} customer${counted === 1 ? "" : "s"} counted on · new business ${money(end.new_business)}`} />
+    </div>
+  );
+}
+
+function lines(f: Forecast): Series[] {
   const out: Series[] = [
     { key: "actual", label: "As it went", color: SERIES[0] },
     { key: "expected", label: "Expected", color: SERIES[1], dashed: true },
     { key: "low", label: "Low (no new work)", color: SERIES[2], dashed: true },
   ];
-  if (f.has_pipeline) out.push({ key: "high", label: what === "Cash" ? "High (open bids won)" : "High", color: SERIES[3], dashed: true });
+  if (f.has_pipeline) out.push({ key: "high", label: "High (open bids won)", color: SERIES[3], dashed: true });
   return out;
-}
-
-/** Past weeks, then today (where the lines meet), then the forecast weeks. */
-function cashRows(f: Forecast): Row[] {
-  const now = num(f.cash_now);
-  return [
-    ...f.history.map((w) => ({ label: short(w.end), actual: num(w.cash), expected: null, low: null, high: null })),
-    { label: "Today", actual: now, expected: now, low: now, high: f.has_pipeline ? now : null },
-    ...f.weeks.map((w) => ({ label: short(w.end), actual: null, expected: num(w.cash_expected), low: num(w.cash_low), high: f.has_pipeline ? num(w.cash_high) : null })),
-  ];
 }
 
 function inRows(f: Forecast): Row[] {
@@ -134,8 +110,7 @@ function inRows(f: Forecast): Row[] {
 }
 
 function WeekTable({ f }: { f: Forecast }) {
-  const cases = f.has_pipeline ? "low / expected / high" : "low / expected";
-  const three = (low: string, expected: string, high: string) => (f.has_pipeline ? `${money(low)} / ${money(expected)} / ${money(high)}` : `${money(low)} / ${money(expected)}`);
+  const cols = f.has_pipeline ? 5 : 4;
   return (
     <details className="text-sm">
       <summary className="cursor-pointer text-muted-foreground">Week by week as a table</summary>
@@ -143,31 +118,29 @@ function WeekTable({ f }: { f: Forecast }) {
         <THead>
           <TR>
             <TH>Week of</TH>
-            <TH className="text-right">In</TH>
-            <TH className="text-right">Out</TH>
-            <TH className="text-right">Owner drawings</TH>
-            <TH className="text-right">Cash at the end</TH>
+            <TH className="text-right">Low</TH>
+            <TH className="text-right">Expected</TH>
+            {f.has_pipeline && <TH className="text-right">High</TH>}
+            <TH className="text-right" title="Of the expected case, from customers not counted on now">New business</TH>
           </TR>
         </THead>
         <TBody>
-          <TR><TD colSpan={5} className="bg-muted/40 text-xs font-medium text-muted-foreground">As it went</TD></TR>
+          <TR><TD colSpan={cols} className="bg-muted/40 text-xs font-medium text-muted-foreground">As it went</TD></TR>
           {f.history.map((w) => (
             <TR key={w.start}>
               <TD className="whitespace-nowrap">{formatDate(w.start)}</TD>
-              <TD className="tabular text-right">{money(w.money_in)}</TD>
-              <TD className="tabular text-right">{money(w.out)}</TD>
-              <TD className="tabular text-right">{num(w.drawings) ? money(w.drawings) : "—"}</TD>
-              <TD className={cn("tabular text-right", num(w.cash) < 0 && "text-destructive")}>{money(w.cash)}</TD>
+              <TD colSpan={cols - 2} className="tabular text-right">{money(w.money_in)}</TD>
+              <TD />
             </TR>
           ))}
-          <TR><TD colSpan={5} className="bg-muted/40 text-xs font-medium text-muted-foreground">Forecast ({cases})</TD></TR>
+          <TR><TD colSpan={cols} className="bg-muted/40 text-xs font-medium text-muted-foreground">Forecast</TD></TR>
           {f.weeks.map((w) => (
             <TR key={w.start}>
               <TD className="whitespace-nowrap">{formatDate(w.start)}</TD>
-              <TD className="tabular text-right">{three(w.in_low, w.in_expected, w.in_high)}</TD>
-              <TD className="tabular text-right">{money(w.out)}</TD>
-              <TD className="tabular text-right">{num(w.drawings) ? money(w.drawings) : "—"}</TD>
-              <TD className={cn("tabular text-right", num(w.cash_expected) < 0 && "text-destructive")}>{three(w.cash_low, w.cash_expected, w.cash_high)}</TD>
+              <TD className="tabular text-right">{money(w.in_low)}</TD>
+              <TD className="tabular text-right">{money(w.in_expected)}</TD>
+              {f.has_pipeline && <TD className="tabular text-right">{money(w.in_high)}</TD>}
+              <TD className="tabular text-right">{money(w.new_business)}</TD>
             </TR>
           ))}
         </TBody>
@@ -187,10 +160,7 @@ function Check() {
   const c = q.data;
   const rows: [string, string, string, string | null][] = c
     ? [
-        ["Money in", c.in_expected, c.actual_in, c.in_low],
-        ["Expenses & salary", c.out, c.actual_out, null],
-        ["Owner drawings", c.drawings, c.actual_drawings, null],
-        ["Cash at the end", c.cash_expected, c.actual_cash, c.cash_low],
+        ["Revenue", c.in_expected, c.actual_in, c.in_low],
       ]
     : [];
   return (
@@ -199,7 +169,7 @@ function Check() {
         <div>
           <CardTitle>How did the forecast do?</CardTitle>
           <CardDescription>
-            {c ? <>The forecast as it would have been made on {formatDate(c.made_on)} (owner drawings counted), beside what happened up to {formatDate(c.until)}.</> : "The forecast made some weeks ago, beside what happened."}
+            {c ? <>The forecast as it would have been made on {formatDate(c.made_on)}, beside what happened up to {formatDate(c.until)}.</> : "The forecast made some weeks ago, beside what happened."}
           </CardDescription>
         </div>
         <Select aria-label="Weeks back" value={weeks} onChange={(e) => setWeeks(Number(e.target.value))} className="w-36">
