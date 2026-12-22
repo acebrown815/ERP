@@ -93,6 +93,7 @@ export type Backup = S["BackupOut"];
 export type BackupJob = S["JobOut"];
 export type Backups = S["BackupsOut"];
 export type TaskRevenues = S["TaskRevenuesOut"];
+export type PartyTotals = S["PartyTotalsOut"];
 export type ExtensionRelease = S["ReleaseOut"];
 export type ExtensionReleases = S["ReleasesOut"];
 export type PartyReport = S["PartyReportOut"];

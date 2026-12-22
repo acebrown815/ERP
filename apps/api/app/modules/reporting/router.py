@@ -312,6 +312,35 @@ class CategoryReportOut(BaseModel):
 Report = Depends(require("reports.financial"))
 
 
+class PartyTotalOut(BaseModel):
+    party_id: uuid.UUID
+    total: Decimal  # base currency
+    payments: int
+    last_date: date | None
+
+
+class PartyTotalsOut(BaseModel):
+    base_currency: str
+    items: list[PartyTotalOut]
+
+
+@router.get("/reports/party-totals", response_model=PartyTotalsOut)
+async def party_totals(
+    direction: Literal["receive", "pay"], user: CurrentUser = Report, session: AsyncSession = Depends(get_session)
+) -> PartyTotalsOut:
+    """All time, by party: what was paid to each (``pay``: suppliers' totals on Parties → Suppliers) or received from
+    each (``receive``). Posted payments, base currency; parties with none are left out."""
+    rows = await payments.party_totals_between(session, direction=direction, date_from=date.min, date_to=date.max)
+    return PartyTotalsOut(
+        base_currency=(await settings.base_currency(session)).code,
+        items=[
+            PartyTotalOut(party_id=p, total=total or Decimal(0), payments=n, last_date=last)
+            for p, n, total, last in rows
+            if p is not None
+        ],
+    )
+
+
 @router.get("/reports/by-category", response_model=CategoryReportOut)
 async def by_category(
     kind: Literal["income", "expense"],

@@ -2275,6 +2275,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/reports/party-totals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Party Totals
+         * @description All time, by party: what was paid to each (``pay``: suppliers' totals on Parties → Suppliers) or received from
+         *     each (``receive``). Posted payments, base currency; parties with none are left out.
+         */
+        get: operations["party_totals_api_v1_reports_party_totals_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/reports/by-category": {
         parameters: {
             query?: never;
@@ -11451,6 +11472,27 @@ export interface components {
             /** Share Pct */
             share_pct: string;
         };
+        /** PartyTotalOut */
+        PartyTotalOut: {
+            /**
+             * Party Id
+             * Format: uuid
+             */
+            party_id: string;
+            /** Total */
+            total: string;
+            /** Payments */
+            payments: number;
+            /** Last Date */
+            last_date: string | null;
+        };
+        /** PartyTotalsOut */
+        PartyTotalsOut: {
+            /** Base Currency */
+            base_currency: string;
+            /** Items */
+            items: components["schemas"]["PartyTotalOut"][];
+        };
         /** PartyUpdateIn */
         PartyUpdateIn: {
             /** Version */
@@ -20310,6 +20352,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MyProjectRow"][];
+                };
+            };
+        };
+    };
+    party_totals_api_v1_reports_party_totals_get: {
+        parameters: {
+            query: {
+                direction: "receive" | "pay";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PartyTotalsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

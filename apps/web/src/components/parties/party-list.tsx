@@ -17,8 +17,9 @@ import { Badge, Card } from "@/components/ui/misc";
 import { api } from "@/lib/api";
 import { useServerSort } from "@/lib/server-sort";
 import { useCan } from "@/lib/session";
-import type { Page, Party } from "@/lib/types";
-import { cn } from "@/lib/utils";
+import { formatAmount } from "@/lib/money";
+import type { Page, Party, PartyTotals } from "@/lib/types";
+import { cn, formatDate } from "@/lib/utils";
 
 export function PartyList({ kind }: { kind: PartyKind }) {
   const can = useCan();
@@ -40,6 +41,13 @@ export function PartyList({ kind }: { kind: PartyKind }) {
   const count = (active: boolean) => api.get<Page<Party>>("/parties", { kind, page_size: 1, is_active: active }).then((r) => r.total);
   const activeCount = useQuery({ queryKey: ["parties", kind, "count", true], queryFn: () => count(true) });
   const inactiveCount = useQuery({ queryKey: ["parties", kind, "count", false], queryFn: () => count(false) });
+  // Suppliers: what was paid to each, all time. Money, so for whoever reads the financial reports.
+  const showPaid = kind === "supplier" && can("reports.financial");
+  const totals = useQuery({
+    queryKey: ["parties", "totals", "pay"],
+    queryFn: () => api.get<PartyTotals>("/reports/party-totals", { direction: "pay" }),
+    enabled: showPaid,
+  });
   const columns = useMemo<ColumnDef<Party, unknown>[]>(
     () => [
       {
@@ -56,8 +64,9 @@ export function PartyList({ kind }: { kind: PartyKind }) {
       { accessorKey: "contact_name", header: "Contact", cell: ({ row }) => row.original.contact_name ?? "—" },
       { accessorKey: "email", header: "Email", cell: ({ row }) => row.original.email ?? "—" },
       { accessorKey: "default_currency", header: "Currency", cell: ({ row }) => row.original.default_currency ?? "—" },
+      ...(showPaid ? [paidColumn(totals.data)] : []),
     ],
-    [],
+    [showPaid, totals.data],
   );
   const label = KIND_LABEL[kind];
   return (
@@ -103,4 +112,27 @@ export function PartyList({ kind }: { kind: PartyKind }) {
       {creating && <PartyDialog kind={kind} party={null} onClose={() => setCreating(false)} />}
     </>
   );
+}
+
+/** Suppliers: the total paid to each (posted payments, base currency), how many payments and the last one's date. */
+function paidColumn(totals: PartyTotals | undefined): ColumnDef<Party, unknown> {
+  const byParty = new Map((totals?.items ?? []).map((t) => [t.party_id, t]));
+  return {
+    id: "total_paid",
+    header: () => <span className="block text-right">Total paid{totals ? ` (${totals.base_currency})` : ""}</span>,
+    enableSorting: false,
+    cell: ({ row }) => {
+      const t = byParty.get(row.original.id);
+      if (!totals) return null;
+      if (!t) return <span className="block text-right text-muted-foreground">—</span>;
+      return (
+        <div className="text-right">
+          <span className="tabular font-medium">{formatAmount(t.total)}</span>
+          <span className="block text-xs text-muted-foreground">
+            {t.payments} payment{t.payments === 1 ? "" : "s"}{t.last_date ? ` · last ${formatDate(t.last_date)}` : ""}
+          </span>
+        </div>
+      );
+    },
+  };
 }
