@@ -59,8 +59,8 @@ test("with Own records in Settings → Roles, an employee records, cancels and a
   const finance = await browser.newPage();
   await signIn(finance, "finance@example.com");
   await finance.goto("/employees/salary");
-  await expect(await boardCell(finance, boardRow(finance, "Employee A"), "Revenue")).toHaveText("10,000.00");
-  await expect(await boardCell(finance, boardRow(finance, "Employee B"), "Revenue")).toHaveText("6,000.00");
+  await expect(await boardCell(finance, boardRow(finance, "Employee A"), "Net revenue")).toHaveText("10,000.00");
+  await expect(await boardCell(finance, boardRow(finance, "Employee B"), "Net revenue")).toHaveText("6,000.00");
   await finance.close();
 });
 

@@ -247,15 +247,12 @@ export default function SalaryBoardPage() {
               <TR>
                 <TH className="w-8" />
                 <SortTH sort={table.head("employee")}>Employee</SortTH>
-                <SortTH sort={table.head("revenue")} className="text-right">Revenue</SortTH>
-                <SortTH sort={table.head("expenses")} className="text-right" title="Expenses tagged to the employee">Expenses</SortTH>
-                <SortTH sort={table.head("net")} className="text-right" title="Revenue minus expenses: what the formula is applied to">Net</SortTH>
+                <SortTH sort={table.head("net")} className="text-right" title="Revenue credited minus expenses tagged to the employee: what the formula is applied to">Net revenue</SortTH>
                 <SortTH sort={table.head("rate")} className="text-right">Rate</SortTH>
                 <SortTH sort={table.head("formula")} className="text-right">Formula</SortTH>
                 <SortTH sort={table.head("adjustments")} className="text-right">Adjustments</SortTH>
                 <SortTH sort={table.head("calculated")} className="text-right">Calculated</SortTH>
                 <SortTH sort={table.head("paid")} className="text-right">Paid</SortTH>
-                <SortTH sort={table.head("status")}>Status</SortTH>
                 <SortTH sort={table.head("balance")} className="text-right" title="All periods, as of today">Balance</SortTH>
                 <TH className="w-px" />
               </TR>
@@ -278,9 +275,14 @@ export default function SalaryBoardPage() {
                         <Link href={`/employees/${r.employee_id}`} className="font-medium hover:underline">{r.employee_name}</Link>
                         <p className="text-xs text-muted-foreground">{r.formula_name ?? <span className="text-warning">No formula</span>}</p>
                       </TD>
-                      <TD className="tabular text-right">{formatAmount(r.gross_revenue)}</TD>
-                      <TD className="tabular text-right text-muted-foreground">{sign(r.expenses) ? `−${formatAmount(r.expenses)}` : "—"}</TD>
-                      <TD className={cn("tabular text-right font-medium", sign(r.revenue) < 0 && "text-destructive")}>{formatAmount(r.revenue)}</TD>
+                      <TD className={cn("tabular text-right font-medium", sign(r.revenue) < 0 && "text-destructive")}>
+                        {formatAmount(r.revenue)}
+                        {sign(r.expenses) !== 0 && (
+                          <p className="whitespace-nowrap text-xs font-normal text-muted-foreground" title="Revenue credited − expenses tagged to the employee">
+                            {formatAmount(r.gross_revenue)} − {formatAmount(r.expenses)}
+                          </p>
+                        )}
+                      </TD>
                       <TD className="tabular text-right">{r.formula_name ? formatRate(r.rate) : "—"}</TD>
                       <TD className="tabular text-right">
                         {formatAmount(r.formula_amount)}
@@ -292,11 +294,15 @@ export default function SalaryBoardPage() {
                       </TD>
                       <TD className="tabular text-right">{sign(r.adjustments_total) ? formatAmount(r.adjustments_total) : "—"}</TD>
                       <TD className="tabular text-right font-medium">{formatAmount(r.calculated)}</TD>
-                      <TD className="tabular text-right">{formatAmount(r.paid)}</TD>
-                      <TD><SalaryStatus status={r.status} /></TD>
+                      <TD className="tabular text-right">
+                        {formatAmount(r.paid)}
+                        <div className="mt-0.5"><SalaryStatus status={r.status} /></div>
+                      </TD>
                       <TD className={`tabular text-right ${sign(r.balance) > 0 ? "font-medium" : "text-muted-foreground"}`}>{formatAmount(r.balance)}</TD>
                       <TD className="whitespace-nowrap">
-                        {editable && <Button variant="ghost" size="sm" onClick={() => setAdjusting(r)}><Plus /> Adjust</Button>}
+                        {editable && (
+                          <Button variant="ghost" size="icon" title="Add an adjustment" aria-label={`Add an adjustment for ${r.employee_name}`} onClick={() => setAdjusting(r)}><Plus /></Button>
+                        )}
                         {(can("payments.create", "all") || (can("payments.create", "department") && r.employee_id !== myId)) && (payDue || sign(r.balance) > 0) && (
                           <Button variant="outline" size="sm" asChild>
                             <Link href={`/accounting/payment-entries/new?salary_employee=${r.employee_id}&amount=${payDue ? due : r.balance}${payDue ? `&period=${r.period_id}` : ""}`}>
@@ -308,7 +314,7 @@ export default function SalaryBoardPage() {
                     </TR>
                     {expanded && (
                       <tr className="border-b">
-                        <td colSpan={13} className="p-0"><Detail row={r} periodId={b.period.id} editable={!!editable} /></td>
+                        <td colSpan={10} className="p-0"><Detail row={r} periodId={b.period.id} editable={!!editable} /></td>
                       </tr>
                     )}
                   </Fragment>

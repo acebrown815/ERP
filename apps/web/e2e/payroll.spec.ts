@@ -31,9 +31,9 @@ test("a customer receipt is split, becomes salary, and the salary is paid", asyn
   const a = boardRow(page, "Employee A");
   const b = boardRow(page, "Employee B");
   await expect(b).toBeVisible();
-  await expect(await boardCell(page, a, "Revenue")).toHaveText("9,000.00");
+  await expect(await boardCell(page, a, "Net revenue")).toHaveText("9,000.00");
   await expect(await boardCell(page, a, "Calculated")).toHaveText("1,160.00");
-  await expect(await boardCell(page, b, "Revenue")).toHaveText("6,000.00");
+  await expect(await boardCell(page, b, "Net revenue")).toHaveText("6,000.00");
   await expect(await boardCell(page, b, "Calculated")).toHaveText("626.67");
   await expect(await boardCell(page, b, "Balance")).toHaveText("626.67");
 
@@ -46,7 +46,7 @@ test("a customer receipt is split, becomes salary, and the salary is paid", asyn
 
   // Paid and settled, and Employee A is unaffected.
   await page.goto("/employees/salary");
-  await expect(await boardCell(page, b, "Paid")).toHaveText("626.67");
+  await expect(await boardCell(page, b, "Paid")).toHaveText(/^626\.67Paid$/); // the amount, then its status
   await expect(await boardCell(page, b, "Balance")).toHaveText("0.00");
   await expect(await boardCell(page, a, "Balance")).toHaveText("1,160.00");
 });
