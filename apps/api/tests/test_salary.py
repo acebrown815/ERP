@@ -484,6 +484,12 @@ async def test_split_expense_lowers_each_share_holders_salary(finance, scenario)
         assert D(after[name]["expenses"]) == D(before[name]["expenses"]) + share
         assert D(after[name]["revenue"]) == D(before[name]["revenue"]) - share
         assert D(after[name]["calculated"]) < D(before[name]["calculated"])
+    # The employee's own page lists their share among their expenses.
+    detail = (await finance.get(f"{API}/employees/{scenario['a']}/revenue")).json()
+    assert [(x["shared"], D(x["percent"]), D(x["amount"]), x["in_salary"]) for x in detail["expenses"]] == [
+        (True, 50, 500, True)
+    ]
+    assert D(detail["expenses_total"]) == 500 and D(detail["net"]) == D(detail["total"]) - 500
     # The Revenue page subtracts it.
     rev = (await finance.get(f"{API}/reports/employee-revenue")).json()
     a_rev = next(r for r in rev["rows"] if r["employee_id"] == scenario["a"])
@@ -555,6 +561,12 @@ async def test_not_in_salary_categories_leave_salary_alone(admin, finance, scena
     }
     rev = (await finance.get(f"{API}/reports/employee-revenue")).json()
     assert all(D(x) == 0 for r in rev["rows"] for x in r["expenses_by_period"])
+    detail = (await finance.get(f"{API}/employees/{scenario['b']}/revenue")).json()
+    assert sorted((x["shared"], D(x["amount"]), x["in_salary"]) for x in detail["expenses"]) == [
+        (False, 200, False),
+        (True, 300, False),
+    ]
+    assert D(detail["expenses_total"]) == 0 and D(detail["not_in_salary_total"]) == 500
 
     # Reports still count them as each person's expenses, marked not in salary.
     perf = (await finance.get(f"{API}/reports/employee-performance")).json()

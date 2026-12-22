@@ -271,14 +271,16 @@ async def employee_project_totals(
 
 
 async def active_for_employee(
-    session: AsyncSession, *, employee_id: uuid.UUID, date_from: date, date_to: date
+    session: AsyncSession, *, employee_id: uuid.UUID, date_from: date, date_to: date, kind: str = "revenue"
 ) -> list[RevenueAllocation]:
+    """One employee's active rows in the range: revenue credited to them, or (kind expense) their shares of split
+    expenses."""
     return list(
         (
             await session.execute(
                 select(RevenueAllocation)
                 .where(
-                    REVENUE,
+                    RevenueAllocation.kind == kind,
                     RevenueAllocation.employee_id == employee_id,
                     RevenueAllocation.status == "active",
                     RevenueAllocation.attribution_date.between(date_from, date_to),

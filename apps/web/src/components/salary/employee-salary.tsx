@@ -5,15 +5,15 @@ import Link from "next/link";
 import { useState } from "react";
 
 import { ErrorState, TableSkeleton } from "@/components/erp/states";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/misc";
+import { Badge, Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/misc";
 import { SortTH, useSort } from "@/components/ui/sort";
-import { Table, TBody, TD, THead, TR } from "@/components/ui/table";
+import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { api } from "@/lib/api";
 import { formatAmount, sign } from "@/lib/money";
 import { useCompany, useSalaryPeriods } from "@/lib/queries";
 import { useCan } from "@/lib/session";
 import type { EmployeeRevenue, EmployeeSalary, FormulaPreview } from "@/lib/types";
-import { formatDate } from "@/lib/utils";
+import { cn, formatDate } from "@/lib/utils";
 
 import { RateChart } from "./rate-chart";
 import { Breakdown, defaultPeriod, formatRate, PeriodSelect, periodRange, SalaryStatus, summarize } from "./shared";
@@ -58,7 +58,7 @@ function Revenue({ employeeId }: { employeeId: string }) {
       <CardHeader className="flex-row flex-wrap items-center justify-between gap-3">
         <div>
           <CardTitle>Revenue and expenses</CardTitle>
-          <CardDescription>Customer payments split to this employee, minus expenses tagged to them. The net is what the salary formula is applied to.</CardDescription>
+          <CardDescription>Customer payments split to this employee, minus their expenses: tagged to them, and their share of expenses split between employees. The net is what the salary formula is applied to; expenses in categories marked Not in salary are listed but left out of it.</CardDescription>
         </div>
         {periods.data && <PeriodSelect id="rev_period" periods={periods.data} value={selected} onChange={setPeriodId} />}
       </CardHeader>
@@ -71,7 +71,10 @@ function Revenue({ employeeId }: { employeeId: string }) {
             <div>
               <p className={`tabular text-2xl font-semibold ${sign(r.net) < 0 ? "text-destructive" : ""}`}>{formatAmount(r.net)}</p>
               <p className="text-xs text-muted-foreground">net · {r.period.label} · {periodRange(r.period)}</p>
-              <p className="mb-3 text-xs text-muted-foreground">{formatAmount(r.total)} revenue − {formatAmount(r.expenses_total)} expenses</p>
+              <p className="mb-3 text-xs text-muted-foreground">
+                {formatAmount(r.total)} revenue − {formatAmount(r.expenses_total)} expenses
+                {sign(r.not_in_salary_total ?? "0") ? ` · ${formatAmount(r.not_in_salary_total ?? "0")} more not in salary` : ""}
+              </p>
               <ul className="flex flex-col gap-1 text-sm">
                 {r.by_project.map((p) => (
                   <li key={p.project_id ?? "none"} className="flex justify-between gap-2">
@@ -106,22 +109,29 @@ function Revenue({ employeeId }: { employeeId: string }) {
           </div>
           {r.expenses.length > 0 && (
             <div className="mt-6">
-              <p className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">Expenses tagged to this employee</p>
+              <p className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">Expenses</p>
               <Table>
                 <THead>
                   <TR>
                     <SortTH sort={expenses.head("date")}>Date</SortTH>
                     <SortTH sort={expenses.head("payment")}>Payment</SortTH>
                     <SortTH sort={expenses.head("project")}>Project</SortTH>
+                    <TH>Kind</TH>
                     <SortTH sort={expenses.head("amount")} className="text-right">Amount</SortTH>
                   </TR>
                 </THead>
                 <TBody>
                   {expenses.rows.map((x) => (
-                    <TR key={x.payment_entry_id}>
+                    <TR key={`${x.payment_entry_id}-${x.shared ? "share" : "tag"}`} className={cn(x.in_salary === false && "text-muted-foreground")}>
                       <TD>{formatDate(x.date)}</TD>
-                      <TD className="font-mono text-xs">{x.payment_number}</TD>
+                      <TD className="font-mono text-xs"><Link href={`/accounting/payment-entries/${x.payment_entry_id}`} className="hover:underline">{x.payment_number}</Link></TD>
                       <TD>{x.project_name ?? "—"}</TD>
+                      <TD>
+                        <span className="flex flex-wrap gap-1">
+                          {x.shared ? <Badge variant="muted">Shared{x.percent ? ` ${formatAmount(x.percent)}%` : ""}</Badge> : <Badge variant="muted">Tagged</Badge>}
+                          {x.in_salary === false && <Badge variant="warning" title="Its expense category is marked Not in salary">Not in salary</Badge>}
+                        </span>
+                      </TD>
                       <TD className="tabular text-right">−{formatAmount(x.amount)}</TD>
                     </TR>
                   ))}

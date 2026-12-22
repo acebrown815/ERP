@@ -150,7 +150,10 @@ class EmployeeExpenseOut(BaseModel):
     payment_number: str | None
     date: date
     project_name: str | None
-    amount: Decimal
+    amount: Decimal  # theirs: the whole expense when tagged to them, their share when split
+    shared: bool = False  # split between employees (percent: their share of it)
+    percent: Decimal | None = None
+    in_salary: bool = True  # False: its expense category is marked "not in salary"
 
 
 class EmployeeRevenueOut(BaseModel):
@@ -158,7 +161,8 @@ class EmployeeRevenueOut(BaseModel):
     employee_name: str
     period: SalaryPeriodOut
     total: Decimal  # gross: credited from customer payments
-    expenses_total: Decimal
+    expenses_total: Decimal  # what lowers the salary: tagged and shared, "not in salary" categories left out
+    not_in_salary_total: Decimal = Decimal(0)  # theirs too, but in "not in salary" categories
     net: Decimal
     by_project: list[ProjectRevenue]
     allocations: list[RevenueAllocationOut]
@@ -534,14 +538,47 @@ async def employee_revenue(
     spent = await service.expenses_for_employee(
         session, employee_id=employee_id, date_from=period.start_date, date_to=period.end_date
     )
+    shares = await attribution.active_for_employee(
+        session, employee_id=employee_id, date_from=period.start_date, date_to=period.end_date, kind="expense"
+    )
+    flagged = await categories.flagged_ids(session, "expense_category", service.NOT_IN_SALARY)
     numbers = await lookup.resolve(
-        session, "payment_entry", [r.payment_entry_id for r in rows] + [x.payment_entry_id for x in spent]
+        session,
+        "payment_entry",
+        [r.payment_entry_id for r in rows] + [x.payment_entry_id for x in spent] + [r.payment_entry_id for r in shares],
     )
     project_names = await lookup.resolve(
-        session, "project", [r.project_id for r in rows] + [x.project_id for x in spent]
+        session,
+        "project",
+        [r.project_id for r in rows] + [x.project_id for x in spent] + [r.project_id for r in shares],
     )
+    items = [
+        EmployeeExpenseOut(
+            payment_entry_id=x.payment_entry_id,
+            payment_number=numbers.get(x.payment_entry_id),
+            date=x.expense_date,
+            project_name=project_names.get(x.project_id) if x.project_id else None,
+            amount=x.amount,
+            in_salary=x.category_id not in flagged,
+        )
+        for x in spent
+    ] + [
+        EmployeeExpenseOut(
+            payment_entry_id=r.payment_entry_id,
+            payment_number=numbers.get(r.payment_entry_id),
+            date=r.attribution_date,  # type: ignore[arg-type]
+            project_name=project_names.get(r.project_id) if r.project_id else None,
+            amount=r.amount_base or Decimal(0),
+            shared=True,
+            percent=r.percent,
+            in_salary=r.category_id not in flagged,
+        )
+        for r in shares
+    ]
+    items.sort(key=lambda x: (x.date, x.payment_number or ""))
     gross = sum((r.amount_base or Decimal(0) for r in rows), Decimal(0))
-    expenses_total = sum((x.amount for x in spent), Decimal(0))
+    expenses_total = sum((x.amount for x in items if x.in_salary), Decimal(0))
+    not_in_salary_total = sum((x.amount for x in items if not x.in_salary), Decimal(0))
     by_project: dict[uuid.UUID | None, ProjectRevenue] = {}
     for r in rows:
         pr = by_project.setdefault(
@@ -561,18 +598,10 @@ async def employee_revenue(
         period=_period_out(period, today),
         total=gross,
         expenses_total=expenses_total,
+        not_in_salary_total=not_in_salary_total,
         net=gross - expenses_total,
         by_project=sorted(by_project.values(), key=lambda x: -x.revenue),
-        expenses=[
-            EmployeeExpenseOut(
-                payment_entry_id=x.payment_entry_id,
-                payment_number=numbers.get(x.payment_entry_id),
-                date=x.expense_date,
-                project_name=project_names.get(x.project_id) if x.project_id else None,
-                amount=x.amount,
-            )
-            for x in spent
-        ],
+        expenses=items,
         allocations=[
             RevenueAllocationOut(
                 payment_entry_id=r.payment_entry_id,

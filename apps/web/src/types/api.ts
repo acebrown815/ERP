@@ -7800,6 +7800,18 @@ export interface components {
             project_name: string | null;
             /** Amount */
             amount: string;
+            /**
+             * Shared
+             * @default false
+             */
+            shared: boolean;
+            /** Percent */
+            percent?: string | null;
+            /**
+             * In Salary
+             * @default true
+             */
+            in_salary: boolean;
         };
         /** EmployeeMonth */
         EmployeeMonth: {
@@ -7934,6 +7946,11 @@ export interface components {
             total: string;
             /** Expenses Total */
             expenses_total: string;
+            /**
+             * Not In Salary Total
+             * @default 0
+             */
+            not_in_salary_total: string;
             /** Net */
             net: string;
             /** By Project */
