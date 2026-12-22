@@ -41,12 +41,14 @@ export function PartyList({ kind }: { kind: PartyKind }) {
   const count = (active: boolean) => api.get<Page<Party>>("/parties", { kind, page_size: 1, is_active: active }).then((r) => r.total);
   const activeCount = useQuery({ queryKey: ["parties", kind, "count", true], queryFn: () => count(true) });
   const inactiveCount = useQuery({ queryKey: ["parties", kind, "count", false], queryFn: () => count(false) });
-  // Suppliers: what was paid to each, all time. Money, so for whoever reads the financial reports.
-  const showPaid = kind === "supplier" && can("reports.financial");
+  // What was paid to each supplier, or received from each customer, all time. Money, so for whoever reads the
+  // financial reports. (The customer tree shows its own totals.)
+  const direction = kind === "supplier" ? "pay" : kind === "customer" ? "receive" : null;
+  const showPaid = direction !== null && can("reports.financial");
   const totals = useQuery({
-    queryKey: ["parties", "totals", "pay"],
-    queryFn: () => api.get<PartyTotals>("/reports/party-totals", { direction: "pay" }),
-    enabled: showPaid,
+    queryKey: ["parties", "totals", direction],
+    queryFn: () => api.get<PartyTotals>("/reports/party-totals", { direction: direction! }),
+    enabled: showPaid && !tree,
   });
   const columns = useMemo<ColumnDef<Party, unknown>[]>(
     () => [
@@ -64,9 +66,9 @@ export function PartyList({ kind }: { kind: PartyKind }) {
       { accessorKey: "contact_name", header: "Contact", cell: ({ row }) => row.original.contact_name ?? "—" },
       { accessorKey: "email", header: "Email", cell: ({ row }) => row.original.email ?? "—" },
       { accessorKey: "default_currency", header: "Currency", cell: ({ row }) => row.original.default_currency ?? "—" },
-      ...(showPaid ? [paidColumn(totals.data)] : []),
+      ...(showPaid ? [paidColumn(totals.data, direction === "pay" ? "Total paid" : "Total received")] : []),
     ],
-    [showPaid, totals.data],
+    [showPaid, totals.data, direction],
   );
   const label = KIND_LABEL[kind];
   return (
@@ -114,12 +116,13 @@ export function PartyList({ kind }: { kind: PartyKind }) {
   );
 }
 
-/** Suppliers: the total paid to each (posted payments, base currency), how many payments and the last one's date. */
-function paidColumn(totals: PartyTotals | undefined): ColumnDef<Party, unknown> {
+/** The total paid to each supplier or received from each customer (posted payments, base currency), how many payments
+ * and the last one's date. */
+function paidColumn(totals: PartyTotals | undefined, title: string): ColumnDef<Party, unknown> {
   const byParty = new Map((totals?.items ?? []).map((t) => [t.party_id, t]));
   return {
     id: "total_paid",
-    header: () => <span className="block text-right">Total paid{totals ? ` (${totals.base_currency})` : ""}</span>,
+    header: () => <span className="block text-right">{title}{totals ? ` (${totals.base_currency})` : ""}</span>,
     enableSorting: false,
     cell: ({ row }) => {
       const t = byParty.get(row.original.id);

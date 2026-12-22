@@ -43,6 +43,11 @@ async def test_suppliers_show_what_was_paid_to_each(client_as: ClientFactory) ->
     by_party = {t["party_id"]: (Decimal(t["total"]), t["payments"], t["last_date"]) for t in got["items"]}
     assert by_party == {aws: (Decimal("1500.50"), 2, "2026-11-08"), figma: (Decimal(45), 1, "2026-11-02")}
 
+    # Customers: what came in from each (the receipt above, 10,000 on Nov 10), suppliers' payments left out.
+    got = (await finance.get(f"{API}/reports/party-totals", params={"direction": "receive"})).json()
+    by_party = {t["party_id"]: (Decimal(t["total"]), t["payments"], t["last_date"]) for t in got["items"]}
+    assert by_party == {abc: (Decimal(10000), 1, "2026-11-10")}
+
     # Money: a project manager can open the suppliers list, but not these totals.
     manager = await client_as("project_manager")
     assert (await manager.get(f"{API}/parties", params={"kind": "supplier"})).status_code == 200
