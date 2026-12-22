@@ -32,7 +32,7 @@ function href(r: ExtensionRelease): string {
   return `/api/v1/extension/releases/${r.id}/download`;
 }
 
-/** Bidding → BidBot Extension: download the packed extension and load it in Chrome. */
+/** Bidding → BidBot & Settings → BidBot Extension: download the packed extension and load it in Chrome. */
 export default function ExtensionPage() {
   const qc = useQueryClient();
   const [uploading, setUploading] = useState(false);

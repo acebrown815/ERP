@@ -395,7 +395,7 @@ function SettingsCard({ o }: { o: JobScrapeOverview }) {
           <Checkbox className="mt-0.5" checked={s.write_sheet} onChange={(e) => setS({ ...s, write_sheet: e.target.checked })} />
           <span>
             Write new jobs to the job-list sheet too
-            {!o.sheet_configured && <span className="block text-xs text-warning">The job-list sheet isn&apos;t connected: set it under <Link href="/bidding/sheets" className="underline">Bid Settings</Link>.</span>}
+            {!o.sheet_configured && <span className="block text-xs text-warning">The job-list sheet isn&apos;t connected: set it under <Link href="/bidding/sheets" className="underline">BidBot &amp; Settings</Link>.</span>}
           </span>
         </label>
         <div>

@@ -53,7 +53,6 @@ import {
   Sheet,
   Settings,
   ShieldCheck,
-  SlidersHorizontal,
   Sparkles,
   BellRing,
   SquareFunction,
@@ -91,8 +90,10 @@ export type NavItem = {
   tabs?: NavItem[];
 };
 
-/** Bidding → Bid Settings: the bidding sheets, and the platforms bids are made on. */
+/** Bidding → BidBot & Settings: the extension to download (every bidder), the bidding sheets, and the platforms bids
+ * are made on (managers). */
 export const BID_TABS: NavItem[] = [
+  { label: "BidBot Extension", href: "/bidding/extension", icon: Puzzle, anyOf: ["bidding.read"] },
   { label: "Bidding Sheets", href: "/bidding/sheets", icon: Sheet, anyOf: ["bidding.manage"] },
   { label: "Platforms", href: "/bidding/platforms", icon: MonitorSmartphone, anyOf: ["platform_bids.manage"] },
 ];
@@ -167,11 +168,10 @@ export const NAV: NavSection[] = [
       { label: "All Bids", href: "/bidding/bids", icon: Send, anyOf: ["platform_bids.read"] },
       { label: "Job List", href: "/bidding/jobs", icon: Newspaper, anyOf: ["bidding.read"] },
       // The job sites' boards, crawled by the ERP's own scraper (job_scrape module) into the job list and its sheet.
-      // The BidBot Chrome extension: download the packed zip (extension module).
-      { label: "BidBot Extension", href: "/bidding/extension", icon: Puzzle, anyOf: ["bidding.read"] },
       { label: "Job Scraper", href: "/bidding/scraper", icon: ScanSearch, anyOf: ["bidding.manage"] },
-      // One entry for both (was Settings → Bids); the screen shows them as tabs (bidding/(setup)/layout.tsx).
-      { label: "Bid Settings", href: "/bidding/sheets", icon: SlidersHorizontal, anyOf: ["bidding.manage", "platform_bids.manage"], tabs: BID_TABS },
+      // One entry for the BidBot extension (every bidder downloads it) and the bid settings (managers); the screen shows
+      // them as tabs (bidding/(setup)/layout.tsx), each to those who may open it.
+      { label: "BidBot & Settings", href: "/bidding/extension", icon: Puzzle, anyOf: ["bidding.read", "bidding.manage", "platform_bids.manage"], tabs: BID_TABS },
     ],
   },
   {
