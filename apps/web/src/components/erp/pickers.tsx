@@ -74,21 +74,27 @@ export function PartyChoicePicker({
 export function PartyPicker({
   kinds,
   placeholder = "Choose…",
+  includeInactive = false,
   ...rest
-}: Common & { kinds?: ("customer" | "supplier" | "other")[]; placeholder?: string }) {
+}: Common & {
+  kinds?: ("customer" | "supplier" | "other")[];
+  placeholder?: string;
+  /** Inactive ones too (filters, where old records still matter); new records should only pick active ones. */
+  includeInactive?: boolean;
+}) {
   const [q, setQ] = useState("");
   const search = useQuery({
-    queryKey: ["party-search", kinds?.join(","), q],
+    queryKey: ["party-search", kinds?.join(","), q, includeInactive],
     queryFn: async () => {
       const kindsToQuery = kinds?.length === 1 ? kinds : [undefined];
       const pages = await Promise.all(
-        kindsToQuery.map((kind) => api.get<Page<Party>>("/parties", { q, kind, page_size: 50, is_active: true })),
+        kindsToQuery.map((kind) => api.get<Page<Party>>("/parties", { q, kind, page_size: 50, is_active: includeInactive ? undefined : true })),
       );
       return pages.flatMap((p) => p.items).filter((p) => !kinds || kinds.includes(p.kind as "customer"));
     },
   });
   const selected = useParty(rest.value);
-  const options = (search.data ?? []).map((p) => ({ value: p.id, label: p.name, hint: `${p.number} · ${p.kind}` }));
+  const options = (search.data ?? []).map((p) => ({ value: p.id, label: p.name, hint: `${p.number} · ${p.kind}${p.is_active ? "" : " · inactive"}` }));
   return (
     <Combobox {...rest} options={options} onSearch={setQ} selectedLabel={selected.data?.name} placeholder={placeholder} />
   );

@@ -5,11 +5,12 @@ import type { ColumnDef } from "@tanstack/react-table";
 import { Plus, Search } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Suspense, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useState } from "react";
 
 import { useCategories } from "@/components/erp/category-select";
 import { DataTable } from "@/components/erp/data-table";
-import { EmployeePicker, PartyPicker } from "@/components/erp/pickers";
+import { Combobox, type ComboOption } from "@/components/erp/combobox";
+import { PartyPicker } from "@/components/erp/pickers";
 import { PageHeader } from "@/components/erp/page-header";
 import { EmptyState } from "@/components/erp/states";
 import { PROJECT_STATUS, ProjectDialog, ProjectStatusBadge } from "@/components/projects/project-dialog";
@@ -20,7 +21,7 @@ import { Card } from "@/components/ui/misc";
 import { api } from "@/lib/api";
 import { useServerSort } from "@/lib/server-sort";
 import { formatAmount, sign } from "@/lib/money";
-import { useHireOptions } from "@/lib/queries";
+import { useEmployees, useHireOptions } from "@/lib/queries";
 import { useCan, useMe } from "@/lib/session";
 import type { Page, Project, ProjectFinancials, TaskProgress } from "@/lib/types";
 
@@ -32,10 +33,20 @@ function ProjectsList() {
   const isHire = useMe().restricted_access;
   const params = useSearchParams();
   const [hire, setHire] = useState(params.get("hire") ?? "");
-  const [manager, setManager] = useState("");
+  const [manager, setManager] = useState(params.get("manager") ?? "");
   const [customer, setCustomer] = useState(params.get("customer") ?? "");
-  const [ptype, setPtype] = useState("");
+  const [ptype, setPtype] = useState(params.get("type") ?? "");
   const hires = useHireOptions(useMe().can_select_hire);
+  const staff = useEmployees(!isHire && can("employees.read"));
+  // Project managers (own staff) and hires (hired managers) are never the same people: one list, and the choice
+  // filters by whichever it is.
+  const hireIds = useMemo(() => new Set((hires.data ?? []).map((h) => h.id)), [hires.data]);
+  const people = useMemo<ComboOption[]>(() => [
+    ...(staff.data ?? [])
+      .filter((e) => !e.is_hired_manager && !hireIds.has(e.id) && (e.status !== "terminated" || e.id === manager))
+      .map((e) => ({ value: e.id, label: e.full_name, hint: "Project manager" })),
+    ...(hires.data ?? []).map((h) => ({ value: h.id, label: h.full_name, hint: "Hire" })),
+  ], [staff.data, hires.data, hireIds, manager]);
   const managers = useQuery({
     queryKey: ["my-managers"],
     queryFn: () => api.get<{ id: string; full_name: string }[]>("/projects/my-managers"),
@@ -45,11 +56,21 @@ function ProjectsList() {
   // manager for their group's. Everyone else, project managers included, sees what their own payments come to.
   const allFinancials = can("projects.read_financials", "department");
   const types = useCategories("project_type", true);
-  const [page, setPage] = useState(1);
-  const [q, setQ] = useState("");
+  const [page, setPage] = useState(Number(params.get("page")) || 1);
+  const [q, setQ] = useState(params.get("q") ?? "");
   // Active projects first; "All statuses" (or ?status=) shows the rest.
   const [status, setStatus] = useState(params.get("status") ?? "active");
   const [creating, setCreating] = useState(false);
+  // The filters live in the address too, so a reload or Back keeps them and a filtered list can be shared.
+  useEffect(() => {
+    const next = new URLSearchParams();
+    if (q) next.set("q", q);
+    if (status !== "active") next.set("status", status); // empty: all statuses
+    for (const [key, value] of [["customer", customer], ["type", ptype], ["manager", manager], ["hire", hire]] as const) if (value) next.set(key, value);
+    if (page > 1) next.set("page", String(page));
+    const qs = next.toString();
+    if (qs !== window.location.search.slice(1)) window.history.replaceState(null, "", qs ? `?${qs}` : window.location.pathname);
+  }, [q, status, customer, ptype, manager, hire, page]);
   const sort = useServerSort(() => setPage(1));
   const projects = useQuery({
     queryKey: ["projects", page, q, status, hire, manager, customer, ptype, sort.params],
@@ -195,37 +216,36 @@ function ProjectsList() {
         actions={!isHire && (can("projects.manage") || can("projects.create_own")) && <Button onClick={() => setCreating(true)}><Plus /> New project</Button>}
       />
       <Card>
-        <div className="flex flex-col gap-2 border-b p-3 sm:flex-row sm:flex-wrap">
-          <div className="relative w-full max-w-sm">
+        <div className="flex flex-col gap-2 border-b p-3 sm:flex-row sm:flex-wrap lg:flex-nowrap">
+          <div className="relative w-full min-w-40 sm:flex-1 lg:max-w-sm">
             <Search className="pointer-events-none absolute left-2.5 top-2.5 size-4 text-muted-foreground" aria-hidden />
             <Input aria-label="Search" placeholder="Name, number or manager" className="pl-8" value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} />
           </div>
-          <Select aria-label="Status" className="sm:w-40" value={status} onChange={(e) => { setStatus(e.target.value); setPage(1); }}>
+          <Select aria-label="Status" className="sm:w-36 sm:shrink-0" value={status} onChange={(e) => { setStatus(e.target.value); setPage(1); }}>
             <option value="">All statuses</option>
             {Object.entries(PROJECT_STATUS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
           </Select>
-          {!isHire && (hires.data?.length ?? 0) > 0 && (
-            <Select aria-label="Hire" className="sm:w-48" value={hire} onChange={(e) => { setHire(e.target.value); setPage(1); }}>
-              <option value="">Any hire</option>
-              {hires.data?.map((h) => <option key={h.id} value={h.id}>{h.full_name}</option>)}
-            </Select>
-          )}
           {!isHire && can("parties.read") && (
-            <div className="sm:w-56">
-              <PartyPicker id="projects_customer" kinds={["customer", "other"]} placeholder="Any customer" value={customer || null}
+            <div className="sm:w-48 sm:shrink-0">
+              <PartyPicker id="projects_customer" kinds={["customer", "other"]} includeInactive placeholder="Any customer" value={customer || null}
                 onChange={(v) => { setCustomer(v ?? ""); setPage(1); }} />
             </div>
           )}
           {!isHire && (
-            <Select aria-label="Type" className="sm:w-44" value={ptype} onChange={(e) => { setPtype(e.target.value); setPage(1); }}>
+            <Select aria-label="Type" className="sm:w-40 sm:shrink-0" value={ptype} onChange={(e) => { setPtype(e.target.value); setPage(1); }}>
               <option value="">Any type</option>
               {types.data?.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
             </Select>
           )}
-          {!isHire && can("employees.read") && (
-            <div className="sm:w-52">
-              <EmployeePicker id="projects_manager" placeholder="Any project manager" value={manager || null}
-                onChange={(v) => { setManager(v ?? ""); setPage(1); }} />
+          {!isHire && people.length > 0 && (
+            <div className="sm:w-52 sm:shrink-0">
+              <Combobox id="projects_person" placeholder="Any manager or hire" options={people} value={manager || hire || null}
+                onChange={(v) => {
+                  const isHireId = !!v && hireIds.has(v);
+                  setHire(isHireId ? v : "");
+                  setManager(v && !isHireId ? v : "");
+                  setPage(1);
+                }} />
             </div>
           )}
           {isHire && (managers.data?.length ?? 0) > 1 && (
